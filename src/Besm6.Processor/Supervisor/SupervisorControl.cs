@@ -19,6 +19,10 @@ public sealed class SupervisorControl : ISupervisorControl
     public const uint SavedFlagsMask = 0x73F;
     public const uint SavedRightHalf = 0x100;
     public const uint SavedNextInstruction = 0x200;
+    /// <summary>RUU_MOD_RK / SPSW_MOD_RK (octal 020): M16 is a pending address modifier.</summary>
+    public const uint SavedAddressModification = 0x10;
+    /// <summary>PSW bits written by extracode entry: PSW_INTR_DISABLE|MMAP|PROT|INTR_HALT.</summary>
+    public const uint ExtracodeStatus = 0x407;
     private readonly IMutableProcessorState _state;
     private readonly MappedMemoryBackend _memory;
     private readonly uint[] _special = new uint[32];
@@ -164,11 +168,13 @@ public sealed class SupervisorControl : ISupervisorControl
             0x88 => 0x171,
             _ => throw new ArgumentOutOfRangeException(nameof(opcode))
         };
-        // The return address denotes the next word, whose left instruction resumes.
-        _special[23] = CaptureFlags() & ~(SavedRightHalf | 0x30u);
+        // SIMH stop_as_extracode: SPSW keeps only PSW{INTR,MMAP,PROT}_DISABLE
+        // plus the current supervisor mode; right half and M16 modification are
+        // deliberately not saved. ERET is the next word, M14 receives Aex.
+        _special[23] = CaptureStatusAndSupervisor();
         _special[26] = returnWord & 0x7FFF;
         _state.M[14] = effectiveAddress & 0x7FFF;
-        Enter(vector, SupervisorMode.Extracode);
+        Enter(vector, SupervisorMode.Extracode, haltOnEntry: true);
     }
 
     public void EnterExternal()
@@ -190,9 +196,12 @@ public sealed class SupervisorControl : ISupervisorControl
         InternalInterruptAccepted?.Invoke(signal, returnWord, savedFlags);
         bool arithmetic = (signal & (3UL << 21)) != 0;
         bool control = (signal & ((1UL << 20) | (1UL << 14))) != 0;
+        // SIMH STOP_OPERAND_PROT deliberately ignores PSW_INTR_HALT (ПоП):
+        // ДИСПАК keeps ПоП set, and SERP touches a foreign page on start.
+        bool operandProtection = (signal & (1UL << 19)) != 0 && (signal & (1UL << 20)) == 0;
         ControlUnitFlags stop = arithmetic ? ControlUnitFlags.StopOnInternalInterrupt | ControlUnitFlags.StopOnControlInterrupt :
             control ? ControlUnitFlags.StopOnControlInterrupt : ControlUnitFlags.StopOnInternalInterrupt;
-        if ((!arithmetic || !ArithmeticStopBlocked) && (Status.Flags & stop) != 0)
+        if (!operandProtection && (!arithmetic || !ArithmeticStopBlocked) && (Status.Flags & stop) != 0)
             throw new SupervisorHaltException(signal);
         EnterInternal(signal, returnWord, savedFlags);
     }
@@ -210,12 +219,17 @@ public sealed class SupervisorControl : ISupervisorControl
     {
         if (!IsSupervisor) throw new ProcessorException("Return from interrupt requires supervisor mode.");
         uint saved = _special[23];
-        Status = new((ControlUnitFlags)((Status.EncodedControls & ~ControlUnitStatus.AddressControlMask) |
+        // SIMH iret: keep only PSW_WRITE_WATCH from the current PSW; the saved
+        // SPSW supplies the address-control bits and the supervisor mode.
+        Status = new((ControlUnitFlags)((Status.EncodedControls & (uint)ControlUnitFlags.MatchWriteAddress) |
             (saved & ControlUnitStatus.AddressControlMask)));
         Mode = (SupervisorMode)((saved >> 2) & 3);
-        _state.K = (instructionRegister & 7) switch { 2 => _special[26], 3 => _special[27], _ => 0 };
+        // SIMH PC = M[(reg & 3) | 030]: M030..M033 select ERET/IRET/IBP/DWP.
+        _state.K = _special[24 + ((int)instructionRegister & 3)];
         _state.IsRightHalf = (saved & SavedRightHalf) != 0;
-        _state.ApplyC = (saved & 0x10) != 0;
+        // SIMH restores next_mod = M[MOD] for SPSW_MOD_RK; a zero value clears
+        // MOD_RK at the end of the instruction (addr 0 is not a modifier).
+        _state.ApplyC = (saved & SavedAddressModification) != 0 && _state.C != 0;
     }
 
     public Word48 ReadRegister(uint address)
@@ -272,12 +286,26 @@ public sealed class SupervisorControl : ISupervisorControl
         RequireIo().WriteRegister(register, value);
     }
 
-    private uint CaptureFlags() => (Status.EncodedControls & ControlUnitStatus.AddressControlMask) |
-        ((uint)Mode << 2) | (_state.ApplyC ? 0x10u : 0) | (_state.IsRightHalf ? SavedRightHalf : 0);
+    /// <summary>
+    /// SIMH SPSW base: (M[PSW] & (INTR|MMAP|PROT)_DISABLE) | IS_SUPERVISOR(RUU).
+    /// The caller adds the half/next/M16 bits that the specific entry keeps.
+    /// </summary>
+    private uint CaptureStatusAndSupervisor() =>
+        (Status.EncodedControls & ControlUnitStatus.AddressControlMask) | ((uint)Mode << 2);
 
-    private void Enter(uint vector, SupervisorMode mode)
+    /// <summary>Interrupt-entry SPSW base including the current half and M16 flag.</summary>
+    private uint CaptureFlags() => CaptureStatusAndSupervisor() |
+        (_state.ApplyC ? SavedAddressModification : 0) |
+        (_state.IsRightHalf ? SavedRightHalf : 0);
+
+    private void Enter(uint vector, SupervisorMode mode, bool haltOnEntry = false)
     {
-        Status = new((ControlUnitFlags)(Status.EncodedControls | ControlUnitStatus.AddressControlMask));
+        // Extracode entry replaces PSW with 0o2007 (interrupt, mmap and
+        // protection disabled, stop on internal interrupt); interrupt entry
+        // only ORs the three address-control disables into the current PSW.
+        Status = haltOnEntry
+            ? new((ControlUnitFlags)ExtracodeStatus)
+            : new((ControlUnitFlags)(Status.EncodedControls | ControlUnitStatus.AddressControlMask));
         Mode = mode;
         _state.K = vector;
         _state.IsRightHalf = false;

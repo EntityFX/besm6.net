@@ -138,9 +138,7 @@ namespace Besm6.Core
                 throw;
             }
 
-            FinalizeInstruction(ref frame, updateRegistersAndModification: true,
-                preserveZeroModification: _processor.Supervisor is not null &&
-                    instruction.Opcode is Opcode.Utc or Opcode.Wtc);
+            FinalizeInstruction(ref frame, updateRegistersAndModification: true);
             return outcome == InstructionOutcome.Stop;
         }
 
@@ -297,16 +295,15 @@ namespace Besm6.Core
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private void FinalizeInstruction(ref ExecutionFrame frame, bool updateRegistersAndModification,
-            bool observe = true, bool preserveZeroModification = false)
+            bool observe = true)
         {
             if (updateRegistersAndModification)
             {
                 if (frame.UpdateModificationRegister)
                 {
-                    // Unobserved blocks are Dubna-only. Passing false there lets
-                    // the JIT retain the original hot path; supervisor UTC/WTC
-                    // still preserve a pending modification whose value is zero.
-                    if (frame.NextC != 0 || preserveZeroModification)
+                    // SIMH next_mod: a nonzero value installs M[MOD] and MOD_RK;
+                    // a zero value clears MOD_RK without touching M[MOD].
+                    if (frame.NextC != 0)
                     {
                         _state.C = frame.NextC;
                         _state.ApplyC = true;

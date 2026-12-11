@@ -47,7 +47,9 @@ public sealed class SupervisorProcessorTests
         Assert.IsFalse(cpu.RightInstruction);
         Assert.AreEqual(130u, cpu.GetM(14));
         Assert.AreEqual(9u, supervisor.ReadModifier(26));
-        Assert.AreEqual(0xC1Fu, supervisor.Status.EncodedControls);
+        // SIMH extracode entry replaces PSW with 0o2007 (0x407), dropping
+        // AutomaticB and the other non-address controls.
+        Assert.AreEqual(0x407u, supervisor.Status.EncodedControls);
         Assert.AreEqual(0x123456789ABCUL, cpu.A.Value);
         Assert.AreEqual(0xABCDEF123456UL, cpu.Y.Value);
         Assert.AreEqual(0x23u, cpu.R);
@@ -57,24 +59,27 @@ public sealed class SupervisorProcessorTests
         cpu.Step();
         Assert.AreEqual(9u, cpu.K);
         Assert.IsFalse(cpu.RightInstruction);
-        // TO-8 does not restore PoP, PoK, write-match or AutomaticB from M23.
-        Assert.AreEqual(0x81Cu, supervisor.Status.EncodedControls);
+        // SIMH iret keeps only PSW_WRITE_WATCH (0x10) from the current PSW and
+        // restores the address controls from SPSW. SPSW here is interrupt mode
+        // only, so all M17 address controls are clear.
+        Assert.AreEqual(0u, supervisor.Status.EncodedControls);
+        Assert.AreEqual(SupervisorMode.Interrupt, supervisor.Mode);
     }
 
     [TestMethod]
-    [DataRow(2, 101u)]
-    [DataRow(10, 101u)]
-    [DataRow(3, 202u)]
-    [DataRow(11, 202u)]
     [DataRow(0, 0u)]
     [DataRow(1, 0u)]
+    [DataRow(2, 101u)]
+    [DataRow(3, 202u)]
     [DataRow(4, 0u)]
     [DataRow(5, 0u)]
-    [DataRow(6, 0u)]
-    [DataRow(7, 0u)]
-    [DataRow(14, 0u)]
-    [DataRow(15, 0u)]
-    public void ReturnSelectorUsesThreeBitsAndInvalidSelectorsReturnToZero(int register, uint expected)
+    [DataRow(6, 101u)]
+    [DataRow(7, 202u)]
+    [DataRow(10, 101u)]
+    [DataRow(11, 202u)]
+    [DataRow(14, 101u)]
+    [DataRow(15, 202u)]
+    public void ReturnSelectorUsesTwoBitsFromM030ToM033(int register, uint expected)
     {
         var (cpu, _, supervisor) = Create(Half((uint)Opcode.Ij, 321, (byte)register));
         supervisor.WriteModifier(26, 101);
@@ -87,7 +92,9 @@ public sealed class SupervisorProcessorTests
         cpu.Step();
         Assert.AreEqual(expected, cpu.K);
         Assert.AreEqual(SupervisorMode.Mathematical, supervisor.Mode);
-        Assert.AreEqual(0x81Cu, supervisor.Status.EncodedControls);
+        // SIMH iret preserves only PSW_WRITE_WATCH from the current PSW; SPSW
+        // carries no address controls and no write-watch bit.
+        Assert.AreEqual(0x10u, supervisor.Status.EncodedControls);
         Assert.AreEqual(99UL, cpu.A.Value);
         Assert.AreEqual(77UL, cpu.Y.Value);
         Assert.AreEqual(0x32u, cpu.R);
@@ -364,7 +371,7 @@ public sealed class SupervisorProcessorTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void ZeroAddressModificationSurvivesOperandFaultAndInterruptReturn(bool indirect)
+    public void ZeroModificationClearsRuuModRkAndIsNotRestoredByInterruptReturn(bool indirect)
     {
         var (cpu, memory, supervisor) = Create(
             Half((uint)(indirect ? Opcode.Wtc : Opcode.Utc), indirect ? 100u : 0u),
@@ -377,17 +384,18 @@ public sealed class SupervisorProcessorTests
         memory.HostMemory.Write(0x140, new((ulong)Half((uint)Opcode.Ij, 0, 3) << 24));
         memory.HostMemory.Write(9 * 1024 + 2, new(0x1234));
 
+        // SIMH next_mod == 0 clears RUU_MOD_RK; a zero M20 is not pending.
         cpu.Step();
-        Assert.IsTrue(cpu.ApplyC);
+        Assert.IsFalse(cpu.ApplyC);
         Assert.AreEqual(0u, cpu.C);
         cpu.Step();
         Assert.IsFalse(cpu.LastStepCompleted);
-        Assert.AreEqual(0x10u, supervisor.SavedFlags & 0x10);
+        Assert.AreEqual(0u, supervisor.SavedFlags & 0x10);
         Assert.AreEqual(0u, supervisor.Snapshot().SpecialRegisters[0]);
 
         memory.Assignment.OperandProtectionMask = 0;
-        cpu.Step(); // Interrupt return restores even a zero pending modifier.
-        Assert.IsTrue(cpu.ApplyC);
+        cpu.Step(); // SPSW_MOD_RK is clear, so interrupt return does not re-arm it.
+        Assert.IsFalse(cpu.ApplyC);
         Assert.AreEqual(0u, cpu.C);
         Assert.AreEqual(9u, cpu.K); // The existing serial fault boundary saves the next word.
         Assert.IsTrue(cpu.RightInstruction);

@@ -84,8 +84,7 @@ public sealed partial class InstructionExecutor
     private bool CompleteCapturedData()
     {
         _dataFailure?.Throw();
-        FinalizeInstruction(ref _dataFrame, updateRegistersAndModification: true,
-            preserveZeroModification: _processor.Supervisor is not null && _dataFrame.Instruction.Opcode == Opcode.Wtc);
+        FinalizeInstruction(ref _dataFrame, updateRegistersAndModification: true);
         return false;
     }
 
