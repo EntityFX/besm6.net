@@ -29,6 +29,10 @@ public sealed partial class SupervisorIoController
         _msDrumsFromDisk = true;
     }
 
+    public bool MsDrumsFromDisk => _msDrumsFromDisk;
+    public int MsDiskUnit => _msDiskUnit;
+    public int MsDiskPreblocks => _msDiskPreblocks;
+
     public void DisableMsDrumsFromDisk() { _msDrumsFromDisk = false; _msDrumImage = null; }
 
     /// <summary>Model MS drums 21/22 from another attached drum controller/image.</summary>
@@ -301,6 +305,7 @@ public sealed partial class SupervisorIoController
         if (_drumPending[controller] is not null) throw new InvalidOperationException("Drum channel already has a pending exchange.");
         if ((command & 0x400000) != 0 || ((command & ReadOperation) == 0 && (command & 0x200000) != 0))
             throw Unsupported("drum overlay or malformed-parity write", command); // Also unimplemented in pinned SIMH.
+        DrumCommand?.Invoke(controller, command);
         bool page = (command & PageMode) != 0;
         bool read = (command & ReadOperation) != 0;
         bool serviceOnly = (command & SystemDataOnly) != 0;
@@ -314,28 +319,22 @@ public sealed partial class SupervisorIoController
         MemoryWord50[]? image;
         int serviceOffset, dataOffset;
         DiskImage? disk = null;
-        if (_msDrumsFromDisk && zone is >= 32 and <= 95)
+        if (_msDrumsFromDisk && controller == 0 && zone <= 63)
         {
-            if (_msDrumImage is { } msImage)
+            disk = _disks[_msDiskUnit];
+            if (disk is null)
             {
-                image = msImage;
-                serviceOffset = zone * ZoneWords + sector * 2;
-                dataOffset = zone * ZoneWords + 8 + sector * 256;
+                _drumErrors |= 64U;
+                NotifyInterrupts();
+                return;
             }
-            else
-            {
-                disk = _disks[_msDiskUnit];
-                if (disk is null)
-                {
-                    _drumErrors |= controller == 0 ? 64U : 32U;
-                    NotifyInterrupts();
-                    return;
-                }
-                image = disk.Words;
-                int diskZone = _msDiskPreblocks + (zone - 32);
-                serviceOffset = diskZone * ZoneWords + sector * 2;
-                dataOffset = diskZone * ZoneWords + 8 + sector * 256;
-            }
+            image = disk.Words;
+            // 9/MONSYS MS layout: drum 21 = disk9 zones 0-37,
+            // drum 22 = disk9 zones 40-77. The KUS already carries that
+            // relative zone; disk9.bin starts at zone 0 (no preblocks).
+            int diskZone = _msDiskPreblocks + zone;
+            serviceOffset = diskZone * ZoneWords + sector * 2;
+            dataOffset = diskZone * ZoneWords + 8 + sector * 256;
         }
         else
         {

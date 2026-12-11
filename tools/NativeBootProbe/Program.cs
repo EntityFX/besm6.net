@@ -39,6 +39,11 @@ machine.SupervisorIo!.DrumTransfer += (controller, zone, address, read) =>
     ioLog.Enqueue($"drum{controller + 1} {(read ? "read" : "write")} zone=0{zone:X} mem=0{address:X}");
     if (ioLog.Count > 2000) ioLog.Dequeue();
 };
+machine.SupervisorIo.DrumCommand += (controller, command) =>
+{
+    ioLog.Enqueue($"drumKUS ctlr={controller} cmd=0{command:X} zone=0{(command & 0x3FC) >> 2:X} page=0{(command & 0x1F000) >> 12:X} block=0{(command & 0x7800000) >> 24:X}");
+    if (ioLog.Count > 2000) ioLog.Dequeue();
+};
 machine.SupervisorIo.DiskTransfer += (controller, zone, address, read) =>
 {
     ioLog.Enqueue($"disk{controller + 3} {(read ? "read" : "write")} zone=0{zone:X} mem=0{address:X}");

@@ -207,7 +207,7 @@ public sealed class NativeDubnaBoot
             return;
         }
         const ulong msBits = (1UL << 40) | (1UL << 41);
-        if ((Pult.GetSwitch(2) & msBits) != 0) _machine.SupervisorIo!.EnableMsDrumsFromDisk(3);
+        if ((Pult.GetSwitch(2) & msBits) != 0) _machine.SupervisorIo!.EnableMsDrumsFromDisk(0, 0);
         else _machine.SupervisorIo!.DisableMsDrumsFromDisk();
     }
 
