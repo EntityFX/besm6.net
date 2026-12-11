@@ -470,6 +470,7 @@ if (runCardJob)
     long budget = cardBudget;
     long nextProgress = 1_000_000;
     int idleChunks = 0;
+    bool plannerDumped = false;
     while (total < budget)
     {
         var step = boot.Run(chunk);
@@ -501,6 +502,16 @@ if (runCardJob)
                 Console.Error.WriteLine($"[job] at {total}: sent T");
                 break;
             case 3 when console.Contains("ПЛАНИРОВЩИК"):
+                if (!plannerDumped)
+                {
+                    plannerDumped = true;
+                    foreach (uint address in new uint[]
+                        { 1044, 1045, 1046, 1094, 1096, 1097,
+                          1098, 1099, 1100, 1101 })
+                        Console.Error.WriteLine($"[planner-mem] 0{Convert.ToString((long)address, 8)} " +
+                            $"v=0o{Convert.ToString((long)machine.MappedMemory!.Read(address).Value, 8)} " +
+                            $"p=0o{Convert.ToString((long)machine.MappedMemory.PhysicalMemory.ReadRaw(address).Data.Value, 8)}");
+                }
                 boot.SetPlannerSwitches();
                 boot.TypeConsoleLine("A1P");
                 sentAt = total; state = 4;
