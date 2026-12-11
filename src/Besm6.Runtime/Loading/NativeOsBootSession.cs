@@ -1,7 +1,9 @@
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Supervisor;
 using Besm6.Runtime.Configuration;
+using Besm6.Runtime.Encoding;
 using Besm6.Runtime.Machine;
+using System.Text;
 
 namespace Besm6.Runtime.Loading;
 
@@ -81,6 +83,11 @@ public sealed class NativeOsBootSession
 
     private readonly NativeOsBootOptions _options;
     private readonly List<NativeOsBootStep> _completedSteps = new();
+    private readonly StringBuilder _consoleBuilder = new();
+    private int _decodedConsoleBytes;
+    private string _consoleSnapshot = "";
+    private int _printerLinesSeen;
+    private bool _printerHello;
     private int _operatorState;
     private long _totalInstructions;
     private long _preparedInstructions;
@@ -107,6 +114,7 @@ public sealed class NativeOsBootSession
         bool drum25 = options?.Drum25 ?? false;
         var machine = MachineCore.CreateNativeDubna128K();
         var boot = new NativeDubnaBoot(machine, drum25);
+        ResolveDiscoveredMedia(configuration);
         boot.AttachMedia(configuration);
         bool card = configuration.Devices?.Media.Any(entry =>
             string.Equals(entry.Kind, "card", StringComparison.OrdinalIgnoreCase) ||
@@ -240,7 +248,7 @@ public sealed class NativeOsBootSession
 
     private bool AdvanceOperator(long total, ref long sentAt, Action<NativeOsBootProgress>? progress)
     {
-        string console = ConsoleText;
+        string console = PeekConsole();
         switch (_operatorState)
         {
             case 0 when console.Contains("W23", StringComparison.Ordinal):
@@ -278,7 +286,8 @@ public sealed class NativeOsBootSession
                 // The guest never printed the planner prompt; do not claim it did.
                 Phase = NativeOsBootPhase.Failed;
                 return true;
-            case 4 when console.Contains("А1Р", StringComparison.Ordinal)
+            case 4 when (console.Contains("А1Р", StringComparison.Ordinal) &&
+                         Boot.Machine.SupervisorIo!.IsConsoleInputIdle)
                         || total - sentAt > _options.ResponseTimeoutInstructions:
                 Boot.TypeConsoleLine(_options.CardJobLine);
                 sentAt = total;
@@ -298,10 +307,50 @@ public sealed class NativeOsBootSession
         return false;
     }
 
-    private bool CardJobFinished(string console) =>
-        PrinterLines.Any(line => line.Contains("HELLO", StringComparison.Ordinal)) ||
-        console.Contains("КШ01", StringComparison.Ordinal) ||
-        console.Contains("Ш01:", StringComparison.Ordinal);
+    private bool CardJobFinished(string console)
+    {
+        if (PrinterLines.Count != _printerLinesSeen)
+        {
+            _printerLinesSeen = PrinterLines.Count;
+            _printerHello |= PrinterLines.Any(line => line.Contains("HELLO", StringComparison.Ordinal));
+        }
+        return _printerHello ||
+               console.Contains("КШ01", StringComparison.Ordinal) ||
+               console.Contains("Ш01:", StringComparison.Ordinal);
+    }
+
+    /// <summary>Decode only new console bytes. The operator state machine runs after
+    /// every chunk; re-decoding the whole stream each time is quadratic.</summary>
+    private string PeekConsole()
+    {
+        var bytes = Boot.ConsoleBytes;
+        if (_decodedConsoleBytes < bytes.Count)
+        {
+            for (; _decodedConsoleBytes < bytes.Count; _decodedConsoleBytes++)
+                _consoleBuilder.Append(CosyCodec.Koi7ToUnicode((byte)(bytes[_decodedConsoleBytes] & 0x7F)));
+            _consoleSnapshot = _consoleBuilder.ToString();
+        }
+        return _consoleSnapshot;
+    }
+
+    /// <summary>Resolve a configuration's media relative to its directory first;
+    /// if that path is absent, accept the same basename from the configured
+    /// pristine OS media root. Filenames still come exclusively from the JSON.</summary>
+    private static void ResolveDiscoveredMedia(MachineJobConfiguration configuration)
+    {
+        var media = configuration.Devices?.Media;
+        if (media is null) return;
+        string? root = NativeDubnaBoot.FindOsDubnaMediaDirectory();
+        if (root is null) return;
+        foreach (var entry in media)
+        {
+            if (string.IsNullOrWhiteSpace(entry.File)) continue;
+            string resolved = Path.GetFullPath(entry.File, configuration.AssetDirectory);
+            if (File.Exists(resolved)) continue;
+            string candidate = Path.GetFullPath(Path.Combine(root, Path.GetFileName(entry.File)));
+            if (File.Exists(candidate)) entry.File = candidate;
+        }
+    }
 
     private LoadResult RunChunk(long instructionLimit)
     {

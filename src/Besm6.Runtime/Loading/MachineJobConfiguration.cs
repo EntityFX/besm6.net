@@ -19,6 +19,8 @@ public sealed class MachineJobConfiguration
     public string ExecutionModel { get; set; } = "functional";
     public string Speed { get; set; } = "max";
     public string MemoryConfiguration { get; set; } = "classical32k";
+    /// <summary>Optional native OS family for a cold-boot configuration ("dubna" or "dispak").</summary>
+    public string? NativeOs { get; set; }
     public uint EntryAddress { get; set; } = 8;
     public uint ControlFlags { get; set; } = 0x403;
     public long InstructionLimit { get; set; } = 1_000_000;

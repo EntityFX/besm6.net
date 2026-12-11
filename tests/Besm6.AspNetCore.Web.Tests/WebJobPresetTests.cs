@@ -83,4 +83,16 @@ public sealed class WebJobPresetTests
         CollectionAssert.AreEqual(json, job.Content);
         Assert.AreEqual("supervisor-" + model, job.Options.MachineModel);
     }
+
+    [TestMethod]
+    [DataRow("dubna")]
+    [DataRow("dispak")]
+    public void MachineImageWithNativeOsSelectsTheColdBootModel(string nativeOs)
+    {
+        byte[] json = Encoding.UTF8.GetBytes(
+            "{\"executionModel\":\"functional\",\"nativeOs\":\"" + nativeOs + "\"}");
+        var job = WebJobPreset.Resolve(json, true, new ExampleCatalog());
+        CollectionAssert.AreEqual(json, job.Content);
+        Assert.AreEqual("os-boot", job.Options.MachineModel);
+    }
 }

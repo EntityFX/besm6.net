@@ -56,8 +56,8 @@ public sealed partial class WorkerSession
             if (_debug)
                 throw new InvalidDataException("Native OS Dubna cold boot runs in full mode; step debugging is not available.");
             foreach (string file in configuration.Devices?.Media.Select(media => media.File) ?? [])
-                if (!IsSessionMedia(file))
-                    throw new InvalidDataException("Native OS boot media must use uploaded session media-<id>.bin files.");
+                if (!IsAllowedNativeMedia(file))
+                    throw new InvalidDataException("Native OS boot media must be uploaded session media-<id>.bin files or images from the configured OS media directory.");
         }
         _standalone = true; _machineCommand = command; _standaloneStatistics = null; _loader = null;
         _nativeOsBoot = null;
@@ -91,6 +91,19 @@ public sealed partial class WorkerSession
         file == Path.GetFileName(file) && file.StartsWith("media-", StringComparison.Ordinal)
         && file.EndsWith(".bin", StringComparison.Ordinal)
         && Guid.TryParseExact(file[6..^4], "N", out _);
+
+    /// <summary>Uploaded session media, or a basename that exists in the configured
+    /// pristine OS media directory. Arbitrary host paths are rejected.</summary>
+    private static bool IsAllowedNativeMedia(string file)
+    {
+        if (IsSessionMedia(file)) return true;
+        string? root = NativeDubnaBoot.FindOsDubnaMediaDirectory();
+        if (root is null) return false;
+        string candidate = Path.GetFullPath(Path.Combine(root, Path.GetFileName(file)));
+        return string.Equals(Path.GetDirectoryName(candidate), Path.GetFullPath(root),
+                   StringComparison.OrdinalIgnoreCase)
+               && File.Exists(candidate);
+    }
 
     private void AttachOsBootSinks()
     {

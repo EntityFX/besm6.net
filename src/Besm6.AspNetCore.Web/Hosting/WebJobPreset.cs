@@ -33,6 +33,14 @@ public sealed class WebJobPreset
             string? model = document.RootElement.TryGetProperty("executionModel", out var execution)
                 && execution.ValueKind == JsonValueKind.String ? execution.GetString() switch {
                     "hardware" => "supervisor-hardware", "functional" => "supervisor-functional", _ => null } : null;
+            if (document.RootElement.TryGetProperty("nativeOs", out var nativeOs)
+                && nativeOs.ValueKind == JsonValueKind.String)
+                model = nativeOs.GetString()?.Trim().ToLowerInvariant() switch
+                {
+                    "dubna" or "os" or "os-dubna" => "os-boot",
+                    "dispak" or "os-dispak" => "os-boot",
+                    _ => model,
+                };
             return new(content, new("json", model));
         }
         if (kind.ValueKind != JsonValueKind.String || kind.GetString() != "web-job") throw new ArgumentException("Unknown job preset kind.");

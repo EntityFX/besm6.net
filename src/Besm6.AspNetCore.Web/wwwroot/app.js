@@ -8,6 +8,16 @@
   let media;
   let ready = false, uploaded = false, uploading = false, hasSnapshot = false;
   let jobFormat = 'dub';
+  // One-click profiles: preset model/speed/limit, load the matching machine
+  // JSON, and keep diagnostics off so the OS boot is not slowed by tracing.
+  const profiles = {
+    'os-dubna': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dubna-media.json' },
+    'os-dubna-card': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dubna-card.json' },
+    'dispak': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dispak-media.json' },
+    'hosted': { model: 'hosted', speed: 'max', limit: '1000000000' },
+    'native-hw': { model: 'native', speed: 'max', limit: '1000000000' }
+  };
+  let pendingProfileRun = false;
   const selectJobFormat = format => {
     jobFormat = format;
     const supervisor = $('machineModel').value.startsWith('supervisor-');
@@ -104,6 +114,8 @@
     $('stepDelay').disabled = $('autoStep').disabled;
     $('stop').disabled = !ready || !['Running', 'WaitingInput', 'Paused', 'Stepping', 'Loading'].includes(state);
     $('file').disabled = !ready || uploading || active;
+    $('profile').disabled = !ready || uploading || active;
+    $('profileRun').disabled = !ready || uploading || active || !$('profile').value;
     $('dropzone').setAttribute('aria-disabled', String($('file').disabled));
     document.querySelectorAll('input[name=mode], #speed, #machineModel, #instructionLimit, #wallClockLimit, #guestClock, #statistics')
       .forEach(input => { input.disabled = active || uploading; });
@@ -116,6 +128,28 @@
   const command = async (type, more = {}) => {
     try { await connection.invoke('Command', { type, ...more }); return true; }
     catch (e) { showError(e); return false; }
+  };
+  const applyProfile = async (id, run) => {
+    const profile = profiles[id];
+    if (!profile || !ready) return;
+    $('machineModel').value = profile.model;
+    $('speed').value = profile.speed;
+    $('instructionLimit').value = profile.limit;
+    $('wallClockLimit').value = '0';
+    document.querySelector('input[name=mode][value="full"]').checked = true;
+    $('statistics').checked = false;
+    $('autoRefresh').checked = false;
+    $('decodeMemory').checked = false;
+    ui('error', '');
+    if (!profile.example) { refreshButtons(); if (run) $('run').click(); return; }
+    pendingProfileRun = run;
+    uploading = true; refreshButtons();
+    try {
+      await connection.invoke('LoadExample', profile.example);
+      $('file').value = ''; ui('error', '');
+      $('machineModel').value = profile.model;
+    } catch (error) { showError(error); pendingProfileRun = false; }
+    finally { uploading = false; refreshButtons(); }
   };
   const appendOutput = (channel, text) => {
     if (channel === 'punch') { punch.appendText(text); return; }
@@ -239,7 +273,14 @@
     $('storageMounts').replaceChildren(); $('storageFiles').replaceChildren();
   };
   connection.on('sessionReady', id => { ready = true; openPanelChannel(id); ui('connection', 'Connected'); refreshButtons(); });
-  connection.on('uploaded', name => { uploaded = true; ui('fileName', name); refreshButtons(); });
+  connection.on('uploaded', name => {
+    uploaded = true; ui('fileName', name); refreshButtons();
+    if (pendingProfileRun) {
+      pendingProfileRun = false;
+      // jobOptions is sent before uploaded, so the profile model is already applied.
+      setTimeout(() => { if (!$('run').disabled) $('run').click(); }, 0);
+    }
+  });
   connection.on('jobOptions', options => {
     selectJobFormat(options.format);
     for (const [field, id] of [['machineModel','machineModel'], ['speed','speed'], ['instructionLimit','instructionLimit']])
@@ -487,6 +528,14 @@
   // При смене профиля машины — перефильтровать примеры и сбросить несовместимое состояние
   $('machineModel').addEventListener('change', () => {
     window.dispatchEvent(new Event('exampleSelectionChanged'));
+  });
+  $('profile').addEventListener('change', () => {
+    const id = $('profile').value;
+    if (id) applyProfile(id, false); else refreshButtons();
+  });
+  $('profileRun').addEventListener('click', () => {
+    const id = $('profile').value;
+    if (id) applyProfile(id, true);
   });
 
   const refreshTimer = setInterval(() => {

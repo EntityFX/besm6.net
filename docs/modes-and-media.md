@@ -123,6 +123,22 @@ upload a machine `.json` and attach the images through the media panel. The
 worker runs the same `NativeOsBootSession` and streams the decoded operator
 console and printer listings to the terminal and print panels.
 
+A machine JSON may also declare `"nativeOs": "dubna"` (or `"dispak"`); the Web
+then selects the cold-boot worker automatically. The faster path is the
+**Profile → Load & Run** control:
+
+* `OS Dubna — cold boot to planner`;
+* `OS Dubna — card job`;
+* `DISPAK — cold boot` (requires the DISPAK images/config);
+* `Hosted / functional (fast)` and `Native / hardware`.
+
+Profiles preset `speed=max`, `full` mode and an instruction limit, and disable
+`decodeMemory`, `statistics` and `autoRefresh` (they add tracing work to the
+run). Built-in profiles resolve media by basename from
+`BESM6_OSDUBNA_IMAGES` or the discovered OS media directory; uploaded session
+media must still be `media-<id>.bin`. Enable the diagnostic switches only when
+inspecting state.
+
 ## 4. Fidelity list (native / supervisor-hardware)
 
 **Exact / implemented:** ТР1–ТР7 and program 9 ROM; physical 0/1–7 panel rules;
