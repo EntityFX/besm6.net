@@ -1,8 +1,10 @@
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Memory;
+using Besm6.Runtime.Devices;
 using Besm6.Runtime.Execution;
 using System.Buffers.Binary;
+using System.Numerics;
 
 namespace Besm6.Tests;
 
@@ -437,6 +439,156 @@ public sealed class SupervisorIoTests
         io.ReceiveConsole(0, 1);
         Assert.AreEqual(129UL, io.ReadDevice(2172).Value);
         Assert.AreEqual(SupervisorIoController.PeripheralInterrupt, io.ExternalInterrupts);
+    }
+
+    [TestMethod]
+    public void VideotonConsoleUsesVtFixAndEvenParityForReferenceA1PAnd01B()
+    {
+        var (_, _, io) = Create();
+        io.ConfigureConsole(0);
+        // SIMH attach tty25 console selects TTY_VT340_STATE on a fresh unit, so
+        // card-run.ini's tty25 is a VIDI line: KOI-7 plus even parity.
+        Assert.AreEqual(ConsoleTerminalMode.Vidi, io.ConsoleTerminal(0));
+        Assert.IsTrue(io.ConsoleAuthenticBackspace(0));
+        foreach (byte code in new byte[] { 0x41, 0x31, 0x50, 0x30, 0x31, 0x77 }) // A 1 P 0 1 В
+        {
+            io.ReceiveConsole(0, code);
+            ulong value = io.ReadDevice(2172).Value;
+            Assert.AreEqual((ulong)(code & 0x7F), value & 0x7F, $"KOI-7 code {Convert.ToString(code, 8)}");
+            Assert.AreEqual(0, (int)(BitOperations.PopCount((uint)value) & 1),
+                "a VIDI/Videoton byte must carry even parity, as prsn expects");
+        }
+        io.ReceiveConsole(0, (byte)'\r'); // vt_fix: Enter is ETX.
+        Assert.AreEqual(0x03UL, io.ReadDevice(2172).Value);
+        io.ReceiveConsole(0, 0x7F); // vt_fix: DEL is Backspace; odd + parity bit.
+        Assert.AreEqual(0x88UL, io.ReadDevice(2172).Value);
+    }
+
+    [TestMethod]
+    public void PlainConsulUsesItsOwnKeyCodesAndOddParity()
+    {
+        var (_, _, io) = Create();
+        io.ConfigureConsole(1);
+        io.ConfigureConsoleTerminal(1, ConsoleTerminalMode.Consul, authenticBackspace: false);
+        Assert.AreEqual(ConsoleTerminalMode.Consul, io.ConsoleTerminal(1));
+        Assert.IsFalse(io.ConsoleAuthenticBackspace(1));
+
+        (byte Koi7, ulong Expected)[] keys =
+        [
+            ((byte)'A', 0x20), // koi7_to_consul: Cyrillic А key, odd parity already
+            ((byte)'1', 0x01),
+            ((byte)'0', 0x80), // code 0 is even, so the odd-parity bit is added
+            (0x77, 0xA2),      // Cyrillic В
+            ((byte)'\r', 0x10), // Enter is CONSUL_LF
+            (0x7F, 0x7A),      // DEL/BS is CONSUL_NOGLYPH
+        ];
+        foreach (var (koi7, expected) in keys)
+        {
+            io.ReceiveConsole(1, koi7);
+            ulong value = io.ReadDevice(2173).Value;
+            Assert.AreEqual(expected, value, $"Consul key for KOI-7 {Convert.ToString(koi7, 8)}");
+            Assert.AreNotEqual(0, (int)(BitOperations.PopCount((uint)value) & 1),
+                "a plain Consul byte carries odd parity over all eight bits");
+        }
+
+        int injected = 0;
+        io.ConsoleInputInjected += (_, _) => injected++;
+        ulong before = io.ReadDevice(2173).Value;
+        io.ReceiveConsole(1, 0x01); // no Consul key for this control code
+        Assert.AreEqual(0, injected);
+        Assert.AreEqual(before, io.ReadDevice(2173).Value);
+    }
+
+    [TestMethod]
+    public void ConsulOutputUsesConsulPutcConversions()
+    {
+        var (_, scheduler, io) = Create();
+        io.ConfigureConsole(1);
+        io.ConfigureConsoleTerminal(1, ConsoleTerminalMode.Consul);
+        var output = new List<byte>();
+        io.ConsoleOutput += (_, value) => output.Add(value);
+        io.WriteDevice(125, new(0x10)); // 04175, CONSUL_LF: CR LF
+        scheduler.AdvanceTo(20);
+        io.WriteDevice(125, new(0x7A)); // CONSUL_NOGLYPH: '?'
+        scheduler.AdvanceTo(40);
+        io.WriteDevice(125, new(0x20)); // Consul key for Cyrillic А -> KOI-7 0x61
+        CollectionAssert.AreEqual(new byte[] { 0x0D, 0x0A, (byte)'?', 0x61 }, output.ToArray());
+    }
+
+    [TestMethod]
+    public void EsPrinterStatusDrivesDataRequestDoneAcknowledgementAndDrmMask()
+    {
+        var (_, scheduler, io) = Create();
+        io.ConfigurePrinter(0, es: true);
+        var output = new List<string>();
+        io.EsPrinterOutput += (_, text) => output.Add(text);
+        Assert.AreEqual(0UL, io.ReadDevice(2073).Value & (1UL << 19)); // attached
+        Assert.AreEqual(0UL, io.ReadDevice(2104).Value); // regular path would be NOT_READY
+
+        io.WriteDevice(56, new(0x400 | 1)); // write command: state byte is pending
+        Assert.AreEqual(0x400UL, io.ReadDevice(2104).Value); // ES_ST_VALID | 0
+        io.WriteDevice(56, new(0x200)); // acknowledge the state byte
+        Assert.AreEqual(0x800UL, io.ReadDevice(2104).Value); // data request
+        io.WriteDevice(56, new(0x800 | 0xC1)); // ДКОИ А
+        io.WriteDevice(56, new(0x800 | 0xC2)); // ДКОИ В
+        io.WriteDevice(56, new(0x400)); // command ends the short line
+        CollectionAssert.AreEqual(new[] { "АВ" }, output.ToArray());
+        scheduler.AdvanceTo(20);
+        Assert.AreEqual(0x40CUL, io.ReadDevice(2104).Value); // ES_ST_VALID | ES_ST_DONE
+        Assert.AreEqual(8UL, io.ReadDevice(2071).Value); // ДРП printer 0
+        Assert.AreNotEqual(0UL, io.ExternalInterrupts & SupervisorIoController.EsPrinterInterrupt);
+
+        io.WriteDevice(56, new(0x200)); // acknowledgement
+        Assert.AreEqual(0UL, io.ReadDevice(2104).Value);
+        Assert.AreEqual(0UL, io.ReadDevice(2071).Value);
+
+        io.WriteRegister(31, Word48.Zero);
+        io.WriteDevice(22, new(8)); // ДРМ = printer 0; DRM was written, so no ГРП 18
+        io.WriteDevice(56, new(0x400 | 1));
+        io.WriteDevice(56, new(0x200));
+        io.WriteDevice(56, new(0x800 | 0xC1));
+        io.WriteDevice(56, new(0x400));
+        scheduler.AdvanceTo(40);
+        Assert.AreNotEqual(0UL, io.ExternalInterrupts & SupervisorIoController.EsPrinterSlowInterrupt);
+        Assert.AreEqual(0UL, io.ExternalInterrupts & SupervisorIoController.EsPrinterInterrupt);
+    }
+
+    [TestMethod]
+    public void RegularPrinterStaysAcpu128WhenEsIsNotConfigured()
+    {
+        var (_, _, io) = Create();
+        io.ConfigurePrinter(0);
+        Assert.AreEqual(0x200UL, io.ReadDevice(2104).Value); // ES "not ready"
+        Assert.AreEqual(0UL, io.ReadDevice(2071).Value);
+        io.WriteDevice(56, new(0x400 | 1)); // ES command is ignored by a regular unit
+        Assert.AreEqual(0x200UL, io.ReadDevice(2104).Value);
+    }
+
+    [TestMethod]
+    public void EsPrinterSkipOverprintAndFormFeedProduceSimhText()
+    {
+        var (_, _, io) = Create();
+        io.ConfigurePrinter(0, es: true);
+        var output = new List<string>();
+        io.EsPrinterOutput += (_, text) => output.Add(text);
+
+        // Write with skip=1 (one newline after the line).
+        io.WriteDevice(56, new(0x400 | 9));
+        io.WriteDevice(56, new(0x200));
+        io.WriteDevice(56, new(0x800 | 0xC1)); // А
+        io.WriteDevice(56, new(0x400));
+        // Two lines without a skip; the second carries the overprint CR.
+        io.WriteDevice(56, new(0x400 | 1));
+        io.WriteDevice(56, new(0x200));
+        io.WriteDevice(56, new(0x800 | 0xC2)); // В
+        io.WriteDevice(56, new(0x400));
+        io.WriteDevice(56, new(0x400 | 1));
+        io.WriteDevice(56, new(0x200));
+        io.WriteDevice(56, new(0x800 | 0xC3)); // С
+        io.WriteDevice(56, new(0x400));
+        // Command 3 with skip 0x11: skip to the tape hole -> form feed.
+        io.WriteDevice(56, new(0x400 | (0x11 << 3) | 3));
+        CollectionAssert.AreEqual(new[] { "А\n", "В", "\rС", "\f" }, output.ToArray());
     }
 
     [TestMethod]

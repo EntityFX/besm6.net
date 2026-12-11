@@ -1,3 +1,4 @@
+using Besm6.Runtime.Devices;
 using Besm6.Runtime.Machine;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,6 +19,20 @@ public sealed class MachineDeviceConfiguration
     public List<MachineMediaAttachment> Media { get; set; } = new();
     public List<int> SerialTerminals { get; set; } = new();
     public List<int> Printers { get; set; } = new();
+    /// <summary>
+    /// Printers configured as АЦПУ ЕС-7032/7033 (<c>set prnN es</c>). They use
+    /// 033 070/071, 033 4027 and 04070/04071 instead of the АЦПУ-128 hammers;
+    /// units not listed here stay regular. Empty by default.
+    /// </summary>
+    public List<int> EsPrinters { get; set; } = new();
+    /// <summary>
+    /// Parallel operator-console terminal: "vidi" (Videoton-340, the state that
+    /// SIMH <c>attach ttyN console</c> selects, and the reference card-run.ini
+    /// line) or "consul" (plain Consul-254). Defaults to the reference VIDI line.
+    /// </summary>
+    public string ConsoleTerminal { get; set; } = "vidi";
+    /// <summary>The reference console is configured with <c>authbs</c>.</summary>
+    public bool ConsoleAuthenticBackspace { get; set; } = true;
     public List<MachinePaperTape> PaperTapes { get; set; } = new();
     public bool StartTimer { get; set; }
     public bool IncludeSlowClock { get; set; }
@@ -31,6 +46,7 @@ public sealed class MachineDeviceConfiguration
         ArgumentNullException.ThrowIfNull(ScratchDrums); ArgumentNullException.ThrowIfNull(SerialTerminals);
         ArgumentNullException.ThrowIfNull(Printers); ArgumentNullException.ThrowIfNull(PaperTapes);
         ArgumentNullException.ThrowIfNull(Media);
+        ArgumentNullException.ThrowIfNull(EsPrinters);
         // A job may define both calendars for CLI owner selection. Hardware uses
         // only timing.devices nanoseconds; these independent tick rates are dormant.
         if (model == MachineExecutionModel.Functional &&
@@ -51,6 +67,13 @@ public sealed class MachineDeviceConfiguration
             if (disk is null || disk.Unit is < 0 or > 15 || !units.Add(disk.Unit) || disk.Volume is < 2048 or > 4095)
                 throw new ArgumentException("Scratch disk unit/volume is invalid or duplicated.");
         ValidateUnits(ScratchDrums, 0, 1); ValidateUnits(SerialTerminals, 1, 24); ValidateUnits(Printers, 0, 1);
+        ValidateUnits(EsPrinters, 0, 1);
+        ConsoleTerminalMode consoleTerminal = (ConsoleTerminal ?? "").Trim().ToLowerInvariant() switch
+        {
+            "vidi" or "vt" or "videoton" or "videoton-340" => ConsoleTerminalMode.Vidi,
+            "consul" or "consul-254" => ConsoleTerminalMode.Consul,
+            _ => throw new ArgumentException("consoleTerminal must be 'vidi' or 'consul'.")
+        };
         var readers = new HashSet<int>();
         var tapes = new List<(int Reader, string Text)>();
         foreach (var tape in PaperTapes)
@@ -64,6 +87,8 @@ public sealed class MachineDeviceConfiguration
         // Capture startup values so mutation of the DTO cannot change an admitted plan.
         var scratch = ScratchDisks.Select(disk => (disk.Unit, disk.Volume)).ToArray();
         var drums = ScratchDrums.ToArray(); var terminals = SerialTerminals.ToArray(); var printers = Printers.ToArray();
+        var esPrinters = EsPrinters.ToArray();
+        bool authbs = ConsoleAuthenticBackspace;
         bool timer = StartTimer, slow = IncludeSlowClock, serial = StartSerialClock;
         ulong timerPeriod = TimerPeriodTicks, serialPeriod = SerialPeriodTicks;
         return io =>
@@ -73,7 +98,9 @@ public sealed class MachineDeviceConfiguration
             foreach (int drum in drums) io.CreateScratchDrum(drum);
             AttachResolved(io, media);
             foreach (int terminal in terminals) io.ConfigureSerialTerminal(terminal);
+            io.ConfigureConsoleTerminal(0, consoleTerminal, authbs);
             foreach (int printer in printers) io.ConfigurePrinter(printer);
+            foreach (int printer in esPrinters) io.ConfigurePrinter(printer, es: true);
             foreach (var tape in tapes) io.AttachPaperTapeText(tape.Reader, tape.Text);
             if (model == MachineExecutionModel.Hardware)
             {

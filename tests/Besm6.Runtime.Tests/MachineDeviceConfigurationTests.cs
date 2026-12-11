@@ -75,6 +75,8 @@ public sealed class MachineDeviceConfigurationTests
         foreach (var devices in new MachineDeviceConfiguration[]
         {
             new() { ScratchDrums = new() { 0, 0 } }, new() { Printers = new() { 2 } },
+            new() { EsPrinters = new() { 2 } }, new() { EsPrinters = new() { 0, 0 } },
+            new() { ConsoleTerminal = "bogus" },
             new() { SerialTerminals = new() { 0 } }, new() { ScratchDisks = new() { new() { Unit = 16 } } },
             new() { ScratchDisks = new() { new() { Unit = 0 }, new() { Unit = 0 } } },
             new() { StartTimer = true }, new() { StartSerialClock = true }
@@ -85,6 +87,31 @@ public sealed class MachineDeviceConfigurationTests
         }
         var panel = Job(false); panel.MemoryWords.Add(new() { Address = 8, Panel = true });
         Assert.ThrowsExactly<ArgumentException>(() => panel.CreateMachine());
+    }
+
+    [TestMethod]
+    public void ConsoleTerminalAndEsPrinterSelectionsAreConfigDriven()
+    {
+        var job = Job(false);
+        job.Devices = new()
+        {
+            Printers = new() { 0 }, EsPrinters = new() { 1 },
+            ConsoleTerminal = "consul", ConsoleAuthenticBackspace = false
+        };
+        var machine = job.CreateMachine();
+        var io = machine.SupervisorIo!;
+        Assert.AreEqual(ConsoleTerminalMode.Consul, io.ConsoleTerminal(0));
+        Assert.IsFalse(io.ConsoleAuthenticBackspace(0));
+        Assert.AreEqual(0x200UL, io.ReadDevice(2104).Value); // printer 0 stays АЦПУ-128
+        Assert.AreEqual(0UL, io.ReadDevice(2105).Value);     // printer 1 is АЦПУ ЕС, idle
+        Assert.AreEqual(0UL, io.ReadDevice(2073).Value & (3UL << 18)); // both attached
+
+        var defaultJob = Job(false);
+        defaultJob.Devices = new() { Printers = new() { 0 } };
+        var reference = defaultJob.CreateMachine().SupervisorIo!;
+        Assert.AreEqual(ConsoleTerminalMode.Vidi, reference.ConsoleTerminal(0));
+        Assert.IsTrue(reference.ConsoleAuthenticBackspace(0));
+        Assert.AreEqual(0x200UL, reference.ReadDevice(2104).Value); // regular default
     }
 
     [TestMethod]

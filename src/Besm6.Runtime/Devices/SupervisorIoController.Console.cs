@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using Besm6.Runtime.Devices;
 using System.Numerics;
 
 namespace Besm6.Runtime;
@@ -7,6 +7,8 @@ public sealed partial class SupervisorIoController
 {
     private readonly byte[] _consoleInput = new byte[2];
     private readonly bool[] _consoleConnected = new bool[2];
+    private readonly ConsoleTerminalMode[] _consoleTerminal = [ConsoleTerminalMode.Vidi, ConsoleTerminalMode.Vidi];
+    private readonly bool[] _consoleAuthenticBackspace = [true, true];
     private readonly IoEventToken?[] _consolePending = new IoEventToken?[2];
     private readonly Queue<byte>[] _consoleInputQueue = [new(), new()];
     private readonly IoEventToken?[] _consoleTyping = new IoEventToken?[2];
@@ -51,19 +53,21 @@ public sealed partial class SupervisorIoController
 
     /// <summary>
     /// tty25 runs the UTF-8 path: getsym -> vt_kbd_input_unicode ->
-    /// unicode_to_koi7; consul_receive then applies vt_fix and even parity.
-    /// Enter is ETX (003), not CR; Cyrillic В is KOI-7 0x77.
+    /// unicode_to_koi7. The terminal state (Videoton or plain Consul) is applied
+    /// later by <see cref="ReceiveConsole"/>: vt_fix plus even parity on a VIDI
+    /// line, koi7_to_consul plus odd parity on a plain Consul. Enter stays CR/LF
+    /// here so the mode owns its translation (ETX vs Consul LF); Cyrillic В is
+    /// KOI-7 0x77.
     /// </summary>
     private static int ToConsoleByte(char character)
     {
-        if (character is '\r' or '\n') return 0x03; // vt_fix: ETX is Enter
         int value = character;
         if (value <= 0x5F) return value;
         if (value >= 'a' && value <= 'z') return value + 'Z' - 'z';
         return UnicodeToKoi7(value);
     }
 
-    private static int UnicodeToKoi7(int value) => value switch
+    internal static int UnicodeToKoi7(int value) => value switch
     {
         0x007F => 0x7F,
         0x0410 or 0x0430 => 0x61,
@@ -120,22 +124,59 @@ public sealed partial class SupervisorIoController
     }
 
 
+    /// <summary>
+    /// One operator keystroke in KOI-7. A Videoton line (the default selected by
+    /// <c>attach ttyN console</c>) applies vt_fix and even parity; a plain Consul
+    /// applies koi7_to_consul and odd parity, dropping keys it has no key for,
+    /// exactly as SIMH consul_receive() does.
+    /// </summary>
     public void ReceiveConsole(int channel, byte sevenBitCode)
     {
         if (channel is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(channel));
         if (sevenBitCode > 127) throw new ArgumentOutOfRangeException(nameof(sevenBitCode));
         if (!_consoleConnected[channel]) throw new InvalidOperationException("Parallel console is disconnected.");
-        _consoleInput[channel] = (byte)(sevenBitCode | ((BitOperations.PopCount((uint)sevenBitCode) & 1) << 7));
+        int code;
+        bool consul = _consoleTerminal[channel] == ConsoleTerminalMode.Consul;
+        if (consul)
+        {
+            code = ConsulEncoding.Koi7ToConsul(sevenBitCode);
+            if (code < 0) return; // No Consul key: the keystroke is discarded.
+        }
+        else
+        {
+            code = VtFix(sevenBitCode);
+        }
+        bool odd = (BitOperations.PopCount((uint)code) & 1) != 0;
+        // A plain Consul keeps odd parity over all eight bits; a VIDI line
+        // (Videoton-340) adds the parity bit to make the total even.
+        _consoleInput[channel] = (byte)(consul
+            ? (odd ? code : code | 0x80)
+            : (odd ? code | 0x80 : code));
         _peripheral |= 1U << (11 - channel);
         ConsoleInputInjected?.Invoke(channel, sevenBitCode);
         NotifyInterrupts();
     }
 
+    /// <summary>vt_fix: CR/LF are Enter (ETX), DEL is Backspace, except on RAW lines.</summary>
+    private static int VtFix(int code) => code switch
+    {
+        '\r' or '\n' => 0x03,
+        0x7F => 0x08,
+        _ => code,
+    };
+
     private void PrintConsole(int channel, byte value)
     {
         if (!_consoleConnected[channel]) return; // No connected device can assert a completion signal.
         if (_consolePending[channel] is not null) throw new InvalidOperationException("Parallel console output is already pending.");
-        ConsoleOutput?.Invoke(channel, (byte)(value & 127));
+        if (_consoleTerminal[channel] == ConsoleTerminalMode.Consul)
+        {
+            foreach (byte code in ConsulEncoding.Putc(value)) ConsoleOutput?.Invoke(channel, code);
+        }
+        else
+        {
+            ConsoleOutput?.Invoke(channel, (byte)(value & 127));
+        }
         ulong start = _scheduler.Now;
         _consolePending[channel] = ScheduleIo(IoEventKind.Console, CompletionDelayTicks, () =>
         {
@@ -144,6 +185,38 @@ public sealed partial class SupervisorIoController
             _latency.Record(channel == 0 ? "console1" : "console2", _scheduler.Now - start);
             NotifyInterrupts();
         });
+    }
+
+    /// <summary>
+    /// Select the terminal behind a parallel line. <see cref="ConsoleTerminalMode.Vidi"/>
+    /// (Videoton-340) is what <c>attach ttyN console</c> picks for a fresh unit and
+    /// is therefore the reference <c>card-run.ini</c> behaviour. The setting survives
+    /// <see cref="ConfigureConsole"/>; it is not implied by a device name.
+    /// </summary>
+    public void ConfigureConsoleTerminal(int channel, ConsoleTerminalMode mode,
+        bool authenticBackspace = true)
+    {
+        if (channel is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(channel));
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        _consoleTerminal[channel] = mode;
+        _consoleAuthenticBackspace[channel] = authenticBackspace;
+    }
+
+    /// <summary>
+    /// The C# console event carries KOI-7 bytes, so a VIDI Backspace is already
+    /// the authentic bare BS (0x08). A destructive erase is a host rendering
+    /// choice; the configured SIMH <c>authbs</c> flag is retained for consumers.
+    /// </summary>
+    public bool ConsoleAuthenticBackspace(int channel)
+    {
+        if (channel is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(channel));
+        return _consoleAuthenticBackspace[channel];
+    }
+
+    public ConsoleTerminalMode ConsoleTerminal(int channel)
+    {
+        if (channel is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(channel));
+        return _consoleTerminal[channel];
     }
 
     /// <summary>Selected configuration attachment. An attached typewriter initially asserts CAN_PRINT (SIMH tty_reset).</summary>

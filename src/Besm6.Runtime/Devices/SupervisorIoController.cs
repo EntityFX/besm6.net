@@ -121,6 +121,9 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     public event Action<int>? SerialFramingError;
     /// <summary>One printed line, with up to ten overprints; bytes are GOST codes, 255 denotes blank.</summary>
     public event Action<int, byte[][]>? PrinterOutput;
+    /// <summary>АЦПУ ЕС-7032/7033 text stream: decoded ДКОИ text, with CR for
+    /// overprint and LF/FF for the commanded skip.</summary>
+    public event Action<int, string>? EsPrinterOutput;
 
     public SupervisorIoController(MappedMemoryBackend memory, IEventScheduler scheduler,
         Action externalInterruptChanged)
@@ -208,6 +211,8 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             2073 => new(_ready), // 04031: mixed positive FS/negative printer readiness
             2076 => new((_peripheral & 0xFFF) | 0xFF), // 04034: wired unused low bits
             2077 => new(_diskErrors | _drumErrors), // 04035
+            2071 => new(ReadEsDrp()), // 04027: ДРП of both АЦПУ ЕС
+            2104 or 2105 => new(ReadEsPrinter((int)(port - 2104))), // 04070/04071: АЦПУ ЕС state byte
             2112 => new(_serialIn), // 04100: multiplexed serial input bits
             2114 => ReadReady2(), // 04102: card reader / punch READY2
             2115 or 2116 or 2117 or 2118 => new(0xFFFFFF), // 04103..04106: tape drives not ready
@@ -236,9 +241,11 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             case 12: case 13: ControlPrinter((int)port - 12, command & 15); break;
             case 104: case 105: ControlCardReader((int)port - 104, command & 0x1F); break; // 0150/0151
             case 19: case 20: ControlDisk((int)port - 19, command); break; // 023/024
+            case 22: SetEsDrmMask(command & 0xFFFFFF); break; // 026: ДРМ mask of АЦПУ ЕС
             case 24: _peripheral &= (command & 0xFFFFFF) | WiredPeripheral; NotifyInterrupts(); break; // 030
             case 25: RaiseInterrupts((ulong)(command & 0xFFFFFF) << 24); break; // 031
             case 28: _peripheralMask = command & 0xFFFFFF; NotifyInterrupts(); break; // 034
+            case 56: case 57: ControlEsPrinter((int)port - 56, command & 0x1FFF); break; // 070/071: АЦПУ ЕС КУС
             case 96: _serialOut = command & 0xFFFFFF; break; // 0140 serial output bits
             case 103: break; // 0147 power supply control has no simulated observable effect
             case 107:
