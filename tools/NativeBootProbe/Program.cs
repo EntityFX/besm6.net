@@ -292,7 +292,7 @@ if (traceStop)
         if (r.Before.K is >= 0xEBE and <= 0xF0C)
             Console.Error.WriteLine($"[stop] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
                 $"op={r.Instruction.Opcode} raw=0{r.RawInstruction:X6} addr=0{r.Instruction.Address:X} reg={r.Instruction.Register} " +
-                $"A=0x{r.Before.A.Value:X} M6=0x{r.Before.M[6]:X} M11=0x{r.Before.M[11]:X} M14=0x{r.Before.M[14]:X} " +
+                $"A=0x{r.Before.A.Value:X} M6=0x{r.Before.M[6]:X} M11=0x{r.Before.M[11]:X} M13=0x{r.Before.M[13]:X} C=0x{r.Before.C:X} applyC={(r.Before.ApplyC ? 1 : 0)} M14=0x{r.Before.M[14]:X} " +
                 $"v3566=0x{machine.MappedMemory!.Read(0x776).Value:X} v3570=0x{machine.MappedMemory.Read(0x778).Value:X} " +
                 $"status=0x{machine.MappedMemory.PhysicalMemory.ReadRaw((uint)((r.Before.M[11] + 0x18) & 0x7FFF)).Data.Value:X}");
     };
