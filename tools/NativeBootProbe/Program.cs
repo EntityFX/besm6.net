@@ -10,7 +10,8 @@ double clockMhz = ModelTime.DefaultClockMhz;
 // CLK_TPS=250 tick at the functional CPU's effective speed, so the DD
 // operator/status timestamp reaches .03 like the SIMH reference.
 ulong timerPeriod = 32_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false; bool trace207 = false; bool trace30 = false; bool traceTumbler = false; bool traceA = false; bool traceM13 = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false; bool trace207 = false; bool trace30 = false; bool traceTumbler = false; bool traceA = false; bool traceM13 = false; bool traceLockstep = false;
+uint lockstepStart = 0; uint lockstepStop = 0x2AC; long lockstepMax = 5000;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 long cardBudget = 600_000_000; uint? startPc = null;
 for (int i = 0; i < args.Length; i++)
@@ -40,6 +41,10 @@ for (int i = 0; i < args.Length; i++)
         case "--trace-tumbler": traceTumbler = true; break;
         case "--trace-a": traceA = true; break;
         case "--trace-m13": traceM13 = true; break;
+        case "--trace-lockstep": traceLockstep = true; break;
+        case "--lockstep-start": lockstepStart = Convert.ToUInt32(args[++i], 16); break;
+        case "--lockstep-stop": lockstepStop = Convert.ToUInt32(args[++i], 16); break;
+        case "--lockstep-max": lockstepMax = long.Parse(args[++i]); break;
         case "--card-budget": cardBudget = long.Parse(args[++i]); break;
         case "--start-pc": startPc = Convert.ToUInt32(args[++i], 8); break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
@@ -307,6 +312,10 @@ if (tracePanel)
             Console.Error.WriteLine($"[panel] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} TR{r.Instruction.Address}=0x{r.After.A.Value:X}");
     };
 bool traceArmed = !traceStop;
+bool lockstepArmed = traceLockstep;
+bool lockstepStarted = lockstepStart == 0;
+bool lockstepStopped = false;
+long lockstepCount = 0;
 if (traceA)
     machine.Cpu.InstructionTrace = r =>
     {
@@ -399,6 +408,48 @@ if (tail)
             $"M4=0{r.Before.M[4]:X} M14=0{r.Before.M[14]:X} afterK=0{r.After.K:X4}");
         if (tailRing.Count > 120) tailRing.Dequeue();
     };
+if (traceLockstep)
+    machine.Cpu.InstructionTrace = r =>
+    {
+        if (!lockstepArmed || lockstepStopped) return;
+        if (!lockstepStarted)
+        {
+            if (r.Before.K != lockstepStart || r.Before.IsRightHalf) return;
+            lockstepStarted = true;
+        }
+        var supervisor = machine.Cpu.Supervisor;
+        uint[] m = r.Before.M.ToArray();
+        string regs = string.Join(",", Enumerable.Range(0, 16)
+            .Select(i => Convert.ToString((long)m[i], 8)));
+        string rp = string.Join(";", Enumerable.Range(0, 8).Select(g =>
+            string.Join(".", machine.MappedMemory!.Assignment.GetAssignmentGroup((uint)g)
+                .Select(page => Convert.ToString((long)page, 8)))));
+        string rz = string.Join(".", Enumerable.Range(0, 4).Select(g =>
+            Convert.ToString((long)machine.MappedMemory!.Assignment.GetProtectionGroup((uint)g), 8)));
+        Console.Error.WriteLine($"[ls] {lockstepCount} " +
+            $"K=0{Convert.ToString((long)r.Before.K, 8)} H={(r.Before.IsRightHalf ? 1 : 0)} " +
+            $"raw=0{Convert.ToString((long)r.RawInstruction, 8)} op={r.Instruction.Opcode} " +
+            $"addr=0{Convert.ToString(r.Instruction.Address, 8)} reg={r.Instruction.Register} " +
+            $"A=0{Convert.ToString((long)r.Before.A.Value, 8)} " +
+            $"Y=0{Convert.ToString((long)r.Before.Y.Value, 8)} " +
+            $"C=0{Convert.ToString((long)r.Before.C, 8)} CA={(r.Before.CActive ? 1 : 0)} " +
+            $"PSW=0{Convert.ToString((long)(supervisor?.Status.EncodedControls ?? 0), 8)} " +
+            $"SPSW=0{Convert.ToString((long)(supervisor?.SavedFlags ?? 0), 8)} " +
+            $"M={regs} RP={rp} RZ={rz} " +
+            $"GRP=0{Convert.ToString((long)(machine.SupervisorIo?.ExternalInterrupts ?? 0), 8)} " +
+            $"PRP=0{Convert.ToString((long)(machine.SupervisorIo?.PendingExternalInterrupts ?? 0), 8)}");
+        lockstepCount++;
+        if (lockstepCount >= lockstepMax)
+        {
+            lockstepStopped = true;
+            Console.Error.WriteLine("[ls] max reached");
+        }
+        else if (r.Before.K == lockstepStop && !r.Before.IsRightHalf)
+        {
+            lockstepStopped = true;
+            Console.Error.WriteLine("[ls] reached stop PC");
+        }
+    };
 
 long reported = 0;
 LoadResult? cardResult = null;
@@ -456,6 +507,7 @@ if (runCardJob)
             case 4 when (console.Contains("А1Р") && machine.SupervisorIo!.IsConsoleInputIdle) ||
                 total - sentAt > 5_000_000:
                 traceArmed = true;
+                lockstepArmed = true;
                 boot.TypeConsoleLine("01\u0412");
                 state = 5;
                 Console.Error.WriteLine($"[job] at {total}: sent 01B (echo={(console.Contains("А1Р"))})");

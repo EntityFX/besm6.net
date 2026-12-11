@@ -115,6 +115,7 @@ public sealed class ExtracodeLatencyTests
         machine.Cpu.Supervisor!.Status = new(ControlUnitFlags.AssignmentBlocked |
             ControlUnitFlags.ProtectionBlocked | ControlUnitFlags.ExternalInterruptsBlocked);
         machine.SupervisorIo!.ConfigurePrinter(0);
+        var resetMode = machine.Cpu.Supervisor!.Mode; // SIMH resets in extracode mode.
 
         // 033 0 (printer solenoid release, no state change) in the left half;
         // the right half UJ must execute immediately, unlike whole-word *50..*77.
@@ -122,7 +123,8 @@ public sealed class ExtracodeLatencyTests
         machine.Cpu.StartAt(0x200);
         var result = machine.RunInstructions(2);
         Assert.AreEqual(0x202U, machine.Cpu.K, result.Outcome.ToString());
-        Assert.IsFalse(machine.Cpu.Supervisor!.Mode == Besm6.Architecture.Supervisor.SupervisorMode.Extracode);
+        // The device instruction must not change the supervisor mode at all.
+        Assert.AreEqual(resetMode, machine.Cpu.Supervisor!.Mode);
 
         // 046/047 are also CPU-executed and leave the right half pending.
         WriteWord(machine, 0x210, Asm("*46 1, uj 1012"));

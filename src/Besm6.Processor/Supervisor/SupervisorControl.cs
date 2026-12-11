@@ -65,8 +65,12 @@ public sealed class SupervisorControl : ISupervisorControl
         ArithmeticStopBlocked = true;
         _instructionWatchActive = _operandWatchActive = false;
         _instructionWatchDelay = 0;
+        // SIMH besm6_cpu.c reset: M[PSW] = MMAP|PROT|INTR_HALT|CHECK_HALT|INTR_DISABLE
+        // (0o2017 = 0x40F), M[SPSW] = MMAP|PROT|EXTRACODE|INTR_DISABLE
+        // (0o2007 = 0x407), RUU = RUU_EXTRACODE | RUU_AVOST_DISABLE.
         Status = new((ControlUnitFlags)0x40F);
-        Mode = SupervisorMode.Interrupt;
+        _special[23] = 0x407;
+        Mode = SupervisorMode.Extracode;
         // Cold reset clears ПКЛ/ПКП: stores form command words (control = INSN).
         _memory.InvertLeftStoreControl = false;
         _memory.InvertRightStoreControl = false;

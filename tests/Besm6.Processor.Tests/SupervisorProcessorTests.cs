@@ -63,7 +63,9 @@ public sealed class SupervisorProcessorTests
         // restores the address controls from SPSW. SPSW here is interrupt mode
         // only, so all M17 address controls are clear.
         Assert.AreEqual(0u, supervisor.Status.EncodedControls);
-        Assert.AreEqual(SupervisorMode.Interrupt, supervisor.Mode);
+        // SIMH reset starts in extracode mode (RUU_EXTRACODE), so the saved
+        // SPSW mode restores extracode, not interrupt.
+        Assert.AreEqual(SupervisorMode.Extracode, supervisor.Mode);
     }
 
     [TestMethod]

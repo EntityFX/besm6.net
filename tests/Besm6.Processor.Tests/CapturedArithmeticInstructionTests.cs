@@ -325,7 +325,7 @@ public sealed class CapturedArithmeticInstructionTests
         cpu.CompleteInstruction(in command);
         Assert.AreEqual(1UL << 20, cpu.Supervisor.InternalInterrupts);
         Assert.AreEqual(8u, cpu.Supervisor.ReadModifier(27));
-        Assert.AreEqual(0x10Bu, cpu.Supervisor.SavedFlags); // Right-half flag, M17 controls3, interrupt mode8.
+        Assert.AreEqual(0x107u, cpu.Supervisor.SavedFlags); // Right-half flag, M17 controls3, extracode mode4.
         Assert.IsFalse(cpu.LastStepCompleted);
     }
 }
