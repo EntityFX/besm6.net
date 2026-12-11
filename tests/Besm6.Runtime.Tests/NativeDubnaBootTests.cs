@@ -42,11 +42,11 @@ public sealed class NativeDubnaBootTests
         Assert.AreEqual(0, boot.Pult.Program);
 
         // Program 9 maps its words into physical 1..6 while ТР7 stays the KUS.
-        boot.Pult.SetSwitch(7, Pult.Drum25Kus);
+        boot.Pult.SetSwitch(7, Pult.CanonicalDrum0Kus);
         boot.Pult.SelectProgram(9);
         Assert.AreEqual(Pult.Program9[1], machine.MappedMemory.GetPanel(1).Data.Value);
         Assert.AreEqual(Pult.Program9[6], machine.MappedMemory.GetPanel(6).Data.Value);
-        Assert.AreEqual(Pult.Drum25Kus, machine.MappedMemory.GetPanel(7).Data.Value);
+        Assert.AreEqual(Pult.CanonicalDrum0Kus, machine.MappedMemory.GetPanel(7).Data.Value);
         boot.Pult.SelectProgram(0);
         Assert.AreEqual(Pult.BootSwitchDefaults[0], machine.MappedMemory.GetPanel(1).Data.Value);
     }
@@ -102,7 +102,7 @@ public sealed class NativeDubnaBootTests
         // DD zone 0 begins at drum-25 file zone 0o240; its data word 0 is copied
         // to physical page 0. Read the source independently from the raw image.
         byte[] raw = File.ReadAllBytes(Path.Combine(directory, "dubdrum2.bin"));
-        int zoneOffset = 160 * 1032;
+        int zoneOffset = 0;
         ulong expected = BitConverter.ToUInt64(raw, (zoneOffset + 8) * 8) & Word48.Mask48;
         Assert.AreEqual(expected, machine.MappedMemory!.PhysicalMemory.ReadRaw(0).Data.Value);
         ulong expectedPageOne = BitConverter.ToUInt64(raw, ((zoneOffset + 1032) + 8) * 8) & Word48.Mask48;
@@ -145,7 +145,7 @@ public sealed class NativeDubnaBootTests
             Assert.AreEqual(32, machine.SupervisorIo!.CompletedDrumTransfers);
 
             byte[] raw = File.ReadAllBytes(weirdDrum2);
-            int zoneOffset = 160 * 1032;
+            int zoneOffset = 0;
             ulong expected = BitConverter.ToUInt64(raw, (zoneOffset + 8) * 8) & Word48.Mask48;
             Assert.AreEqual(expected, machine.MappedMemory!.PhysicalMemory.ReadRaw(0).Data.Value);
         }

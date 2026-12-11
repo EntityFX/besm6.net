@@ -7,7 +7,7 @@ var configPath = "examples/machines/native-dubna-media.json";
 long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
 ulong timerPeriod = 4_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 for (int i = 0; i < args.Length; i++)
 {
@@ -21,6 +21,7 @@ for (int i = 0; i < args.Length; i++)
         case "--keys": keys = args[++i]; break;
         case "--trace": trace = true; break;
         case "--tail": tail = true; break;
+        case "--drum25": drum25 = true; break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
         case "--dump-count": dumpCount = int.Parse(args[++i]); break;
         case "--dump-early": dumpEarly = true; break;
@@ -30,7 +31,7 @@ for (int i = 0; i < args.Length; i++)
 
 var configuration = MachineJobConfiguration.Load(configPath);
 var machine = MachineCore.CreateNativeDubna128K();
-var boot = new NativeDubnaBoot(machine);
+var boot = new NativeDubnaBoot(machine, drum25);
 var mediaResolutions = boot.AttachMedia(configuration);
 var ioLog = new Queue<string>();
 machine.SupervisorIo!.DrumTransfer += (controller, zone, address, read) =>

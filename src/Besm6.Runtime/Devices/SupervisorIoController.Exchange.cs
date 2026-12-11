@@ -14,6 +14,30 @@ public sealed partial class SupervisorIoController
     private uint _diskErrors;
     private uint _drumErrors;
     private readonly Execution.ModelLatencyTracker _latency = new();
+    private bool _msDrumsFromDisk;
+    private int _msDiskUnit = 3;
+    private int _msDiskPreblocks = 4;
+    private MemoryWord50[]? _msDrumImage;
+
+    /// <summary>Model MS drums 21/22 from a disk image (canonical boot_dubna TR2 bits 41/40).</summary>
+    public void EnableMsDrumsFromDisk(int diskUnit, int diskPreblocks = 4)
+    {
+        ValidateUnit(diskUnit);
+        if (diskPreblocks < 0) throw new ArgumentOutOfRangeException(nameof(diskPreblocks));
+        _msDiskUnit = diskUnit;
+        _msDiskPreblocks = diskPreblocks;
+        _msDrumsFromDisk = true;
+    }
+
+    public void DisableMsDrumsFromDisk() { _msDrumsFromDisk = false; _msDrumImage = null; }
+
+    /// <summary>Model MS drums 21/22 from another attached drum controller/image.</summary>
+    public void EnableMsDrumsFromDrum(int sourceController)
+    {
+        ValidateDrum(sourceController);
+        _msDrumImage = (_drums[sourceController] ?? throw new InvalidOperationException("MS source drum is not attached.")).Words;
+        _msDrumsFromDisk = true;
+    }
 
     /// <summary>Modeled latency of completed controller transactions (ticks, not host time).</summary>
     public Execution.ModelLatencyTracker Latency => _latency;
@@ -287,13 +311,43 @@ public sealed partial class SupervisorIoController
         int zone = (int)((command & 0x3FC) >> 2);
         int sector = page ? 0 : (int)(command & 3);
         int serviceCount = page ? 8 : 2;
-        int serviceOffset = zone * ZoneWords + sector * 2;
-        int dataOffset = zone * ZoneWords + 8 + sector * 256;
+        MemoryWord50[]? image;
+        int serviceOffset, dataOffset;
+        DiskImage? disk = null;
+        if (_msDrumsFromDisk && zone is >= 32 and <= 95)
+        {
+            if (_msDrumImage is { } msImage)
+            {
+                image = msImage;
+                serviceOffset = zone * ZoneWords + sector * 2;
+                dataOffset = zone * ZoneWords + 8 + sector * 256;
+            }
+            else
+            {
+                disk = _disks[_msDiskUnit];
+                if (disk is null)
+                {
+                    _drumErrors |= controller == 0 ? 64U : 32U;
+                    NotifyInterrupts();
+                    return;
+                }
+                image = disk.Words;
+                int diskZone = _msDiskPreblocks + (zone - 32);
+                serviceOffset = diskZone * ZoneWords + sector * 2;
+                dataOffset = diskZone * ZoneWords + 8 + sector * 256;
+            }
+        }
+        else
+        {
+            image = _drums[controller]?.Words;
+            serviceOffset = zone * ZoneWords + sector * 2;
+            dataOffset = zone * ZoneWords + 8 + sector * 256;
+        }
         uint serviceAddress = (uint)(controller == 0 ? 8 : 16) + (uint)(sector * 2);
         uint failure = controller == 0 ? 64U : 32U;
         DrumTransfer?.Invoke(controller, zone, address, read);
-        var image = _drums[controller];
-        if (image is null || (!read && image.ReadOnly))
+        var source = _drums[controller];
+        if (image is null || source is null && disk is null || (!read && (disk?.ReadOnly ?? source!.ReadOnly)))
         {
             _drumErrors |= failure;
             NotifyInterrupts();
@@ -305,7 +359,7 @@ public sealed partial class SupervisorIoController
         ulong start = _scheduler.Now;
         _drumPending[controller] = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
         {
-            TransferMedia(read, image.Words, serviceOffset, serviceCount, serviceAddress,
+            TransferMedia(read, image, serviceOffset, serviceCount, serviceAddress,
                 dataOffset, read && serviceOnly ? 0 : checked((int)count), address, () =>
             {
             _drumPending[controller] = null;

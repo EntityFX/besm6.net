@@ -37,12 +37,13 @@ public sealed class NativeDubnaBoot
 
     private readonly MachineCore _machine;
     private readonly MappedMemoryBackend _memory;
+    private readonly bool _experimentalDrum25;
     private readonly List<byte> _serialOutput = new();
     private readonly List<byte> _consoleOutput = new();
     private readonly List<string> _printerLines = new();
     private IReadOnlyList<MachineMediaResolution> _mediaResolutions = Array.Empty<MachineMediaResolution>();
 
-    public NativeDubnaBoot(MachineCore machine)
+    public NativeDubnaBoot(MachineCore machine, bool experimentalDrum25 = false)
     {
         ArgumentNullException.ThrowIfNull(machine);
         if (machine.Cpu.Profile != ProcessorProfile.Supervisor || machine.MappedMemory is null ||
@@ -50,6 +51,7 @@ public sealed class NativeDubnaBoot
             throw new ArgumentException("Native OS Dubna requires the supervisor profile with mapped memory.", nameof(machine));
         _machine = machine;
         _memory = machine.MappedMemory;
+        _experimentalDrum25 = experimentalDrum25;
         Pult = new Pult(_memory);
         machine.SupervisorIo.SerialOutput += (unit, value) =>
         {
@@ -146,8 +148,13 @@ public sealed class NativeDubnaBoot
     {
         _machine.Reset();
         _memory.ResetAssignmentAndProtection();
-        Pult.LoadBootSwitchDefaults();
+        LoadSwitches();
         Pult.SelectProgram(0);
+    }
+
+    private void LoadSwitches()
+    {
+        if (_experimentalDrum25) Pult.LoadDrum25SwitchDefaults(); else Pult.LoadBootSwitchDefaults();
     }
 
     /// <summary>
@@ -163,18 +170,19 @@ public sealed class NativeDubnaBoot
         Pult.SetSwitch(3, program[2].Value);
         _machine.Cpu.StartAt(1);
         LoadResult result = Run(instructionLimit);
-        Pult.LoadBootSwitchDefaults();
+        LoadSwitches();
         Pult.SelectProgram(0);
         return result;
     }
 
     /// <summary>
-    /// Step 2: select hardwired program 9 and start at physical 1. It reads 32
-    /// zones from drum 25 (controller 2) into physical pages 0..31 and stops.
+    /// Step 2: select hardwired program 9 and start at physical 1. The canonical
+    /// path reads drum controller 2 unit 0, zone 0; the experimental -25 path
+    /// reads drum 25 zone 0240.
     /// </summary>
-    public LoadResult RunProgram9(long instructionLimit = 2_000_000, ulong drumKus = Pult.Drum25Kus)
+    public LoadResult RunProgram9(long instructionLimit = 2_000_000, ulong? drumKus = null)
     {
-        Pult.SetSwitch(7, drumKus);
+        Pult.SetSwitch(7, drumKus ?? (_experimentalDrum25 ? Pult.ExperimentalDrum25Kus : Pult.CanonicalDrum0Kus));
         Pult.SelectProgram(9);
         _machine.Cpu.StartAt(1);
         LoadResult result = Run(instructionLimit);
@@ -185,9 +193,22 @@ public sealed class NativeDubnaBoot
     /// <summary>Step 3: load ТР1–ТР7 from boot_dubna-25.b6 (ТР3 = 0).</summary>
     public void LoadSwitchRegisters()
     {
-        Pult.LoadBootSwitchDefaults();
+        LoadSwitches();
         Pult.SetSwitch(3, 0);
         Pult.SelectProgram(0);
+        ConfigureMsMapping();
+    }
+
+    private void ConfigureMsMapping()
+    {
+        if (_experimentalDrum25)
+        {
+            _machine.SupervisorIo!.EnableMsDrumsFromDrum(1);
+            return;
+        }
+        const ulong msBits = (1UL << 40) | (1UL << 41);
+        if ((Pult.GetSwitch(2) & msBits) != 0) _machine.SupervisorIo!.EnableMsDrumsFromDisk(3);
+        else _machine.SupervisorIo!.DisableMsDrumsFromDisk();
     }
 
     /// <summary>Step 4: disable the DD checksum check (d 2257 7777 7777 7777 7777).</summary>
@@ -202,8 +223,9 @@ public sealed class NativeDubnaBoot
     {
         _machine.Reset();
         _memory.ResetAssignmentAndProtection();
-        Pult.LoadBootSwitchDefaults();
+        LoadSwitches();
         Pult.SelectProgram(0);
+        ConfigureMsMapping();
         _machine.Cpu.StartAt(DispatcherEntry);
     }
 

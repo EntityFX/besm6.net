@@ -18,19 +18,35 @@ namespace Besm6.Runtime.Loading;
 public sealed class Pult
 {
     /// <summary>Values written by BUILD/boot_dubna-25.b6 (octal).</summary>
+    /// <summary>Canonical boot_dubna.b6 values: MS drums 21/22 are modelled from disk 9.</summary>
     public static readonly ulong[] BootSwitchDefaults =
     [
         0x4000008000F4UL, // ТР1
-        0x1D8000000001UL, // ТР2
+        0x3D8000000001UL, // ТР2: bits 41/40 set -> MS 21/22 from disk 9
         0x000000000000UL, // ТР3
         0x00FFFFFFUL,     // ТР4
         0x01000000UL,     // ТР5
         0xF0FFFF000070UL, // ТР6
-        0x000000060280UL, // ТР7: drum 25, page mode, read, zone 0240
+        0x000000C0060000UL, // ТР7: canonical KUS 0140 0000
     ];
 
-    /// <summary>KUS 0140 1200: drum 25 (unit 5), zone 0240, page read.</summary>
-    public const ulong Drum25Kus = 0x000000060280UL;
+    /// <summary>Experimental -25 path; needs real MS drums and is not the default.</summary>
+    public static readonly ulong[] Drum25SwitchDefaults =
+    [
+        0x4000008000F4UL,
+        0x1D8000000001UL,
+        0x000000000000UL,
+        0x00FFFFFFUL,
+        0x01000000UL,
+        0xF0FFFF000070UL,
+        0x000000060280UL, // 0140 1200: drum 25, zone 0240
+    ];
+
+    /// <summary>Canonical KUS 0140 0000: drum controller 2, unit 0, zone 0, page read.</summary>
+    public const ulong CanonicalDrum0Kus = 0x000000060000UL;
+
+    /// <summary>Experimental KUS 0140 1200: drum controller 2, drum 25, zone 0240.</summary>
+    public const ulong ExperimentalDrum25Kus = 0x000000060280UL;
 
     // SIMH besm6_mmu.c pult[9] low 48-bit values. Word 0 is the mask of
     // hardwired cells 1..6. Word 1's VTM immediate is -31 decimal (32 pages),
@@ -74,10 +90,17 @@ public sealed class Pult
         else if (number == 7) _memory.SetPanel(7, MemoryWord50.Form(new(value), false, false));
     }
 
-    /// <summary>Load the documented boot_dubna-25.b6 switch values.</summary>
+    /// <summary>Load the canonical boot_dubna.b6 switch values.</summary>
     public void LoadBootSwitchDefaults()
     {
         for (int i = 0; i < 7; i++) _switches[i] = BootSwitchDefaults[i];
+        if (_program == 0) ApplySwitches();
+    }
+
+    /// <summary>Load the experimental drum-25 switch values.</summary>
+    public void LoadDrum25SwitchDefaults()
+    {
+        for (int i = 0; i < 7; i++) _switches[i] = Drum25SwitchDefaults[i];
         if (_program == 0) ApplySwitches();
     }
 
