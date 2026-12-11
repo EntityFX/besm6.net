@@ -183,8 +183,11 @@ public sealed class SupervisorControl : ISupervisorControl
         InternalInterrupts |= interruptFlags & Word48.Mask48;
 
     // УУ — устройство управления. Shared stop policy for serial faults and hardware input.
+    public event Action<ulong, uint, uint>? InternalInterruptAccepted;
+
     public void AcceptInternalInterrupt(ulong signal, uint returnWord, uint savedFlags)
     {
+        InternalInterruptAccepted?.Invoke(signal, returnWord, savedFlags);
         bool arithmetic = (signal & (3UL << 21)) != 0;
         bool control = (signal & ((1UL << 20) | (1UL << 14))) != 0;
         ControlUnitFlags stop = arithmetic ? ControlUnitFlags.StopOnInternalInterrupt | ControlUnitFlags.StopOnControlInterrupt :

@@ -39,7 +39,7 @@ public sealed class Pult
         0x00FFFFFFUL,
         0x01000000UL,
         0xF0FFFF000070UL,
-        0x000000060280UL, // 0140 1200: drum 25, zone 0240
+        0x00000000C0060280UL, // 0000 0300 0140 1200: boot_dubna-25 TR7
     ];
 
     /// <summary>Canonical KUS 0140 0000: drum controller 2, unit 0, zone 0, page read.</summary>

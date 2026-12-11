@@ -138,12 +138,16 @@ KOI-7/ASCII with even parity, and the guest sees `A1P` and `01В` correctly. The
 `*******` date echo and the `***` after `A1P` are the drum-20 DD's `TTANAL`
 responses in this build, not an input-code mismatch.
 
-**Drum-25.** `dubdrum2.bin` zone 0o240 (KUS `0140 1200`,
-`zone=(cmd&0o1774)>>2`) contains data, not the DD entry. Booting the loaded 32
-pages at `PC=0o200` halts at `K=0x142` after ~203k instructions. The reference
-first continues from the program-9 STOP (`K=5`) **without** the reset, then
-resets to `PC=0o200`; `NativeDubnaBoot` only performs the reset+`0o200` phase.
-That two-phase entry is the remaining drum-25 blocker.
+**Drum-25.** The boot switches are now the exact `boot_dubna-25.b6` values
+(TR7 `0000 0300 0140 1200`; the earlier `0000 0000 0140 1200` was the
+program-9 KUS, not the boot TR7). The 32 pages are loaded from `dubdrum2`
+zone 0o240. Entry `0o1000` is decimal 512 (`0x200`), so the entry address was
+already correct. After ~203k instructions the DD executes
+`STOP 52525(15), uj 216(14)` at **decimal 142 (0x8E)** — the `STARTDD+7`
+checksum halt, not a CPU/MMU fault. The `d 2257`/0x4AF patch is applied, so
+the remaining mismatch is the **drum-25 image checksum** (the 35-zone
+`newdd` artifact loaded as 32 zones); the canonical drum-20 image passes the
+same check. This is an os-dubna base-image artifact, not a decode error.
 
 Native console milestone: the DD prints the **system catalog** and reaches the
 planner prompt (the reference's `ПЛАНИРОВЩИК`):

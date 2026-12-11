@@ -53,6 +53,9 @@ if (traceDisk)
     }
 var ioLog = new Queue<string>();
 var seenKus = new HashSet<(uint, int, uint)>();
+if (traceDisk && machine.Cpu.Supervisor is Besm6.Processor.Supervisor.SupervisorControl supervisor)
+    supervisor.InternalInterruptAccepted += (signal, returnWord, flags) =>
+        Console.Error.WriteLine($"[fault] K=0{machine.Cpu.K:X4} H={(machine.Cpu.RightInstruction ? 1 : 0)} signal=0{signal:X} return=0{returnWord:X} flags=0{flags:X}");
 machine.SupervisorIo!.DrumTransfer += (controller, zone, address, read) =>
 {
     ioLog.Enqueue($"drum{controller + 1} {(read ? "read" : "write")} zone=0{zone:X} mem=0{address:X}");
