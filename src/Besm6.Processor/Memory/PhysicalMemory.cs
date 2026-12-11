@@ -24,6 +24,7 @@ public sealed class PhysicalMemory
         CapacityWords = configuration switch
         {
             MemoryConfiguration.Classical32K => ArchitectureConstants.WordCount,
+            MemoryConfiguration.Dubna128K => 128 * 1024,
             MemoryConfiguration.Simh512K => 512 * 1024,
             _ => throw new ArgumentOutOfRangeException(nameof(configuration))
         };

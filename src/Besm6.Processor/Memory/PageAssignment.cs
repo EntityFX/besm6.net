@@ -32,6 +32,7 @@ public sealed class PageAssignment
         PhysicalPageCount = configuration switch
         {
             MemoryConfiguration.Classical32K => PageCount,
+            MemoryConfiguration.Dubna128K => 128,
             MemoryConfiguration.Simh512K => 512,
             _ => throw new ArgumentOutOfRangeException(nameof(configuration))
         };
@@ -91,12 +92,14 @@ public sealed class PageAssignment
         for (int field = 0; field < 4; field++)
         {
             uint page = (uint)((accumulator.Value >> (field * 5)) & 31);
-            if (Configuration == MemoryConfiguration.Simh512K)
+            if (Configuration is MemoryConfiguration.Dubna128K or MemoryConfiguration.Simh512K)
             {
                 // https://github.com/simh/simh/blob/9e318d16a203a3efae3420ea3f5700a8d7e3bec3/BESM6/besm6_mmu.c#L691
                 // Selected SIMH mmu_setrp: low five bits in1..20,
-                // successive page bits interleaved in29..48; MEMSIZE mask511.
-                // The tenth encoded bit is discarded by that selected mask.
+                // successive page bits interleaved in29..48; the page mask is
+                // (MEMSIZE>>10)-1 (127 for the native 128K Dubna image, 511
+                // for the experimental 512K SIMH compatibility geometry).
+                // The tenth encoded bit is discarded by that mask.
                 for (int bit = 5; bit < 10; bit++)
                     page |= (uint)((accumulator.Value >> (28 + (bit - 5) * 4 + field)) & 1) << bit;
                 page &= PhysicalPageCount - 1;

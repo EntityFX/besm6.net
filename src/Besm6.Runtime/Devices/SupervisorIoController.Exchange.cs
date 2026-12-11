@@ -13,6 +13,10 @@ public sealed partial class SupervisorIoController
     private readonly Channel[] _channels = [new() { Unit = 0 }, new() { Unit = 8 }];
     private uint _diskErrors;
     private uint _drumErrors;
+    private readonly Execution.ModelLatencyTracker _latency = new();
+
+    /// <summary>Modeled latency of completed controller transactions (ticks, not host time).</summary>
+    public Execution.ModelLatencyTracker Latency => _latency;
 
     /// <summary>Attach actual raw 50-bit words. The image is copied, never shared.</summary>
     public void AttachDisk(int unit, ReadOnlySpan<MemoryWord50> words, bool readOnly = true)
@@ -29,7 +33,8 @@ public sealed partial class SupervisorIoController
     /// and 2 (number), not physical parity. Compute real control bits per payload.
     /// Untagged/invalid slots are rejected rather than guessed to be command words.
     /// </summary>
-    public void AttachSimhDiskImage(int unit, ReadOnlySpan<byte> bytes, bool readOnly = true)
+    public void AttachSimhDiskImage(int unit, ReadOnlySpan<byte> bytes, bool readOnly = true,
+        bool allowZeroParityClass = false)
     {
         if (bytes.Length == 0 || bytes.Length % (ZoneWords * 8) != 0)
             throw new ArgumentException("Invalid SIMH disk image length.", nameof(bytes));
@@ -38,7 +43,8 @@ public sealed partial class SupervisorIoController
         {
             ulong value = BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice(i * 8, 8));
             ulong tag = value >> 48;
-            if (tag is not (1 or 2)) throw new ArgumentException($"Unsupported SIMH parity class at word {i}.", nameof(bytes));
+            if (tag is not (1 or 2) && !(allowZeroParityClass && tag == 0))
+                throw new ArgumentException($"Unsupported SIMH parity class at word {i}.", nameof(bytes));
             words[i] = MemoryWord50.Form(new(value), tag == 2, tag == 2);
         }
         AttachDisk(unit, words, readOnly);
@@ -81,6 +87,28 @@ public sealed partial class SupervisorIoController
             throw new ArgumentException("The selected drum controller addresses 256 zones.", nameof(words));
         _drums[controller] = new(words.ToArray(), readOnly);
         RaiseInterrupts(controller == 0 ? Drum1Free : Drum2Free);
+    }
+
+    /// <summary>
+    /// Attach a raw SIMH drum image (256 zones, eight service words plus 1024
+    /// data words per zone, little-endian 64-bit slots with parity class 1/2).
+    /// </summary>
+    public void AttachSimhDrumImage(int controller, ReadOnlySpan<byte> bytes, bool readOnly = false,
+        bool allowZeroParityClass = false)
+    {
+        ValidateDrum(controller);
+        if (bytes.Length == 0 || bytes.Length != 256 * ZoneWords * 8)
+            throw new ArgumentException("A drum image must contain exactly 256 SIMH zones.", nameof(bytes));
+        var words = new MemoryWord50[bytes.Length / 8];
+        for (int i = 0; i < words.Length; i++)
+        {
+            ulong value = BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice(i * 8, 8));
+            ulong tag = value >> 48;
+            if (tag is not (1 or 2) && !(allowZeroParityClass && tag == 0))
+                throw new ArgumentException($"Unsupported SIMH parity class at word {i}.", nameof(bytes));
+            words[i] = MemoryWord50.Form(new(value), tag == 2, tag == 2);
+        }
+        AttachDrum(controller, words, readOnly);
     }
 
     /// <summary>Explicit host software initialization of a writable, zero-filled drum.</summary>
@@ -183,6 +211,7 @@ public sealed partial class SupervisorIoController
         uint serviceAddress = (uint)(index == 0 ? 24 : 32) + (uint)(page ? 0 : half * 4);
         _interrupts &= ~ReadyMask(index);
         // Snapshot the request, but read memory/data when the exchange completes.
+        ulong start = _scheduler.Now;
         channel.Pending = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
         {
             TransferMedia(read, image.Words, serviceOffset, serviceCount, serviceAddress,
@@ -190,6 +219,7 @@ public sealed partial class SupervisorIoController
             {
             channel.Pending = null;
             CompletedTransfers++;
+            _latency.Record("disk", _scheduler.Now - start);
             RaiseInterrupts(ReadyMask(index));
             }, () => channel.Pending = null);
         });
@@ -227,12 +257,14 @@ public sealed partial class SupervisorIoController
         uint serviceAddress = (uint)(index == 0 ? 24 : 32) + (uint)(channel.Half * 4);
         _diskErrors &= ~FailureMask(index);
         _interrupts &= ~ReadyMask(index);
+        ulong headerStart = _scheduler.Now;
         channel.Pending = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
         {
             TransferMedia(true, words, 0, 4, serviceAddress, 0, 0, 0, () =>
             {
                 channel.Pending = null;
                 CompletedHeaderReads++;
+                _latency.Record("disk-header", _scheduler.Now - headerStart);
                 RaiseInterrupts(ReadyMask(index));
             }, () => channel.Pending = null);
         });
@@ -268,6 +300,7 @@ public sealed partial class SupervisorIoController
         ulong ready = controller == 0 ? Drum1Free : Drum2Free;
         _drumErrors &= ~failure;
         _interrupts &= ~ready;
+        ulong start = _scheduler.Now;
         _drumPending[controller] = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
         {
             TransferMedia(read, image.Words, serviceOffset, serviceCount, serviceAddress,
@@ -275,6 +308,7 @@ public sealed partial class SupervisorIoController
             {
             _drumPending[controller] = null;
             CompletedDrumTransfers++;
+            _latency.Record(controller == 0 ? "drum1" : "drum2", _scheduler.Now - start);
             RaiseInterrupts(ready);
             }, () => _drumPending[controller] = null);
         });

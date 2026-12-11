@@ -1,0 +1,251 @@
+using System.Text;
+using Besm6.Architecture.Machine;
+using Besm6.Architecture.Memory;
+using Besm6.Architecture.Numerics;
+using Besm6.Processor.Cpu;
+using Besm6.Processor.Memory;
+using Besm6.Processor.Supervisor;
+using Besm6.Runtime.Configuration;
+using Besm6.Runtime.Encoding;
+using Besm6.Runtime.Machine;
+
+namespace Besm6.Runtime.Loading;
+
+/// <summary>
+/// Native cold start of OS Dubna, following the SIMH build scripts rather than
+/// the hosted MONSYS shortcut:
+///
+///   reset -> clear page 0 through ТР1–ТР3 -> program 9 (drum 25 -> pages 0..31)
+///   -> load ТР1–ТР7 from boot_dubna-25.b6 -> patch the DD checksum word
+///   -> reset + PC=1000 -> console dialog.
+///
+/// The class only performs host/operator actions (switch changes, program
+/// selection, starting the CPU); the guest code itself executes on the normal
+/// supervisor CPU. It does not install hosted extracode services, so э50..э77
+/// enter the guest vectors exactly as SIMH does.
+///
+/// A complete run additionally requires the DD/MS media from os-dubna
+/// (dubdrum1.bin, dubdrum2.bin, disk9.bin). <see cref="AttachMedia"/> accepts
+/// explicit paths; <see cref="FindOsDubnaMediaDirectory"/> locates the usual
+/// checkout for local verification. Without media the program 9 ROM still
+/// loads (device reads fail honestly), which is the tested pre-M0 milestone.
+/// </summary>
+public sealed class NativeDubnaBoot
+{
+    public const uint DispatcherEntry = 0x200;
+    public const uint DiscChecksumWord = 0x4AF;
+    public const int Drum25Controller = 1; // EXT 2 addresses drum controller 2 (0-based index 1)
+    public const int Disk9Unit = 3;
+
+    private readonly MachineCore _machine;
+    private readonly MappedMemoryBackend _memory;
+    private readonly List<byte> _serialOutput = new();
+    private readonly List<byte> _consoleOutput = new();
+    private readonly List<string> _printerLines = new();
+
+    public NativeDubnaBoot(MachineCore machine)
+    {
+        ArgumentNullException.ThrowIfNull(machine);
+        if (machine.Cpu.Profile != ProcessorProfile.Supervisor || machine.MappedMemory is null ||
+            machine.SupervisorIo is null)
+            throw new ArgumentException("Native OS Dubna requires the supervisor profile with mapped memory.", nameof(machine));
+        _machine = machine;
+        _memory = machine.MappedMemory;
+        Pult = new Pult(_memory);
+        machine.SupervisorIo.SerialOutput += (unit, value) =>
+        {
+            if (unit == 1) _serialOutput.Add(value);
+        };
+        machine.SupervisorIo.ConsoleOutput += (unit, value) =>
+        {
+            if (unit == 0) _consoleOutput.Add(value);
+        };
+        machine.SupervisorIo.PrinterOutput += (unit, rows) =>
+        {
+            if (unit != 0) return;
+            var text = new StringBuilder();
+            foreach (byte[] row in rows)
+            {
+                foreach (byte value in row)
+                    text.Append(value == 255 ? ' ' : CosyCodec.GostToUnicode(value));
+                text.AppendLine();
+            }
+            _printerLines.Add(text.ToString());
+        };
+    }
+
+    public MachineCore Machine => _machine;
+    public Pult Pult { get; }
+    public IReadOnlyList<byte> SerialBytes => _serialOutput;
+    public IReadOnlyList<byte> ConsoleBytes => _consoleOutput;
+    public IReadOnlyList<string> PrinterLines => _printerLines;
+    public bool DrumsAttached { get; private set; }
+    public bool Disk9Attached { get; private set; }
+
+    /// <summary>KOI-7 rendering of the serial console stream.</summary>
+    public string SerialText => DecodeKoi7(_serialOutput);
+
+    /// <summary>KOI-7 rendering of the parallel console stream.</summary>
+    public string ConsoleText => DecodeKoi7(_consoleOutput);
+
+    public static string DecodeKoi7(IEnumerable<byte> bytes)
+    {
+        var text = new StringBuilder();
+        foreach (byte value in bytes) text.Append(CosyCodec.Koi7ToUnicode((byte)(value & 0x7F)));
+        return text.ToString();
+    }
+
+    /// <summary>Usual local location of the os-dubna pristine media.</summary>
+    public static string? FindOsDubnaMediaDirectory()
+    {
+        string? environment = Environment.GetEnvironmentVariable("BESM6_OSDUBNA_IMAGES");
+        if (!string.IsNullOrWhiteSpace(environment) && Directory.Exists(environment)) return environment;
+        foreach (string candidate in new[]
+                 {
+                     Path.Combine("C:\\", "projects", "os-dubna", "BUILD", "data", "base"),
+                     Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+                         "os-dubna", "BUILD", "data", "base")),
+                 })
+        {
+            if (Directory.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Attach the three pristine SIMH images. Missing individual files leave the
+    /// corresponding device unattached; the result records what was available.
+    /// </summary>
+    public void AttachMedia(string? directory = null)
+    {
+        directory ??= FindOsDubnaMediaDirectory();
+        if (directory is null) return;
+        AttachMedia(
+            Path.Combine(directory, "dubdrum1.bin"),
+            Path.Combine(directory, "dubdrum2.bin"),
+            Path.Combine(directory, "disk9.bin"));
+    }
+
+    public void AttachMedia(string? drum1Path, string? drum2Path, string? disk9Path)
+    {
+        bool drums = true;
+        if (drum1Path is not null && File.Exists(drum1Path))
+            _machine.SupervisorIo!.AttachSimhDrumImage(0, File.ReadAllBytes(drum1Path), readOnly: true, allowZeroParityClass: true);
+        else drums = false;
+        if (drum2Path is not null && File.Exists(drum2Path))
+            _machine.SupervisorIo!.AttachSimhDrumImage(Drum25Controller, File.ReadAllBytes(drum2Path), readOnly: true, allowZeroParityClass: true);
+        else drums = false;
+        DrumsAttached = drums;
+        if (disk9Path is not null && File.Exists(disk9Path))
+        {
+            _machine.SupervisorIo!.AttachSimhDiskImage(Disk9Unit, File.ReadAllBytes(disk9Path), readOnly: true, allowZeroParityClass: true);
+            Disk9Attached = true;
+        }
+    }
+
+    /// <summary>Power-on reset: supervisor, БлП/БлЗ/… set by CPU reset, RP/RZ cleared.</summary>
+    public void PowerOn()
+    {
+        _machine.Reset();
+        _memory.ResetAssignmentAndProtection();
+        Pult.LoadBootSwitchDefaults();
+        Pult.SelectProgram(0);
+    }
+
+    /// <summary>
+    /// Step 1: put the three clear-loop words into ТР1–ТР3, start at physical 1,
+    /// and run until STOP. The switch defaults are restored afterwards.
+    /// </summary>
+    public LoadResult ClearPageZero(long instructionLimit = 200_000)
+    {
+        Word48[] program = Pult.ClearPageZeroProgram();
+        Pult.SelectProgram(0);
+        Pult.SetSwitch(1, program[0].Value);
+        Pult.SetSwitch(2, program[1].Value);
+        Pult.SetSwitch(3, program[2].Value);
+        _machine.Cpu.StartAt(1);
+        LoadResult result = Run(instructionLimit);
+        Pult.LoadBootSwitchDefaults();
+        Pult.SelectProgram(0);
+        return result;
+    }
+
+    /// <summary>
+    /// Step 2: select hardwired program 9 and start at physical 1. It reads 32
+    /// zones from drum 25 (controller 2) into physical pages 0..31 and stops.
+    /// </summary>
+    public LoadResult RunProgram9(long instructionLimit = 2_000_000, ulong drumKus = Pult.Drum25Kus)
+    {
+        Pult.SetSwitch(7, drumKus);
+        Pult.SelectProgram(9);
+        _machine.Cpu.StartAt(1);
+        LoadResult result = Run(instructionLimit);
+        Pult.SelectProgram(0);
+        return result;
+    }
+
+    /// <summary>Step 3: load ТР1–ТР7 from boot_dubna-25.b6 (ТР3 = 0).</summary>
+    public void LoadSwitchRegisters()
+    {
+        Pult.LoadBootSwitchDefaults();
+        Pult.SetSwitch(3, 0);
+        Pult.SelectProgram(0);
+    }
+
+    /// <summary>Step 4: disable the DD checksum check (d 2257 7777 7777 7777 7777).</summary>
+    public void PatchDiscChecksum()
+    {
+        _memory.PhysicalMemory.WriteRaw(DiscChecksumWord,
+            MemoryWord50.Form(new(Word48.Mask48), false, false));
+    }
+
+    /// <summary>Step 5: reset CPU (RP/RZ cleared), restore switches, PC = 1000.</summary>
+    public void StartDispatcher()
+    {
+        _machine.Reset();
+        _memory.ResetAssignmentAndProtection();
+        Pult.LoadBootSwitchDefaults();
+        Pult.SelectProgram(0);
+        _machine.Cpu.StartAt(DispatcherEntry);
+    }
+
+    /// <summary>Attach the serial console (line 1) and the 300 Hz-class timer.</summary>
+    public void ConfigureConsole(ulong serialPeriodTicks = 8, ulong timerPeriodTicks = 4_000,
+        bool parallelConsole = false)
+    {
+        var io = _machine.SupervisorIo!;
+        io.ConfigureSerialTerminal(1);
+        io.StartSerialClock(serialPeriodTicks);
+        if (parallelConsole) io.ConfigureConsole(0);
+        io.StartTimer(timerPeriodTicks);
+    }
+
+    /// <summary>Queue a 7-bit console input line; the serial clock shifts it in.</summary>
+    public void TypeLine(string text)
+    {
+        var bytes = new List<byte>(System.Text.Encoding.ASCII.GetBytes(text));
+        bytes.Add(0x0D); // Enter
+        _machine.SupervisorIo!.ReceiveSerial(1, bytes.ToArray());
+    }
+
+    public void TypeRaw(params byte[] bytes) => _machine.SupervisorIo!.ReceiveSerial(1, bytes);
+
+    public LoadResult Run(long instructionLimit, Action<long>? checkpoint = null) => RunCore(instructionLimit, checkpoint);
+
+    private LoadResult RunCore(long instructionLimit, Action<long>? checkpoint)
+    {
+        try
+        {
+            return _machine.RunInstructions(instructionLimit, ExecutionSpeed.Max, collectStatistics: false,
+                executionCheckpoint: checkpoint).Outcome;
+        }
+        catch (ProcessorException error)
+        {
+            return LoadResult.Failed(error.Message, _machine.Cpu.K, 0);
+        }
+        catch (SupervisorHaltException error)
+        {
+            return LoadResult.Failed($"Supervisor stop signal 0{error.Signal:X}", _machine.Cpu.K, 0);
+        }
+    }
+}

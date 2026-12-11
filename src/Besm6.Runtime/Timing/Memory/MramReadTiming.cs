@@ -41,7 +41,12 @@ public sealed class MramReadTiming
             throw new ArgumentOutOfRangeException(nameof(bankCycle));
         if (readLatency.Nanoseconds == 0 || readLatency.Nanoseconds > bankCycle.Nanoseconds)
             throw new ArgumentOutOfRangeException(nameof(readLatency));
-        _capacity = configuration == MemoryConfiguration.Classical32K ? ArchitectureConstants.WordCount : 512U * 1024;
+        _capacity = configuration switch
+        {
+            MemoryConfiguration.Classical32K => ArchitectureConstants.WordCount,
+            MemoryConfiguration.Dubna128K => 128U * 1024,
+            _ => 512U * 1024,
+        };
         BankCycle = bankCycle;
         ReadLatency = readLatency;
     }

@@ -61,6 +61,12 @@ namespace Besm6.Runtime.Loading
         public bool LoopDetect { get => _exec.LoopDetect; set => _exec.LoopDetect = value; }
         public ExecutionSpeed Speed { get => _exec.Speed; set => _exec.Speed = value; }
         public bool CollectStatistics { get => _exec.CollectStatistics; set => _exec.CollectStatistics = value; }
+        /// <summary>Hosted (default) or guest-owned э50..э77 dispatch.</summary>
+        public ExtracodeRouting ExtracodeRouting
+        {
+            get => _exec.Routing;
+            set => _exec.Routing = value;
+        }
         public double OriginalTimeFactor { get => _exec.OriginalTimeFactor; set => _exec.OriginalTimeFactor = value; }
         public double OriginalMathFactor { get => _exec.OriginalMathFactor; set => _exec.OriginalMathFactor = value; }
         /// <summary>Enable CTIME/STIME: model time in max/original, host elapsed time in virtual.
@@ -69,6 +75,10 @@ namespace Besm6.Runtime.Loading
         /// <summary>Opt-in legacy mapping of *forex to *fortran. By default the monitor receives *forex unchanged.</summary>
         public bool ForexAsFortran { get => _programLoader.ForexAsFortran; set => _programLoader.ForexAsFortran = value; }
         public ExecutionStatistics? Statistics => _exec.Statistics;
+        /// <summary>Modeled scheduler ticks for the functional execution domain.</summary>
+        public ulong ModelTicks => _machine.ModelTicks;
+        /// <summary>Hosted extracode service latency in model ticks (deterministic).</summary>
+        public Execution.ModelLatencyTracker HostedExtracodeLatency => _extracode.Latency;
         public Action<Opcode>? InstructionExecuted { get => _exec.InstructionExecuted; set => _exec.InstructionExecuted = value; }
         /// <summary>Runs on the execution thread between bounded instruction batches, without enabling instruction tracing.</summary>
         public Action<long>? ExecutionCheckpoint { get => _exec.ExecutionCheckpoint; set => _exec.ExecutionCheckpoint = value; }
@@ -117,6 +127,7 @@ namespace Besm6.Runtime.Loading
                 findTape: tapeId => _tapes.FindUnitForTapeId(tapeId),
                 releaseTapes: mask => _tapes.ReleaseTapes(mask),
                 terminalOutput: s => (TerminalOutput ?? Output ?? (x => Console.Write(x)))(s));
+            _extracode.ModelTimeSource = () => machine.Clock.Tick;
 
             _programLoader = new JobProgramLoader(machine, _tapes, verboseLog);
             _mons = new MonsysBootstrapper(machine, _tapes, _extracode, verboseLog);

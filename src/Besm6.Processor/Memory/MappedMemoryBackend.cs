@@ -76,8 +76,38 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
     public void ClearFault() => LastFault = null;
     public void ClearInstructionBuffer() { InvalidateHardwareRequests(false); _instructions.Clear(); }
 
+    /// <summary>
+    /// Host cold-reset helper: clears RP/RZ and the two operand/instruction
+    /// buffers while preserving MRAM contents and attached devices. The guest
+    /// sets RP/RZ itself through 002; this is the documented reset state
+    /// (supervisor, БлП/БлЗ set, all mathematical pages assigned to physical 0).
+    /// </summary>
+    public void ResetAssignmentAndProtection()
+    {
+        InvalidateHardwareRequests(true);
+        FlushOperands();
+        for (uint page = 0; page < PageAssignment.PageCount; page++)
+            Assignment.SetPhysicalPage(page, 0);
+        Assignment.OperandProtectionMask = 0;
+        ClearInstructionBuffer();
+        Supervisor = true;
+        AssignmentBlocked = true;
+        ProtectionBlocked = true;
+        InvertLeftStoreControl = true;
+        InvertRightStoreControl = true;
+        _operands.Clear();
+        _panelStores = 0;
+    }
+
     public MemoryWord50 GetPanel(uint address) { ValidatePanel(address); return _panel[address]; }
-    public void SetPanel(uint address, MemoryWord50 word) { ValidatePanel(address); _panel[address] = word; }
+    public void SetPanel(uint address, MemoryWord50 word)
+    {
+        ValidatePanel(address);
+        _panel[address] = word;
+        // A host/panel write changes the physical fetch source (ТР1..7 and the
+        // hardwired program 9 ROM). Stale BRS entries must not hide it.
+        ClearInstructionBuffer();
+    }
 
     public Word48 Read(uint address)
     {

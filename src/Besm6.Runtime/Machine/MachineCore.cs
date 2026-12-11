@@ -88,6 +88,9 @@ namespace Besm6.Runtime
         /// <summary>Functional instruction clock (read-only).</summary>
         public ISimulationClock Clock => _simulation.Clock;
 
+        /// <summary>Modeled scheduler ticks (one completed functional instruction per tick).</summary>
+        public ulong ModelTicks => _simulation.Clock.Tick;
+
         /// <summary>Functional event calendar, ordered by instruction ticks.</summary>
         public IEventScheduler Scheduler => _simulation.Scheduler;
 
@@ -124,9 +127,20 @@ namespace Besm6.Runtime
             new(MemoryModel.Mapped, ProcessorProfile.Supervisor, ConfigurationSize(MemoryConfiguration.Simh512K),
                 puncherOutputDir, MemoryConfiguration.Simh512K, hostedSupervisorServices: true);
 
+        /// <summary>
+        /// Native BESM-6 supervisor with 128K of physical MRAM and the real device
+        /// controller. Extracodes 050..077 resolve to the guest supervisor vectors
+        /// (0o140 + opcode); 002/032/033/046/047 and IJ execute in the CPU. This is
+        /// the geometry required by the DD/MS images from OS Dubna.
+        /// </summary>
+        public static MachineCore CreateNativeDubna128K(string? puncherOutputDir = null) =>
+            new(MemoryModel.Mapped, ProcessorProfile.Supervisor, 128U * 1024, puncherOutputDir,
+                MemoryConfiguration.Dubna128K, hostedSupervisorServices: false);
+
         private static uint ConfigurationSize(MemoryConfiguration configuration) => configuration switch
         {
             MemoryConfiguration.Classical32K => ArchitectureConstants.WordCount,
+            MemoryConfiguration.Dubna128K => 128U * 1024,
             MemoryConfiguration.Simh512K => 524288,
             _ => throw new ArgumentOutOfRangeException(nameof(configuration))
         };

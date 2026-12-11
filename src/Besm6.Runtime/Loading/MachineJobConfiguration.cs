@@ -59,14 +59,20 @@ public sealed class MachineJobConfiguration
         var memory = MemoryConfiguration switch
         {
             "classical32k" => Processor.Memory.MemoryConfiguration.Classical32K,
+            "dubna128k" => Processor.Memory.MemoryConfiguration.Dubna128K,
             "simh512k" => Processor.Memory.MemoryConfiguration.Simh512K,
-            _ => throw new ArgumentException("memoryConfiguration must be 'classical32k' or 'simh512k'.")
+            _ => throw new ArgumentException("memoryConfiguration must be 'classical32k', 'dubna128k' or 'simh512k'.")
         };
         if (InstructionLimit < 0 || EntryAddress >= ArchitectureConstants.WordCount)
             throw new ArgumentException("Instruction limit must be non-negative (0 disables it) and CPU entry address must fit 15 bits.");
         var status = new ControlUnitStatus((ControlUnitFlags)ControlFlags);
         ArgumentNullException.ThrowIfNull(MemoryWords);
-        uint capacity = memory == Processor.Memory.MemoryConfiguration.Classical32K ? 32768U : 524288U;
+        uint capacity = memory switch
+        {
+            Processor.Memory.MemoryConfiguration.Classical32K => 32768U,
+            Processor.Memory.MemoryConfiguration.Dubna128K => 128U * 1024,
+            _ => 524288U,
+        };
         var addresses = new HashSet<(bool Panel, uint Address)>();
         foreach (var word in MemoryWords)
         {
