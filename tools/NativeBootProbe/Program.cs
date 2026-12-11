@@ -7,7 +7,7 @@ var configPath = "examples/machines/native-dubna-media.json";
 long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
 ulong timerPeriod = 4_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 long cardBudget = 600_000_000; uint? startPc = null;
 for (int i = 0; i < args.Length; i++)
@@ -28,6 +28,7 @@ for (int i = 0; i < args.Length; i++)
         case "--trace-copy": traceCopy = true; break;
         case "--trace-disk": traceDisk = true; break;
         case "--run-card-job": runCardJob = true; break;
+        case "--trace-checksum": traceChecksum = true; break;
         case "--card-budget": cardBudget = long.Parse(args[++i]); break;
         case "--start-pc": startPc = Convert.ToUInt32(args[++i], 8); break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
@@ -232,6 +233,16 @@ if (watchOverwrite)
         if (ring.Count > 24) ring.Dequeue();
     };
 }
+if (traceChecksum)
+    machine.Cpu.InstructionTrace = r =>
+    {
+        if (r.Instruction.Opcode == Besm6.Architecture.Isa.Opcode.Aex && r.Instruction.Address == 0x41 &&
+            r.Instruction.Register == 0)
+        {
+            ulong kc0 = machine.MappedMemory!.PhysicalMemory.ReadRaw(0x41).Data.Value;
+            Console.Error.WriteLine($"[chk] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} A=0x{r.Before.A.Value:X} KC0=0x{kc0:X} xor=0x{r.Before.A.Value ^ kc0:X}");
+        }
+    };
 var tailRing = new Queue<string>();
 if (tail)
     machine.Cpu.InstructionTrace = r =>
@@ -288,7 +299,7 @@ if (runCardJob)
         }
         if (boot.PrinterLines.Count > 0 && total % 10_000_000 < chunk)
             Console.Error.WriteLine($"[job] printer lines={boot.PrinterLines.Count} last={boot.PrinterLines[^1].Trim()}");
-        if (step.Stopped || step.ErrorMessage is not null ||
+        if (step.ErrorMessage is not null ||
             (state == 5 && boot.PrinterLines.Any(line => line.Contains("HELLO")))) break;
     }
     Console.Error.WriteLine($"[job] state={state} total={total} printerLines={boot.PrinterLines.Count} consoleBytes={boot.ConsoleBytes.Count}");
