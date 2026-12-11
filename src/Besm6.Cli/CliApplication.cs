@@ -34,6 +34,7 @@ namespace Besm6.Cli
             {
                 new RunCommand(),
                 new MachineCommand(),
+                new OsCommand(),
                 new AsmCommand(),
                 new DisasmCommand(),
                 new CheckCommand(),

@@ -1,6 +1,7 @@
 using Besm6.AspNetCore.Web.Protocol;
 using Besm6.Runtime;
 using Besm6.Runtime.Configuration;
+using Besm6.Runtime.Encoding;
 using Besm6.Runtime.Execution;
 using Besm6.Runtime.Loading;
 using Besm6.Runtime.Machine;
@@ -11,6 +12,7 @@ public sealed partial class WorkerSession
 {
     private bool _standalone;
     private bool _hardwareDub;
+    private NativeOsBootSession? _nativeOsBoot;
     private WorkerCommand? _machineCommand;
     private ExecutionStatistics? _standaloneStatistics;
     private bool _decodeMemory = true;
@@ -45,17 +47,84 @@ public sealed partial class WorkerSession
         foreach (string file in (configuration.Devices?.DiskImages.Select(image => image.File) ?? [])
             .Concat(configuration.Devices?.PaperTapes.Select(tape => tape.File) ?? []))
         {
-            if (file != Path.GetFileName(file) || !file.StartsWith("media-", StringComparison.Ordinal) || !file.EndsWith(".bin", StringComparison.Ordinal)
-                || !Guid.TryParseExact(file[6..^4], "N", out _))
+            if (!IsSessionMedia(file))
                 throw new InvalidDataException("Machine attachments must use uploaded session media-<id>.bin files.");
         }
+        bool osBoot = command.MachineModel is "os-boot" or "native-boot";
+        if (osBoot)
+        {
+            if (_debug)
+                throw new InvalidDataException("Native OS Dubna cold boot runs in full mode; step debugging is not available.");
+            foreach (string file in configuration.Devices?.Media.Select(media => media.File) ?? [])
+                if (!IsSessionMedia(file))
+                    throw new InvalidDataException("Native OS boot media must use uploaded session media-<id>.bin files.");
+        }
         _standalone = true; _machineCommand = command; _standaloneStatistics = null; _loader = null;
+        _nativeOsBoot = null;
+        if (osBoot)
+        {
+            ExecutionSpeedNames.TryParse(command.Speed ?? configuration.Speed, out var speed);
+            _nativeOsBoot = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
+            {
+                Speed = speed,
+                InstructionBudget = command.InstructionLimit > 0
+                    ? command.InstructionLimit
+                    : NativeOsBootSession.DefaultInstructionBudget,
+            });
+            _machine = _nativeOsBoot.Machine;
+            AttachDeviceSinks();
+            AttachOsBootSinks();
+            _nativeOsBoot.Prepare();
+            await SendStateAsync("Running");
+            StartExecution();
+            return;
+        }
         _machine = configuration.CreateMachine(command.MachineModel is "supervisor-hardware" or "native" ? MachineExecutionModel.Hardware : MachineExecutionModel.Functional);
         AttachDeviceSinks();
         _machine.SupervisorIo!.ConsoleOutput += (_, value) => _output.Append("terminal", ((char)value).ToString());
         _machine.SupervisorIo.SerialOutput += (_, value) => _output.Append("terminal", ((char)value).ToString());
         if (_debug) { _resume.Reset(); await SendSnapshotAsync(); await SendStateAsync("Paused"); }
         else { await SendStateAsync("Running"); StartExecution(); }
+    }
+
+    private static bool IsSessionMedia(string file) =>
+        file == Path.GetFileName(file) && file.StartsWith("media-", StringComparison.Ordinal)
+        && file.EndsWith(".bin", StringComparison.Ordinal)
+        && Guid.TryParseExact(file[6..^4], "N", out _);
+
+    private void AttachOsBootSinks()
+    {
+        _machine!.SupervisorIo!.ConsoleOutput += (channel, value) =>
+        {
+            if (channel == 0)
+                _output.Append("terminal", CosyCodec.Koi7ToUnicode((byte)(value & 0x7F)).ToString());
+        };
+        _machine.SupervisorIo.SerialOutput += (unit, value) =>
+        {
+            if (unit == 1)
+                _output.Append("terminal", CosyCodec.Koi7ToUnicode((byte)(value & 0x7F)).ToString());
+        };
+    }
+
+    private LoadResult RunNativeOsBoot()
+    {
+        var session = _nativeOsBoot!;
+        var token = _runCancellation!.Token;
+        int printed = 0;
+        void FlushPrinter()
+        {
+            while (printed < session.PrinterLines.Count)
+                _output.Append("print", session.PrinterLines[printed++]);
+        }
+        FlushPrinter();
+        var result = session.RunOperator(_machineCommand!.InstructionLimit, progress =>
+        {
+            Interlocked.Exchange(ref _instructions, progress.Instructions);
+            FlushPrinter();
+            ExecutionBoundary(token);
+        });
+        FlushPrinter();
+        return result;
     }
 
     private LoadResult RunHardwareLoaded()

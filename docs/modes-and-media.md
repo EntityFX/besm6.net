@@ -98,6 +98,31 @@ dotnet run --project tools\NativeBootProbe -- `
   --config examples\machines\native-dubna-media.json --limit 40000000
 ```
 
+### One-command cold boot (CLI and Web)
+
+The same sequence is exposed as a first-class command. It prints the KOI-7
+operator console and stops at `ПЛАНИРОВЩИК`:
+
+```powershell
+dotnet run --project src\Besm6.Cli -c Release -- `
+  os examples\machines\native-dubna-media.json --no-card
+```
+
+Pass a machine configuration that contains a `kind: "card"` deck (for example
+`examples/machines/native-dubna-card.json`) to send the reference `A1P`/`01В`
+orders. The current card-order limitation still reports `ОШ21-INIТDISР` and
+exits with code 3 instead of claiming a completed job.
+
+Options: `--speed original|max|virtual`, `--limit`, `--timer`, `--serial`,
+`--drum25`, `--printer 0|1|2`, `--chunk`, `--no-card`, `--printer-out FILE`,
+`--json`, `--quiet`. Exit codes: 0 planner reached, 1 boot error, 2 planner not
+reached, 3 card job requested but not completed.
+
+In the Web UI select **Native OS Dubna — full cold boot** as the machine model,
+upload a machine `.json` and attach the images through the media panel. The
+worker runs the same `NativeOsBootSession` and streams the decoded operator
+console and printer listings to the terminal and print panels.
+
 ## 4. Fidelity list (native / supervisor-hardware)
 
 **Exact / implemented:** ТР1–ТР7 and program 9 ROM; physical 0/1–7 panel rules;

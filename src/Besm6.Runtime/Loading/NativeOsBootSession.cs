@@ -1,0 +1,336 @@
+using Besm6.Processor.Cpu;
+using Besm6.Processor.Supervisor;
+using Besm6.Runtime.Configuration;
+using Besm6.Runtime.Machine;
+
+namespace Besm6.Runtime.Loading;
+
+/// <summary>Phase of a native OS Dubna cold boot.</summary>
+public enum NativeOsBootPhase
+{
+    Idle,
+    PowerOn,
+    ClearPageZero,
+    Program9,
+    Dispatcher,
+    Operator,
+    Planner,
+    CardJob,
+    Completed,
+    Failed,
+}
+
+/// <summary>One bounded host/operator step of the cold boot.</summary>
+public sealed record NativeOsBootStep(string Name, bool Stopped, bool LimitExceeded, long Instructions,
+    long K, string? ErrorMessage)
+{
+    public bool Success => Stopped && ErrorMessage is null;
+}
+
+/// <summary>Progress sample emitted while the operator console runs.</summary>
+public sealed record NativeOsBootProgress(NativeOsBootPhase Phase, long Instructions, string State,
+    string? Message = null);
+
+/// <summary>Explicit options for a native OS Dubna session. All values are host controls,
+/// never guest medium names.</summary>
+public sealed class NativeOsBootOptions
+{
+    /// <summary>Functional ticks per guest fast-clock tick (SIMH CLK_TPS=250 calibration).</summary>
+    public ulong TimerPeriodTicks { get; init; } = NativeOsBootSession.DefaultTimerPeriodTicks;
+    public ulong SerialPeriodTicks { get; init; } = NativeOsBootSession.DefaultSerialPeriodTicks;
+    /// <summary>Boot from the experimental drum-25 image instead of the canonical drum 0.</summary>
+    public bool Drum25 { get; init; }
+    /// <summary>Number of АЦПУ units to attach (0 = none, 1 = prn0, 2 = prn0+prn1).</summary>
+    public int PrinterUnits { get; init; } = 1;
+    /// <summary>Reference printer timing (SIMH besm6_printer.c) at the 10 MHz model clock.</summary>
+    public ulong PrinterPulseTicks { get; init; } = 14_000;
+    public ulong PrinterZeroTicks { get; init; } = 10_000;
+    public ExecutionSpeed Speed { get; init; } = ExecutionSpeed.Max;
+    /// <summary>Instruction budget for the operator phase; 0 uses <see cref="DefaultInstructionBudget"/>.</summary>
+    public long InstructionBudget { get; init; }
+    public long ChunkInstructions { get; init; } = 10_000;
+    /// <summary>Maximum instructions to wait for a guest response before advancing the dialog.</summary>
+    public long ResponseTimeoutInstructions { get; init; } = 5_000_000;
+    /// <summary>The guest can spend tens of millions of instructions between the
+    /// "T" command and the planner prompt; this bound only prevents a hang.</summary>
+    public long PlannerTimeoutInstructions { get; init; } = 500_000_000;
+    public int IdleChunkLimit { get; init; } = 50;
+    /// <summary>Force or suppress the card-job phase; null runs it when a deck is attached.</summary>
+    public bool? RunCardJob { get; init; }
+    public string DateLine { get; init; } = "040489D";
+    public string PrinterReadyLine { get; init; } = "A1P";
+    /// <summary>Cyrillic В is part of the operator order and is encoded by the console codec.</summary>
+    public string CardJobLine { get; init; } = "01\u0412";
+    public string OfflineLine { get; init; } = "T";
+}
+
+/// <summary>
+/// Drives a complete native OS Dubna cold boot on the native supervisor machine:
+/// power-on, page-0 clear, program 9, ТР1–ТР7, DD checksum patch, dispatcher, the
+/// operator console dialog and an optional card job.
+///
+/// The class owns host choreography only. Guest instructions, the DD, the card
+/// reader and the printer all execute on the normal native supervisor path, so
+/// the model stays config-driven and no hosted extracode service is installed.
+/// </summary>
+public sealed class NativeOsBootSession
+{
+    public const ulong DefaultTimerPeriodTicks = 32_000;
+    public const ulong DefaultSerialPeriodTicks = 8;
+    public const long DefaultInstructionBudget = 2_000_000_000;
+
+    private readonly NativeOsBootOptions _options;
+    private readonly List<NativeOsBootStep> _completedSteps = new();
+    private int _operatorState;
+    private long _totalInstructions;
+    private long _preparedInstructions;
+    private LoadResult? _lastResult;
+    private bool _prepared;
+
+    public NativeOsBootSession(NativeDubnaBoot boot, NativeOsBootOptions? options = null,
+        bool hasCardDeck = false)
+    {
+        Boot = boot ?? throw new ArgumentNullException(nameof(boot));
+        Machine = boot.Machine;
+        _options = options ?? new NativeOsBootOptions();
+        if (_options.PrinterUnits is < 0 or > 2)
+            throw new ArgumentOutOfRangeException(nameof(options), "PrinterUnits must be 0, 1 or 2.");
+        HasCardDeck = hasCardDeck;
+        RunCardJob = _options.RunCardJob ?? hasCardDeck;
+    }
+
+    /// <summary>Create a native session from an explicit machine configuration.</summary>
+    public static NativeOsBootSession Create(MachineJobConfiguration configuration,
+        NativeOsBootOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        bool drum25 = options?.Drum25 ?? false;
+        var machine = MachineCore.CreateNativeDubna128K();
+        var boot = new NativeDubnaBoot(machine, drum25);
+        boot.AttachMedia(configuration);
+        bool card = configuration.Devices?.Media.Any(entry =>
+            string.Equals(entry.Kind, "card", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(entry.Kind, "vu", StringComparison.OrdinalIgnoreCase)) ?? false;
+        return new NativeOsBootSession(boot, options, card);
+    }
+
+    public MachineCore Machine { get; }
+    public NativeDubnaBoot Boot { get; }
+    public IReadOnlyList<MachineMediaResolution> MediaResolutions => Boot.MediaResolutions;
+    public bool HasCardDeck { get; }
+    public bool RunCardJob { get; }
+    public NativeOsBootPhase Phase { get; private set; } = NativeOsBootPhase.Idle;
+    public long Instructions => _preparedInstructions + _totalInstructions;
+    public LoadResult? LastResult => _lastResult;
+    public bool PlannerReached { get; private set; }
+    public bool CardJobStarted { get; private set; }
+    public bool CardJobCompleted { get; private set; }
+
+    /// <summary>KOI-7 rendering of the operator (parallel Consul) stream.</summary>
+    public string ConsoleText => Boot.ConsoleText;
+    /// <summary>KOI-7 rendering of the serial terminal stream.</summary>
+    public string SerialText => Boot.SerialText;
+    /// <summary>Decoded printer listings captured from АЦПУ unit 0.</summary>
+    public IReadOnlyList<string> PrinterLines => Boot.PrinterLines;
+    public bool DrumsAttached => Boot.DrumsAttached;
+    public bool DisksAttached => Boot.DisksAttached;
+
+    /// <summary>Run the deterministic host/operator boot sequence up to the dispatcher.</summary>
+    public IReadOnlyList<NativeOsBootStep> Prepare(Action<NativeOsBootProgress>? progress = null)
+    {
+        if (_prepared) return _completedSteps;
+        _completedSteps.Clear();
+
+        Phase = NativeOsBootPhase.PowerOn;
+        progress?.Invoke(new(Phase, 0, "power-on"));
+        Boot.PowerOn();
+        _completedSteps.Add(new("power-on", true, false, 0, Machine.Cpu.K, null));
+
+        Phase = NativeOsBootPhase.ClearPageZero;
+        progress?.Invoke(new(Phase, 0, "clear-page-zero"));
+        var clear = Boot.ClearPageZero();
+        _preparedInstructions += clear.Instructions;
+        _completedSteps.Add(ToStep("clear-page-zero", clear));
+
+        Phase = NativeOsBootPhase.Program9;
+        progress?.Invoke(new(Phase, _preparedInstructions, "program-9"));
+        var program9 = Boot.RunProgram9();
+        _preparedInstructions += program9.Instructions;
+        _completedSteps.Add(ToStep("program-9", program9));
+
+        Phase = NativeOsBootPhase.Dispatcher;
+        progress?.Invoke(new(Phase, _preparedInstructions, "dispatcher"));
+        Boot.LoadSwitchRegisters();
+        Boot.PatchDiscChecksum();
+        Boot.StartDispatcher();
+        Boot.ConfigureConsole(_options.SerialPeriodTicks, _options.TimerPeriodTicks);
+        if (_options.PrinterUnits > 0)
+        {
+            // The DD's hammer/sync loop needs the reference paper timing; the
+            // controller defaults retire a line before the guest observes it.
+            Machine.SupervisorIo!.PrinterPulseTicks = _options.PrinterPulseTicks;
+            Machine.SupervisorIo.PrinterZeroTicks = _options.PrinterZeroTicks;
+            Boot.ConfigurePrinter(0);
+        }
+        if (_options.PrinterUnits > 1) Boot.ConfigurePrinter(1);
+        _completedSteps.Add(new("dispatcher", true, false, 0, Machine.Cpu.K, null));
+
+        _prepared = true;
+        Phase = NativeOsBootPhase.Operator;
+        progress?.Invoke(new(Phase, _preparedInstructions, "operator"));
+        return _completedSteps;
+    }
+
+    /// <summary>
+    /// Run the operator dialog. Stops at the planner unless a card job is requested,
+    /// in which case it sends the reference <c>A1P</c> / <c>01В</c> orders and waits
+    /// for the job end marker or the budget.
+    /// </summary>
+    public LoadResult RunOperator(long instructionBudget = 0,
+        Action<NativeOsBootProgress>? progress = null)
+    {
+        if (!_prepared) throw new InvalidOperationException("Prepare() must run before the operator phase.");
+        long budget = instructionBudget > 0 ? instructionBudget : _options.InstructionBudget;
+        if (budget <= 0) budget = DefaultInstructionBudget;
+        long total = 0;
+        long sentAt = 0;
+        int idleChunks = 0;
+        LoadResult last = LoadResult.Halt(Machine.Cpu.K, 0);
+        Phase = NativeOsBootPhase.Operator;
+
+        while (total < budget)
+        {
+            long chunk = Math.Min(_options.ChunkInstructions, budget - total);
+            last = RunChunk(chunk);
+            total += last.Instructions;
+            _lastResult = last;
+            idleChunks = last.Instructions == 0 ? idleChunks + 1 : 0;
+
+            if (last.ErrorMessage is not null)
+            {
+                Phase = NativeOsBootPhase.Failed;
+                break;
+            }
+            if (idleChunks >= _options.IdleChunkLimit)
+            {
+                Phase = NativeOsBootPhase.Completed;
+                break;
+            }
+            // The card-order path stops at the VU/display handshake. Treat that
+            // stop as the end of the attempt, as the reference probe does, instead
+            // of spinning through the remaining timeout budget.
+            if (_operatorState >= 5 && last.Stopped)
+            {
+                Phase = NativeOsBootPhase.Completed;
+                break;
+            }
+            if (AdvanceOperator(total, ref sentAt, progress))
+                break;
+
+            progress?.Invoke(new(Phase, _preparedInstructions + total, StateName()));
+        }
+
+        _totalInstructions = total;
+        if (Phase != NativeOsBootPhase.Failed && Phase != NativeOsBootPhase.Completed)
+            Phase = total >= budget ? NativeOsBootPhase.Completed : Phase;
+        progress?.Invoke(new(Phase, Instructions, StateName(),
+            PlannerReached ? null : "planner prompt was not reached"));
+        return last;
+    }
+
+    private bool AdvanceOperator(long total, ref long sentAt, Action<NativeOsBootProgress>? progress)
+    {
+        string console = ConsoleText;
+        switch (_operatorState)
+        {
+            case 0 when console.Contains("W23", StringComparison.Ordinal):
+                Boot.TypeConsoleLine("");
+                sentAt = total;
+                _operatorState = 1;
+                progress?.Invoke(new(NativeOsBootPhase.Operator, _preparedInstructions + total, "catalog-done"));
+                break;
+            case 1 when console.Contains("!!!", StringComparison.Ordinal)
+                        || total - sentAt > _options.ResponseTimeoutInstructions:
+                Boot.TypeConsoleLine(_options.DateLine);
+                sentAt = total;
+                _operatorState = 2;
+                break;
+            case 2 when console.Contains("04/04/89", StringComparison.Ordinal)
+                        || total - sentAt > _options.ResponseTimeoutInstructions:
+                Boot.TypeConsoleLine(_options.OfflineLine);
+                sentAt = total;
+                _operatorState = 3;
+                break;
+            case 3 when console.Contains("ПЛАНИРОВЩИК", StringComparison.Ordinal):
+                Boot.SetPlannerSwitches();
+                PlannerReached = true;
+                progress?.Invoke(new(NativeOsBootPhase.Planner, _preparedInstructions + total, "planner"));
+                if (!RunCardJob)
+                {
+                    Phase = NativeOsBootPhase.Planner;
+                    return true;
+                }
+                Boot.TypeConsoleLine(_options.PrinterReadyLine);
+                sentAt = total;
+                _operatorState = 4;
+                break;
+            case 3 when total - sentAt > _options.PlannerTimeoutInstructions:
+                // The guest never printed the planner prompt; do not claim it did.
+                Phase = NativeOsBootPhase.Failed;
+                return true;
+            case 4 when console.Contains("А1Р", StringComparison.Ordinal)
+                        || total - sentAt > _options.ResponseTimeoutInstructions:
+                Boot.TypeConsoleLine(_options.CardJobLine);
+                sentAt = total;
+                _operatorState = 5;
+                CardJobStarted = true;
+                Phase = NativeOsBootPhase.CardJob;
+                progress?.Invoke(new(NativeOsBootPhase.CardJob, _preparedInstructions + total, "card-job"));
+                break;
+            case 5 when CardJobFinished(console):
+                CardJobCompleted = true;
+                Phase = NativeOsBootPhase.Completed;
+                return true;
+            case 5 when total - sentAt > _options.ResponseTimeoutInstructions * 4:
+                Phase = NativeOsBootPhase.Completed;
+                return true;
+        }
+        return false;
+    }
+
+    private bool CardJobFinished(string console) =>
+        PrinterLines.Any(line => line.Contains("HELLO", StringComparison.Ordinal)) ||
+        console.Contains("КШ01", StringComparison.Ordinal) ||
+        console.Contains("Ш01:", StringComparison.Ordinal);
+
+    private LoadResult RunChunk(long instructionLimit)
+    {
+        try
+        {
+            return Machine.RunInstructions(instructionLimit, _options.Speed, collectStatistics: false)
+                .Outcome;
+        }
+        catch (ProcessorException error)
+        {
+            return LoadResult.Failed(error.Message, Machine.Cpu.K, 0);
+        }
+        catch (SupervisorHaltException error)
+        {
+            return LoadResult.Failed($"Supervisor stop signal 0{error.Signal:X}", Machine.Cpu.K, 0);
+        }
+    }
+
+    private string StateName() => _operatorState switch
+    {
+        0 => "catalog",
+        1 => "banner",
+        2 => "date",
+        3 => "planner",
+        4 => "printer-ready",
+        5 => "card-job",
+        _ => "operator",
+    };
+
+    private static NativeOsBootStep ToStep(string name, LoadResult result) =>
+        new(name, result.Stopped, result.LimitExceeded, result.Instructions, result.K, result.ErrorMessage);
+}

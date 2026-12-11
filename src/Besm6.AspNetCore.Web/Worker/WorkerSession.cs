@@ -170,6 +170,7 @@ public sealed partial class WorkerSession : IDisposable
         _runCancellation?.Dispose();
         _runCancellation = null;
         _standalone = false; _machineCommand = null; _standaloneStatistics = null;
+        _nativeOsBoot = null;
         ClearInput();
         _instructions = 0;
         _stepBudget = -1;
@@ -194,7 +195,7 @@ public sealed partial class WorkerSession : IDisposable
                 Path.Combine(_directory, "job.dub"), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Job must be the uploaded session file.");
         if (command.Mode is not ("debug" or "full")) throw new InvalidDataException("Invalid mode.");
-        if (command.MachineModel is not ("dubna" or "buffered" or "supervisor-functional" or "supervisor-hardware" or "hosted" or "native")) throw new InvalidDataException("Invalid machine model.");
+        if (command.MachineModel is not ("dubna" or "buffered" or "supervisor-functional" or "supervisor-hardware" or "hosted" or "native" or "os-boot" or "native-boot")) throw new InvalidDataException("Invalid machine model.");
         if (!ExecutionSpeedNames.TryParse(command.Speed ?? "max", out var speed))
             throw new InvalidDataException("Invalid speed.");
         if (command.InstructionLimit is < 0 or > 1_000_000_000 || command.WallClockLimitMs is < 0 or > 3_600_000)
@@ -212,6 +213,7 @@ public sealed partial class WorkerSession : IDisposable
         _debug = command.Mode == "debug";
         _standalone = false;
         _hardwareDub = false;
+        _nativeOsBoot = null;
         _decodeMemory = command.DecodeMemory;
         _jobPath = command.JobPath;
         _instructions = 0;
@@ -223,10 +225,13 @@ public sealed partial class WorkerSession : IDisposable
         await SendStateAsync("Loading");
         try
         {
-            if (command.MachineModel.StartsWith("supervisor-", StringComparison.Ordinal))
+            if (command.MachineModel.StartsWith("supervisor-", StringComparison.Ordinal) ||
+                command.MachineModel is "os-boot" or "native-boot")
             {
                 bool json = (await File.ReadAllTextAsync(command.JobPath)).TrimStart('\uFEFF', ' ', '\r', '\n', '\t').StartsWith('{');
                 if (json) { await StartStandaloneAsync(command); return; }
+                if (command.MachineModel is "os-boot" or "native-boot")
+                    throw new InvalidDataException("Native OS Dubna cold boot requires a machine .json configuration with media.");
             }
             if (command.MachineModel is "supervisor-hardware" or "native")
             {
@@ -293,6 +298,7 @@ public sealed partial class WorkerSession : IDisposable
             try
             {
                 var result = _hardwareDub ? RunHardwareLoaded()
+                    : _nativeOsBoot is not null ? RunNativeOsBoot()
                     : _standalone ? RunStandalone()
                     : _debug ? _loader!.RunLoaded() : _loader!.RunScript(_jobPath!);
                 _instructions = result.Instructions;

@@ -48,6 +48,11 @@ public sealed partial class WorkerSession
             throw new ArgumentException("Enter one line up to 4096 characters without NUL.");
         if (_standalone)
         {
+            if (_nativeOsBoot is not null)
+            {
+                _nativeOsBoot.Boot.TypeConsoleLine(command.Text);
+                return SendAsync("inputAccepted", new { target = "console:0" });
+            }
             _machine!.SupervisorIo!.ReceiveSerial(1, System.Text.Encoding.Latin1.GetBytes(CosyCodec.Utf8ToKoi7(command.Text + "\n")));
             return SendAsync("inputAccepted", new { target = "serial:1" });
         }
