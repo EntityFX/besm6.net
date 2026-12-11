@@ -71,6 +71,10 @@ void DumpPlannerMem(string phase)
     for (uint address = 31744; address < 31760; address++)
         Console.Error.WriteLine($"[planner-mem:{phase}] 0{Convert.ToString((long)address, 8)} " +
             $"p=0o{Convert.ToString((long)machine.MappedMemory!.PhysicalMemory.ReadRaw(address).Data.Value, 8)}");
+    // Bootstrap code around 0o350 (the K=0xE8 command builder / zone-160 page).
+    for (uint address = 224; address < 248; address++)
+        Console.Error.WriteLine($"[planner-mem:{phase}] 0{Convert.ToString((long)address, 8)} " +
+            $"p=0o{Convert.ToString((long)machine.MappedMemory!.PhysicalMemory.ReadRaw(address).Data.Value, 8)}");
 }
 machine.SupervisorIo!.ConsoleOutput += (unit, value) =>
 {
