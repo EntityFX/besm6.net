@@ -78,6 +78,18 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     public event Action<int, int, uint>? DrumCompleted;
     /// <summary>Host observation of a disk exchange: controller, zone, memory address, read.</summary>
     public event Action<int, int, uint, bool>? DiskTransfer;
+    /// <summary>Card reader control word (033 0150/0151): reader, command.</summary>
+    public event Action<int, uint>? CardControl;
+    /// <summary>Console input byte injected by the host: channel, seven-bit code.</summary>
+    public event Action<int, byte>? ConsoleInputInjected;
+    /// <summary>Console input byte read by the guest: channel, code.</summary>
+    public event Action<int, byte>? ConsoleInputRead;
+    /// <summary>READY2 (04102) polled by the guest: value.</summary>
+    public event Action<uint>? Ready2Read;
+    /// <summary>Card reader column event: reader, column (-1 = card start), register.</summary>
+    public event Action<int, int, uint>? CardColumn;
+    /// <summary>Card deck attached: reader, number of cards.</summary>
+    public event Action<int, int>? CardDeckAttached;
     /// <summary>Raw disk exchange command (033 3/4): controller, KUS word.</summary>
     public event Action<int, uint>? DiskCommand;
     /// <summary>Disk unit selected by 033 023/024: controller, unit.</summary>
@@ -144,13 +156,15 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             2076 => new((_peripheral & 0xFFF) | 0xFF), // 04034: wired unused low bits
             2077 => new(_diskErrors | _drumErrors), // 04035
             2112 => new(_serialIn), // 04100: multiplexed serial input bits
-            2114 => new(0x880000), // 04102: disconnected card readers, SIMH reset READY2
-            >= 2115 and <= 2118 => new(0xFFFFFF), // 04103..04106: tape drives not ready
+            2114 => ReadReady2(), // 04102: card reader / punch READY2
+            2115 or 2116 or 2117 or 2118 => new(0xFFFFFF), // 04103..04106: tape drives not ready
+            2152 => new(_vuReaders[0].Register), // 04150: card reader 1 data
+            2156 => new(_vuReaders[1].Register), // 04154: card reader 2 data
             // Pinned SIMH cmd033 returns zero for this explicitly unknown poll.
             // This compatibility response belongs only to the experimental adapter;
             // it is not a specification of a historical hardware register.
             2125 when _memory.PhysicalMemory.Configuration == MemoryConfiguration.Simh512K => Word48.Zero,
-            2172 or 2173 => new(_consoleInput[port - 2172]), // 04174/04175
+            2172 or 2173 => ReadConsoleInput((int)(port - 2172)), // 04174/04175
             2175 => Word48.Zero, // 04177: disconnected display panel
             _ => throw Unsupported("device read", address)
         };
@@ -167,6 +181,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             case 3: case 4: SetupDisk((int)port - 3, command); break;
             case 8: case 9: ControlPaperReader((int)port - 8, command & 7); break;
             case 12: case 13: ControlPrinter((int)port - 12, command & 15); break;
+            case 104: case 105: ControlCardReader((int)port - 104, command & 0x1F); break; // 0150/0151
             case 19: case 20: ControlDisk((int)port - 19, command); break; // 023/024
             case 24: _peripheral &= (command & 0xFFFFFF) | WiredPeripheral; NotifyInterrupts(); break; // 030
             case 25: RaiseInterrupts((ulong)(command & 0xFFFFFF) << 24); break; // 031
@@ -187,6 +202,18 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
                 if (port is >= 64 and <= 95) break; // Disconnected tape motor controls, as SIMH
                 throw Unsupported("device write", address);
         }
+    }
+
+    private Word48 ReadReady2()
+    {
+        Ready2Read?.Invoke(_ready2);
+        return new(_ready2);
+    }
+
+    private Word48 ReadConsoleInput(int channel)
+    {
+        ConsoleInputRead?.Invoke(channel, _consoleInput[channel]);
+        return new(_consoleInput[channel]);
     }
 
     /// <summary>Host console injection; guest acknowledgement is through PRP, not a read.</summary>

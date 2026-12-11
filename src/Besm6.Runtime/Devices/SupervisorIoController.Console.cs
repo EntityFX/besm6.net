@@ -1,3 +1,4 @@
+using Besm6.Runtime.Encoding;
 using System.Buffers.Binary;
 using System.Numerics;
 
@@ -8,6 +9,53 @@ public sealed partial class SupervisorIoController
     private readonly byte[] _consoleInput = new byte[2];
     private readonly bool[] _consoleConnected = new bool[2];
     private readonly IoEventToken?[] _consolePending = new IoEventToken?[2];
+    private readonly Queue<byte>[] _consoleInputQueue = [new(), new()];
+    private readonly IoEventToken?[] _consoleTyping = new IoEventToken?[2];
+    private readonly ulong[] _consoleTypeTicks = [100_000, 100_000];
+
+    /// <summary>
+    /// Host operator typing: one character at a time, only after the previous
+    /// PRP input bit has been cleared by the guest (the Consul holds one byte).
+    /// </summary>
+    public void TypeConsoleText(int channel, string text, ulong charTicks = 100_000)
+    {
+        if (channel is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(channel));
+        ArgumentNullException.ThrowIfNull(text);
+        if (charTicks == 0) throw new ArgumentOutOfRangeException(nameof(charTicks));
+        foreach (char character in text)
+        {
+            _consoleInputQueue[channel].Enqueue(ToConsoleByte(character));
+        }
+        _consoleTypeTicks[channel] = charTicks;
+        ScheduleConsoleTyping(channel);
+    }
+
+    /// <summary>
+    /// Operator-console input. The guest's line parser accepts the Latin
+    /// lookalikes for letters; the exact digit encoding is still unresolved
+    /// (see the card-reader report), so this sends the host text unchanged.
+    /// </summary>
+    private static byte ToConsoleByte(char character) => (byte)character;
+
+    private void ScheduleConsoleTyping(int channel)
+    {
+        if (_consoleTyping[channel] is not null || _consoleInputQueue[channel].Count == 0) return;
+        _consoleTyping[channel] = ScheduleIo(IoEventKind.Console, _consoleTypeTicks[channel], () =>
+        {
+            _consoleTyping[channel] = null;
+            if (_consoleInputQueue[channel].Count == 0) return;
+            uint pending = 1U << (11 - channel);
+            if ((_peripheral & pending) != 0)
+            {
+                // The guest has not read the previous character yet.
+                ScheduleConsoleTyping(channel);
+                return;
+            }
+            ReceiveConsole(channel, _consoleInputQueue[channel].Dequeue());
+            if (_consoleInputQueue[channel].Count != 0) ScheduleConsoleTyping(channel);
+        });
+    }
+
 
     public void ReceiveConsole(int channel, byte sevenBitCode)
     {
@@ -16,6 +64,7 @@ public sealed partial class SupervisorIoController
         if (!_consoleConnected[channel]) throw new InvalidOperationException("Parallel console is disconnected.");
         _consoleInput[channel] = (byte)(sevenBitCode | ((BitOperations.PopCount((uint)sevenBitCode) & 1) << 7));
         _peripheral |= 1U << (11 - channel);
+        ConsoleInputInjected?.Invoke(channel, sevenBitCode);
         NotifyInterrupts();
     }
 

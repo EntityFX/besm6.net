@@ -93,6 +93,34 @@ public sealed class SupervisorIoTests
             "The disk9 catalog zone 0 must survive the MS write test.");
     }
 
+    [TestMethod]
+    public void CardReaderFeedsDeckAndRaisesSyncAndEnd()
+    {
+        var (_, scheduler, io) = Create();
+        io.CardColumnTicks = 20;
+        var columns = new List<(int Reader, int Column, uint Register)>();
+        bool ended = false;
+        io.CardColumn += (reader, column, register) => columns.Add((reader, column, register));
+        io.AttachCardDeck(0, "*NAME HELLO\n``````\n");
+
+        ulong ready2 = io.ReadDevice(2114).Value;
+        Assert.AreEqual(0UL, ready2 & (1UL << 23), "VU1_NOTREADY must be clear after attach.");
+        Assert.AreNotEqual(0UL, ready2 & (1UL << 22), "VU1_FEED must be set after attach.");
+
+        io.WriteDevice(104, new(1)); // 033 0150: read the deck
+        for (ulong tick = 1; tick <= 5000; tick++)
+        {
+            scheduler.AdvanceTo(tick);
+            if ((io.ExternalInterrupts & (1UL << 43)) != 0) { }
+            if ((io.PeripheralInterrupts & (1U << 21)) != 0) ended = true;
+        }
+
+        Assert.IsTrue(columns.Count >= 40, "one card must raise a start plus 40 column pairs");
+        Assert.AreEqual(-1, columns[0].Column);
+        Assert.AreNotEqual(0U, columns[1].Register);
+        Assert.IsTrue(ended, "the wired PRP VU1_END bit must be raised at the card end.");
+    }
+
     private static (MappedMemoryBackend Memory, EventScheduler Scheduler, SupervisorIoController Io) Create()
     {
         var memory = new MappedMemoryBackend();

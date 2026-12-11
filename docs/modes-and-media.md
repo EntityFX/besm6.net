@@ -109,9 +109,26 @@ patch; device/hosted latency counters; DMA writes MRAM without consuming or
 invalidating the CPU BRZ/BRS buffers (SIMH behaviour).
 
 **Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
-are serialized rather than overlapped; no P&R timing; no card-reader (`vu`)
-device and no job queue in the native supervisor, so a user program is not yet
-submitted; tape is not modelled natively.
+are serialized rather than overlapped; no P&R timing; the native operator
+console's card order (`01В`) does not dispatch the card task in this DD build;
+tape is not modelled natively.
+
+**Card reader (VU).** Two readers follow `BESM6/besm6_vu.c`: control on
+`033 0150/0151`, two columns per GRP sync on `04150/04154`, READY2 bits on
+`04102`, wired PRP end-of-card bits, and UPP text→80×12 encoding. A deck is
+attached as a media entry with `kind: "card"` (alias `"vu"`), unit 0 or 1;
+each line is a card, six backquotes end the deck. Example:
+[`examples/machines/native-dubna-card.json`](../examples/machines/native-dubna-card.json)
+and [`examples/decks/hello.dub`](../examples/decks/hello.dub). The device is
+covered by `CardReaderFeedsDeckAndRaisesSyncAndEnd`; the probe drives the
+reference operator sequence with `--run-card-job`.
+
+The exact remaining blocker for a user program: the DD echoes the operator
+orders (`А1Р***`, `01В`) but never issues `033 0150`. READY2 reads as
+`0x480000` (`VU1_NOTREADY` clear, `VU1_FEED` set) and no `CardControl` event
+fires, so the card interpreter task is not dispatched. The reference
+`card-run.ini` uses the drum-25 DD for card jobs; the canonical drum-20 DD
+prints the full catalog but does not start the reader in this build.
 
 Native console milestone: the DD prints the **system catalog** and reaches the
 planner prompt (the reference's `ПЛАНИРОВЩИК`):

@@ -7,8 +7,9 @@ var configPath = "examples/machines/native-dubna-media.json";
 long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
 ulong timerPeriod = 4_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
+long cardBudget = 600_000_000;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -26,6 +27,8 @@ for (int i = 0; i < args.Length; i++)
         case "--watch-overwrite": watchOverwrite = true; break;
         case "--trace-copy": traceCopy = true; break;
         case "--trace-disk": traceDisk = true; break;
+        case "--run-card-job": runCardJob = true; break;
+        case "--card-budget": cardBudget = long.Parse(args[++i]); break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
         case "--dump-count": dumpCount = int.Parse(args[++i]); break;
         case "--dump-early": dumpEarly = true; break;
@@ -98,6 +101,18 @@ if (traceDisk)
         string data = string.Join(",", Enumerable.Range(0, 4).Select(i => "0" + pm.ReadRaw(mem + (uint)i).Data.Value.ToString("X")));
         Console.Error.WriteLine($"[diskdone] K=0{machine.Cpu.K:X4} ctlr={controller} unit={unit} mem=0{mem:X} svc=[{svc}] data=[{data}]");
     };
+    machine.SupervisorIo.CardDeckAttached += (reader, cards) =>
+        Console.Error.WriteLine($"[vu] reader={reader} deckCards={cards}");
+    machine.SupervisorIo.CardControl += (reader, command) =>
+        Console.Error.WriteLine($"[vu] K=0{machine.Cpu.K:X4} reader={reader} control=0{command:X} ready2=0{machine.SupervisorIo.ReadDevice(2114).Value:X}");
+    machine.SupervisorIo.CardColumn += (reader, column, register) =>
+        Console.Error.WriteLine($"[vu] K=0{machine.Cpu.K:X4} reader={reader} column={column} reg=0{register:X}");
+    machine.SupervisorIo.ConsoleInputInjected += (channel, code) =>
+        Console.Error.WriteLine($"[conin] K=0{machine.Cpu.K:X4} ch={channel} code=0x{code:X2} '{(char)(code & 0x7F)}'");
+    machine.SupervisorIo.ConsoleInputRead += (channel, code) =>
+        Console.Error.WriteLine($"[conrd] K=0{machine.Cpu.K:X4} ch={channel} code=0x{code:X2}");
+    machine.SupervisorIo.Ready2Read += value =>
+        Console.Error.WriteLine($"[ready2] K=0{machine.Cpu.K:X4} value=0{value:X}");
     machine.SupervisorIo.ConsoleOutput += (channel, value) =>
         Console.Error.WriteLine($"[console] K=0{machine.Cpu.K:X4} ch={channel} ch='{(char)(value & 0x7F)}' 0x{value:X2}");
 }
@@ -223,7 +238,57 @@ if (tail)
     };
 
 long reported = 0;
-var result = boot.Run(limit, count =>
+LoadResult? cardResult = null;
+if (runCardJob)
+{
+    boot.ConfigurePrinter(0);
+    int state = 0;
+    long total = 0, sentAt = 0;
+    const long chunk = 100_000;
+    long budget = cardBudget;
+    while (total < budget)
+    {
+        var step = boot.Run(chunk);
+        total += step.Instructions;
+        cardResult = step;
+        string console = boot.ConsoleText;
+        switch (state)
+        {
+            case 0 when console.Contains("W23"):
+                boot.TypeConsoleLine("");
+                sentAt = total; state = 1;
+                Console.Error.WriteLine($"[job] at {total}: catalog done, sent empty line");
+                break;
+            case 1 when console.Contains("!!!") || total - sentAt > 2_000_000:
+                boot.TypeConsoleLine("040489D");
+                sentAt = total; state = 2;
+                Console.Error.WriteLine($"[job] at {total}: sent date");
+                break;
+            case 2 when console.Contains("04/04/89") || total - sentAt > 2_000_000:
+                boot.TypeConsoleLine("T");
+                sentAt = total; state = 3;
+                Console.Error.WriteLine($"[job] at {total}: sent T");
+                break;
+            case 3 when console.Contains("ПЛАНИРОВЩИК"):
+                boot.SetPlannerSwitches();
+                boot.TypeConsoleLine("A1P");
+                sentAt = total; state = 4;
+                Console.Error.WriteLine($"[job] planner at {total}: sent A1P");
+                break;
+            case 4 when console.Contains("А1Р") || total - sentAt > 5_000_000:
+                boot.TypeConsoleLine("01B");
+                state = 5;
+                Console.Error.WriteLine($"[job] at {total}: sent 01B (echo={(console.Contains("А1Р"))})");
+                break;
+        }
+        if (boot.PrinterLines.Count > 0 && total % 10_000_000 < chunk)
+            Console.Error.WriteLine($"[job] printer lines={boot.PrinterLines.Count} last={boot.PrinterLines[^1].Trim()}");
+        if (step.Stopped || step.ErrorMessage is not null ||
+            (state == 5 && boot.PrinterLines.Any(line => line.Contains("HELLO")))) break;
+    }
+    Console.Error.WriteLine($"[job] state={state} total={total} printerLines={boot.PrinterLines.Count} consoleBytes={boot.ConsoleBytes.Count}");
+}
+var result = cardResult ?? boot.Run(limit, count =>
 {
     if (count - reported < 100_000) return;
     reported = count;

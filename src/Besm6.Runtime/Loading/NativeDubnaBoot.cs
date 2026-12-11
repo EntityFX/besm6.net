@@ -248,12 +248,29 @@ public sealed class NativeDubnaBoot
         io.StartTimer(timerPeriodTicks);
     }
 
-    /// <summary>Queue a 7-bit console input line; the serial clock shifts it in.</summary>
+    /// <summary>Queue a 7-bit console line; the Consul takes one character at a time.</summary>
     public void TypeLine(string text)
     {
         var bytes = new List<byte>(System.Text.Encoding.ASCII.GetBytes(text));
         bytes.Add(0x0D); // Enter
         _machine.SupervisorIo!.ReceiveSerial(1, bytes.ToArray());
+    }
+
+    /// <summary>Queue a 7-bit operator line on a parallel Consul (0 = tty25).</summary>
+    public void TypeConsoleLine(string text, int channel = 0, ulong charTicks = 100_000)
+        => _machine.SupervisorIo!.TypeConsoleText(channel, text + "\r", charTicks);
+
+    /// <summary>Attach the АЦПУ that receives job listings (SIMH prn0).</summary>
+    public void ConfigurePrinter(int printer = 0) => _machine.SupervisorIo!.ConfigurePrinter(printer);
+
+    /// <summary>
+    /// The planner-phase switch values from boot-run.ini / card-run.ini:
+    /// ТР3 = 7777 7777 0000 0000, ТР6 = 7417 7777 4000 0160 (ESPRN=0).
+    /// </summary>
+    public void SetPlannerSwitches()
+    {
+        Pult.SetSwitch(3, 0xFFFFFF000000UL);
+        Pult.SetSwitch(6, 0xF0FFFF800070UL);
     }
 
     public void TypeRaw(params byte[] bytes) => _machine.SupervisorIo!.ReceiveSerial(1, bytes);

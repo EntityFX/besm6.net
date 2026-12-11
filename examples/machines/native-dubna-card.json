@@ -1,0 +1,72 @@
+{
+  "executionModel": "functional",
+  "memoryConfiguration": "dubna128k",
+  "entryAddress": 512,
+  "controlFlags": 1027,
+  "instructionLimit": 0,
+  "memoryWords": [],
+  "devices": {
+    "media": [
+      {
+        "role": "dd-drum0",
+        "kind": "drum",
+        "unit": 1,
+        "volumeId": 20,
+        "file": "../../../os-dubna/BUILD/data/base/dubdrum2.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "ms-drums-21-22",
+        "kind": "drum",
+        "unit": 0,
+        "volumeId": 21,
+        "file": "../../../os-dubna/BUILD/data/base/dubdrum1.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "job-drum1",
+        "kind": "drum",
+        "unit": 0,
+        "volumeId": 10,
+        "file": "../../../os-dubna/BUILD/data/base/dubdrum1.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "disk0-ms-and-catalogs",
+        "kind": "disk",
+        "unit": 0,
+        "volumeId": 0,
+        "file": "../../../os-dubna/BUILD/data/base/disk9.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "disk4-libraries",
+        "kind": "disk",
+        "unit": 4,
+        "volumeId": 4,
+        "file": "../../../os-dubna/BUILD/data/base/disk11.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "card-deck-hello",
+        "kind": "card",
+        "unit": 0,
+        "volumeId": 0,
+        "file": "../decks/hello.dub",
+        "sha256": "",
+        "readOnly": true,
+        "allowUnwritten": true
+      }
+    ]
+  }
+}

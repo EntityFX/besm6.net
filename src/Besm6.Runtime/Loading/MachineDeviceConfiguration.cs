@@ -108,8 +108,9 @@ public sealed class MachineDeviceConfiguration
             if (!roles.Add(media.Role))
                 throw new ArgumentException($"Duplicate media role '{media.Role}'.");
             string kind = (media.Kind ?? "").Trim().ToLowerInvariant();
-            if (kind is not ("disk" or "drum" or "tape"))
-                throw new ArgumentException("Media kind must be 'disk', 'drum' or 'tape'.");
+            if (kind == "vu") kind = "card";
+            if (kind is not ("disk" or "drum" or "tape" or "card"))
+                throw new ArgumentException("Media kind must be 'disk', 'drum', 'tape', 'card' or 'vu'.");
             string pathKey = string.IsNullOrWhiteSpace(media.File) ? "" : Path.GetFullPath(media.File, directory);
             if (unitFiles.TryGetValue((kind, media.Unit), out string? previous) && previous != pathKey)
                 throw new ArgumentException(
@@ -180,6 +181,15 @@ public sealed class MachineDeviceConfiguration
                     attached[(entry.Kind, item.Unit)] = (true, words, null);
                     result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, true, null, words));
                 }
+                else if (entry.Kind == "card")
+                {
+                    if (item.Unit is < 0 or > 1)
+                        throw new ArgumentOutOfRangeException(nameof(item.Unit),
+                            "Native card readers are 0 and 1 (033 0150/0151).");
+                    io.AttachCardDeck(item.Unit, System.Text.Encoding.UTF8.GetString(entry.Bytes));
+                    attached[(entry.Kind, item.Unit)] = (true, 0, null);
+                    result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, true, null, 0));
+                }
                 else
                 {
                     const string reason = "native supervisor has no tape controller; tape media are not attached";
@@ -247,7 +257,7 @@ public sealed class MachinePaperTape
 public sealed class MachineMediaAttachment
 {
     public string Role { get; set; } = "";
-    /// <summary>"disk", "drum" or "tape".</summary>
+    /// <summary>"disk", "drum", "tape" or "card" ("vu").</summary>
     public string Kind { get; set; } = "";
     /// <summary>Native controller/unit: disk 0..15, drum 0..1.</summary>
     public int Unit { get; set; }

@@ -8,7 +8,7 @@ namespace Besm6.Runtime;
 
 public sealed partial class SupervisorIoController
 {
-    private enum IoEventKind { Exchange, Console, PaperReader, PrinterCharacter, PrinterZero, Timer, Serial }
+    private enum IoEventKind { Exchange, Console, PaperReader, PrinterCharacter, PrinterZero, Timer, Serial, Card }
     private readonly record struct IoEventToken(EventToken? Functional, HardwareEventToken? Hardware);
     private HardwareTimeline? _hardwareTimeline;
     private SupervisorIoHardwareTiming? _hardwareTiming;
@@ -20,6 +20,7 @@ public sealed partial class SupervisorIoController
     private bool HasScheduledIo => _timer.HasValue || _serialClock.HasValue ||
         _drumPending.Any(token => token.HasValue) || _consolePending.Any(token => token.HasValue) ||
         _channels.Any(channel => channel.Pending.HasValue) || _paperReaders.Any(reader => reader.Pending.HasValue) ||
+        _vuReaders.Any(reader => reader.Pending.HasValue) || _consoleTyping.Any(token => token.HasValue) ||
         _printers.Any(printer => printer.Pending.HasValue);
 
     internal void EnsureCalendarSwitchAllowed()
@@ -92,6 +93,7 @@ public sealed partial class SupervisorIoController
             IoEventKind.PrinterZero => timing.PrinterZero,
             IoEventKind.Timer => timing.TimerPeriod,
             IoEventKind.Serial => timing.SerialPeriod,
+            IoEventKind.Card => timing.PaperFeed,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
         return new(null, timeline.Schedule(delay, Invoke));
