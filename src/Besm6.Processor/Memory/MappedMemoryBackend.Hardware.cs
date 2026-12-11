@@ -130,8 +130,8 @@ public sealed partial class MappedMemoryBackend
 
     internal MappedWriteAdmission? CaptureOldestHardwareWrite()
     {
-        if (_operands.Count == 0) return null;
-        int index = _operands.Count - 1;
+        int index = _operands.OldestPendingIndex();
+        if (index < 0) return null;
         var entry = _operands.At(index);
         int slot = _operands.SlotAt(index);
         return new(this, entry, Assignment.TranslateRequest(entry.Request), slot, _operands.VersionAt(slot));
@@ -143,7 +143,11 @@ public sealed partial class MappedMemoryBackend
         int index = _operands.Find(admission.Entry.Request);
         if (index < 0 || _operands.SlotAt(index) != admission.Slot ||
             _operands.VersionAt(admission.Slot) != admission.Version) return false;
-        _operands.RemoveAt(index); // A new value in the same BRZ must survive an old completion.
+        // A new value in the same BRZ must survive an old completion. In the
+        // persistent SIMH cache the published register is retained (clean) and
+        // becomes the oldest; the legacy pending-list policy releases the slot.
+        if (_operands.Persistent) _operands.RetainCompleted(index);
+        else _operands.RemoveAt(index);
         return true;
     }
 }

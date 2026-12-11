@@ -286,6 +286,46 @@ public sealed class MappedMemoryTests
     }
 
     [TestMethod]
+    public void SupervisorBrzPublishesOldestOnEighthStoreAndRetainsAddress()
+    {
+        var memory = new MappedMemoryBackend { Supervisor = false, AssignmentBlocked = false, ProtectionBlocked = false };
+        memory.EnableSupervisorWritePublication();
+        memory.Assignment.SetPhysicalPage(1, 8);
+        for (uint i = 0; i < 8; i++) memory.Write(1032 + i, new(100 + i));
+        // SIMH besm6_mmu.c mmu_store: filling the last free BRZ selects the new
+        // OLDEST and publishes it, but keeps BAZ/BRZ (ТО-2 2.12).
+        Assert.AreEqual(7, memory.PendingWriteCount);
+        Assert.AreEqual(8, memory.GetOperandSnapshot().Length);
+        Assert.AreEqual(100UL, memory.PhysicalMemory.ReadRaw(8200).Data.Value);
+        Assert.AreEqual(100UL, memory.Read(1032).Value);
+        memory.Write(1040, new(108));
+        Assert.AreEqual(101UL, memory.PhysicalMemory.ReadRaw(8201).Data.Value);
+        memory.FlushOperands();
+        Assert.AreEqual(0, memory.PendingWriteCount);
+        Assert.AreEqual(0, memory.GetOperandSnapshot().Length);
+        for (uint i = 0; i < 9; i++) Assert.AreEqual(100UL + i, memory.PhysicalMemory.ReadRaw(8200 + i).Data.Value);
+    }
+
+    [TestMethod]
+    public void SupervisorBrzMatchedStoreUpdatesRetainedSlotInPlace()
+    {
+        var memory = new MappedMemoryBackend { Supervisor = false, AssignmentBlocked = false, ProtectionBlocked = false };
+        memory.EnableSupervisorWritePublication();
+        memory.Assignment.SetPhysicalPage(1, 8);
+        memory.Assignment.SetPhysicalPage(2, 8);
+        memory.Write(1029, new(11));
+        memory.Write(2053, new(13));
+        Assert.AreEqual(2, memory.GetOperandSnapshot().Length);
+        memory.Write(1029, new(17));
+        Assert.AreEqual(2, memory.GetOperandSnapshot().Length); // same BAZ, no third register
+        Assert.AreEqual(2, memory.PendingWriteCount);
+        Assert.AreEqual(17UL, memory.Read(1029).Value);
+        Assert.AreEqual(13UL, memory.Read(2053).Value);
+        memory.FlushOperands();
+        Assert.AreEqual(13UL, memory.PhysicalMemory.ReadRaw(8197).Data.Value); // aliases published oldest first
+    }
+
+    [TestMethod]
     public void HostObservationAndReplacementDoNotEmulateGuestBusAccess()
     {
         var memory = Mathematical();

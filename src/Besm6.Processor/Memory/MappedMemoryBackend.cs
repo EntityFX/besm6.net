@@ -24,6 +24,11 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
     {
         if (_operands.Count == 8)
             throw new InvalidOperationException("Publish pending writes before attaching the supervisor CPU.");
+        // SIMH besm6_mmu.c is a persistent eight-entry BRZ write cache with a
+        // pseudo-LRU (TABST/OLDEST). The supervisor/native path uses it; the
+        // untimed mathematical host policy keeps its documented pending-write
+        // list (see HostedMappedPolicyRetainsEightPendingAndNeedsNinePanelStores).
+        _operands.Persistent = true;
         _reserveOperandSlot = true;
     }
 
@@ -38,7 +43,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
     public bool InvertLeftStoreControl { get; set; }
     public bool InvertRightStoreControl { get; set; }
     public MemoryFault? LastFault { get; private set; }
-    public int PendingWriteCount => _operands.Count;
+    public int PendingWriteCount => _operands.PendingWriteCount;
 
     public MappedMemoryBackend() : this(MemoryConfiguration.Classical32K) { }
 
@@ -138,9 +143,19 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
             return;
         }
         _panelStores = 0;
+        var entry = new AddressedMemoryBufferEntry(request,
+            MemoryWord50.Form(word, InvertLeftStoreControl, InvertRightStoreControl));
+        if (_operands.Persistent)
+        {
+            // SIMH mmu_store (CACHE_ENB): the address matches a BAZ or takes the
+            // pseudo-LRU OLDEST slot; the new OLDEST is then written back and the
+            // BRZ/BAZ identity retained (ТО-2 2.12).
+            _operands.Store(entry, PublishOperandEntry);
+            return;
+        }
         int index = _operands.Find(request);
         if (index < 0 && _operands.IsFull) FlushOldest();
-        _operands.Put(new(request, MemoryWord50.Form(word, InvertLeftStoreControl, InvertRightStoreControl)), index);
+        _operands.Put(entry, index);
         if (_reserveOperandSlot && _operands.IsFull) FlushOldest();
     }
 
@@ -174,6 +189,14 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
     /// <summary>Publish and release BRZ using current RP; does not invalidate BRS.</summary>
     public void FlushOperands()
     {
+        if (_operands.Persistent)
+        {
+            // SIMH mmu_sync: publish every retained BRZ under the current RP,
+            // then clear their BAZ so no clean BRZ survives a host/remap change.
+            if (HardwareRequestsInvalidated is not null) InvalidateHardwareRequests(true);
+            _operands.FlushAll(PublishOperandEntry);
+            return;
+        }
         while (_operands.Count != 0) FlushOldest();
     }
 
@@ -233,6 +256,14 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
 
     private void FlushOldest()
     {
+        if (_operands.Persistent)
+        {
+            // Panel publication drains the least recent pending BRZ without
+            // discarding its retained address (used by the stopped-machine dialog).
+            if (HardwareRequestsInvalidated is not null) InvalidateHardwareRequests(true);
+            _operands.PublishOldestDirty(PublishOperandEntry);
+            return;
+        }
         if (_operands.Count == 0) return;
         // A synchronous host/legacy flush is a barrier against an older delayed write.
         if (HardwareRequestsInvalidated is not null) InvalidateHardwareRequests(true);
@@ -240,6 +271,11 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         PhysicalMemory.WriteRaw(Assignment.TranslateRequest(entry.Request), entry.Word);
         _operands.RemoveAt(_operands.Count - 1);
     }
+
+    // SIMH mmu_physaddr(BAZ[idx]): the retained virtual tag is re-translated at
+    // publication time, not frozen to the store-time page.
+    private void PublishOperandEntry(AddressedMemoryBufferEntry entry) =>
+        PhysicalMemory.WriteRaw(Assignment.TranslateRequest(entry.Request), entry.Word);
 
     private Word48 PeekPhysical(uint address)
     {
@@ -280,26 +316,94 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         public void Write(uint address, Word48 word) => backend.ReplacePhysicalFromHost(address, MemoryWord50.Form(word, false, false));
     }
 
+    /// <summary>
+    /// Operand BRZ / instruction BRS registers. In persistent mode the operand
+    /// buffer is the SIMH besm6_mmu.c eight-entry write cache: TABST/OLDEST
+    /// pseudo-LRU selection, store-time BAZ retained across publication, and
+    /// no register is released when the oldest is written back (ТО-2 2.12).
+    /// </summary>
     private sealed class AddressBuffer(int capacity)
     {
+        // betsm6_mmu.c win_mask[8] / lose_mask[8]: bit (N,M) means N wins over M.
+        private static readonly uint[] WinMask =
+        {
+            0x7F, 0x3F << 7, 0x1F << 13, 0x0F << 18,
+            0x07 << 22, 0x03 << 25, 0x01 << 27, 0
+        };
+        private static readonly uint[] LoseMask =
+        {
+            0,
+            1 << 0,
+            1 << 1 | 1 << 7,
+            1 << 2 | 1 << 8 | 1 << 13,
+            1 << 3 | 1 << 9 | 1 << 14 | 1 << 18,
+            1 << 4 | 1 << 10 | 1 << 15 | 1 << 19 | 1 << 22,
+            1 << 5 | 1 << 11 | 1 << 16 | 1 << 20 | 1 << 23 | 1 << 25,
+            1 << 6 | 1 << 12 | 1 << 17 | 1 << 21 | 1 << 24 | 1 << 26 | 1 << 27
+        };
+
         private readonly AddressedMemoryBufferEntry[] _entries = new AddressedMemoryBufferEntry[capacity];
         private readonly int[] _slots = new int[capacity];
         private readonly MemoryWord50[] _registers = new MemoryWord50[capacity];
         private readonly ulong[] _versions = new ulong[capacity];
+        private readonly bool[] _valid = new bool[capacity];   // BAZ != 0
+        private readonly bool[] _dirty = new bool[capacity];   // not yet published
+        private uint _tabst;
+        private int _oldest;
+
+        /// <summary>Persistent SIMH BRZ write cache (operands under the supervisor profile).</summary>
+        public bool Persistent { get; set; }
         public int Count { get; private set; }
         public bool IsFull => Count == capacity;
         public AddressedMemoryBufferEntry At(int index) => _entries[index];
+
+        public int PendingWriteCount
+        {
+            get
+            {
+                if (!Persistent) return Count;
+                int pending = 0;
+                for (int slot = 0; slot < capacity; slot++)
+                    if (_valid[slot] && _dirty[slot]) pending++;
+                return pending;
+            }
+        }
+
         public int Find(MemoryRequestAddress request)
         {
             for (int i = 0; i < Count; i++) if (_entries[i].Request == request) return i;
             return -1;
         }
+        private int FindSlot(MemoryRequestAddress request)
+        {
+            for (int i = 0; i < Count; i++) if (_entries[i].Request == request) return _slots[i];
+            return -1;
+        }
+        private int IndexOfSlot(int slot)
+        {
+            for (int i = 0; i < Count; i++) if (_slots[i] == slot) return i;
+            return -1;
+        }
+        private AddressedMemoryBufferEntry EntryOfSlot(int slot)
+        {
+            int index = IndexOfSlot(slot);
+            return index < 0 ? default : _entries[index];
+        }
+
         public AddressedMemoryBufferEntry Touch(int index)
         {
             var entry = _entries[index];
+            if (Persistent)
+            {
+                // besm6_mmu.c mmu_load: seniority is updated only when the hit
+                // does not touch the current OLDEST (ТО-2).
+                int slot = _slots[index];
+                if (slot != _oldest) SetWins(slot);
+            }
             Put(entry, index, false);
             return entry;
         }
+
         public void Put(AddressedMemoryBufferEntry entry, int index, bool changed = true)
         {
             int slot = index < 0 ? FreeSlot() : _slots[index];
@@ -309,16 +413,36 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
             _entries[0] = entry;
             _slots[0] = slot;
             _registers[slot] = entry.Word;
-            if (changed) _versions[slot] = unchecked(_versions[slot] + 1);
+            _valid[slot] = true;
+            if (changed)
+            {
+                _versions[slot] = unchecked(_versions[slot] + 1);
+                _dirty[slot] = true;
+            }
             if (index < 0 && !IsFull) Count++;
         }
+
         public void RemoveAt(int index)
         {
+            int slot = _slots[index];
             Array.Copy(_entries, index + 1, _entries, index, Count - index - 1);
             Array.Copy(_slots, index + 1, _slots, index, Count - index - 1);
             _entries[--Count] = default;
+            _valid[slot] = false;
+            _dirty[slot] = false;
+            if (Persistent) UpdateOldest();
         }
-        public void Clear() { Array.Clear(_entries); Count = 0; }
+
+        public void Clear()
+        {
+            Array.Clear(_entries);
+            Count = 0;
+            Array.Clear(_valid);
+            Array.Clear(_dirty);
+            _tabst = 0;
+            _oldest = 0;
+        }
+
         public AddressedMemoryBufferEntry[] Snapshot() => _entries.AsSpan(0, Count).ToArray();
         private int FreeSlot()
         {
@@ -347,8 +471,126 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
             if ((uint)register >= capacity) throw new ArgumentOutOfRangeException(nameof(register));
             _registers[register] = word;
             _versions[register] = unchecked(_versions[register] + 1);
+            if (_valid[register]) _dirty[register] = true;
             for (int i = 0; i < Count; i++)
                 if (_slots[i] == register) _entries[i] = _entries[i] with { Word = word };
+        }
+
+        // --- SIMH besm6_mmu.c pseudo-LRU -------------------------------------
+        private bool LosesToAll(int slot) =>
+            (_tabst & WinMask[slot]) == 0 && (_tabst & LoseMask[slot]) == LoseMask[slot];
+        private void SetWins(int slot) => _tabst = (_tabst & ~LoseMask[slot]) | WinMask[slot];
+        private void UpdateOldest()
+        {
+            for (int slot = 0; slot < capacity; slot++)
+                if (LosesToAll(slot)) { _oldest = slot; return; }
+        }
+
+        /// <summary>SIMH mmu_store: place the word, then publish the new OLDEST.</summary>
+        public void Store(AddressedMemoryBufferEntry entry, Action<AddressedMemoryBufferEntry> publish)
+        {
+            int slot = FindSlot(entry.Request);
+            if (slot >= 0)
+            {
+                Put(entry, Find(entry.Request), true);
+                SetWins(slot);
+                if (slot == _oldest) { UpdateOldest(); FlushSlot(_oldest, publish); }
+                return;
+            }
+
+            slot = _oldest;
+            if (_valid[slot])
+            {
+                // A rewritten BRZ keeps its address (ТО-2 2.12, г). The slot was
+                // already published when it became OLDEST; publish defensively if
+                // a prior legacy barrier left it dirty, then reuse it.
+                if (_dirty[slot]) publish(EntryOfSlot(slot));
+                RemoveSlot(slot);
+            }
+            InsertFront(slot, entry);
+            SetWins(slot);
+            if (slot == _oldest) { UpdateOldest(); FlushSlot(_oldest, publish); }
+        }
+
+        private void InsertFront(int slot, AddressedMemoryBufferEntry entry)
+        {
+            int shifted = Math.Min(Count, capacity - 1);
+            Array.Copy(_entries, 0, _entries, 1, shifted);
+            Array.Copy(_slots, 0, _slots, 1, shifted);
+            _entries[0] = entry;
+            _slots[0] = slot;
+            _registers[slot] = entry.Word;
+            _valid[slot] = true;
+            _dirty[slot] = true;
+            _versions[slot] = unchecked(_versions[slot] + 1);
+            if (Count < capacity) Count++;
+        }
+
+        private void RemoveSlot(int slot)
+        {
+            int index = IndexOfSlot(slot);
+            if (index >= 0) RemoveAt(index);
+        }
+
+        /// <summary>
+        /// SIMH retention after a completed timed writeback: the BRZ and its
+        /// address stay valid (clean), and the register becomes the oldest so a
+        /// later pseudo-LRU fill sees the same order as a synchronous mmu_flush.
+        /// </summary>
+        public void RetainCompleted(int index)
+        {
+            int slot = _slots[index];
+            _dirty[slot] = false;
+            int last = Count - 1;
+            if (index == last) return;
+            var entry = _entries[index];
+            Array.Copy(_entries, index + 1, _entries, index, last - index);
+            Array.Copy(_slots, index + 1, _slots, index, last - index);
+            _entries[last] = entry;
+            _slots[last] = slot;
+        }
+
+        private void FlushSlot(int slot, Action<AddressedMemoryBufferEntry> publish)
+        {
+            if (!_valid[slot]) return;
+            int index = IndexOfSlot(slot);
+            if (index < 0) return;
+            publish(_entries[index]);
+            _dirty[slot] = false;
+        }
+
+        /// <summary>Least recent still-pending write (timed publication / panel barrier).</summary>
+        public int OldestPendingIndex()
+        {
+            for (int i = Count - 1; i >= 0; i--)
+                if (!Persistent || _dirty[_slots[i]]) return i;
+            return -1;
+        }
+
+        /// <summary>Publish the least recent still-dirty BRZ (panel publication barrier).</summary>
+        public void PublishOldestDirty(Action<AddressedMemoryBufferEntry> publish)
+        {
+            for (int i = Count - 1; i >= 0; i--)
+            {
+                int slot = _slots[i];
+                if (!_dirty[slot]) continue;
+                publish(_entries[i]);
+                _dirty[slot] = false;
+                return;
+            }
+        }
+
+        /// <summary>SIMH mmu_sync: publish every retained BRZ, then release all BAZ.</summary>
+        public void FlushAll(Action<AddressedMemoryBufferEntry> publish)
+        {
+            for (int i = Count - 1; i >= 0; i--)
+            {
+                int slot = _slots[i];
+                if (!_valid[slot]) continue;
+                publish(_entries[i]);
+                _dirty[slot] = false;
+            }
+            Clear();
         }
     }
 }
