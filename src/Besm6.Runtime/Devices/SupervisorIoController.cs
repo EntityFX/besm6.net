@@ -90,6 +90,8 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     public event Action<uint>? Ready2Read;
     /// <summary>Card reader column event: reader, column (-1 = card start), register.</summary>
     public event Action<int, int, uint>? CardColumn;
+    /// <summary>Guest read of the VU data register 04150/04154: reader, register.</summary>
+    public event Action<int, uint>? CardDataRead;
     /// <summary>Card deck attached: reader, number of cards.</summary>
     public event Action<int, int>? CardDeckAttached;
     /// <summary>Raw disk exchange command (033 3/4): controller, KUS word.</summary>
@@ -207,8 +209,8 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             2112 => new(_serialIn), // 04100: multiplexed serial input bits
             2114 => ReadReady2(), // 04102: card reader / punch READY2
             2115 or 2116 or 2117 or 2118 => new(0xFFFFFF), // 04103..04106: tape drives not ready
-            2152 => new(_vuReaders[0].Register), // 04150: card reader 1 data
-            2156 => new(_vuReaders[1].Register), // 04154: card reader 2 data
+            2152 => ReadVuRegister(0), // 04150: card reader 1 data
+            2156 => ReadVuRegister(1), // 04154: card reader 2 data
             // Pinned SIMH cmd033 returns zero for this explicitly unknown poll.
             // This compatibility response belongs only to the experimental adapter;
             // it is not a specification of a historical hardware register.
@@ -251,6 +253,13 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
                 if (port is >= 64 and <= 95) break; // Disconnected tape motor controls, as SIMH
                 throw Unsupported("device write", address);
         }
+    }
+
+    private Word48 ReadVuRegister(int reader)
+    {
+        uint value = _vuReaders[reader].Register;
+        CardDataRead?.Invoke(reader, value);
+        return new(value);
     }
 
     private Word48 ReadReady2()

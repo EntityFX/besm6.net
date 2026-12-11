@@ -13,6 +13,25 @@ public sealed partial class SupervisorIoController
     private readonly ulong[] _consoleTypeTicks = [100_000, 100_000];
 
     /// <summary>
+    /// True when every queued operator character has been consumed and the
+    /// guest has acknowledged the last PRP input bit. Sending the next order
+    /// only then keeps the card task from seeing a stale console byte.
+    /// </summary>
+    public bool IsConsoleInputIdle
+    {
+        get
+        {
+            for (int channel = 0; channel < 2; channel++)
+            {
+                if (_consoleInputQueue[channel].Count != 0 || _consoleTyping[channel] is not null)
+                    return false;
+                if ((_peripheral & (1U << (11 - channel))) != 0) return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Host operator typing: one character at a time, only after the previous
     /// PRP input bit has been cleared by the guest (the Consul holds one byte).
     /// </summary>
