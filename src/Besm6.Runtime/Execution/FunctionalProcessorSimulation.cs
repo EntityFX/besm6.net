@@ -35,6 +35,8 @@ internal sealed class FunctionalProcessorSimulation
     /// timer therefore advances by events, as the reference's sim_idle does.
     /// </summary>
     internal bool EnableDubnaIdleSkip { get; set; }
+    /// <summary>Raised when the Dubna dispatcher's idle loop is recognized (SIMH sim_idle).</summary>
+    internal event Action? IdleLoopReached;
 
     private bool TryGetDubnaIdleTarget(out uint target)
     {
@@ -148,6 +150,10 @@ internal sealed class FunctionalProcessorSimulation
         // guest-visible time-of-day from counting the delay loop's instructions.
         if (idleCandidate && Cpu.K == idleTarget)
         {
+            // SIMH calls check_initial_setup only from sim_idle, never from
+            // ordinary instructions; the panel/time request must not be
+            // injected at an arbitrary instruction boundary.
+            IdleLoopReached?.Invoke();
             if (_scheduler.NextEventTick is ulong next && next > _clock.Tick)
                 _clock.Advance(next - _clock.Tick);
             else

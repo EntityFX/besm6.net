@@ -222,7 +222,10 @@ namespace Besm6.Runtime
             {
                 SupervisorIo = new SupervisorIoController(MappedMemory!, _simulation.Scheduler, () => { });
                 supervisor.Io = SupervisorIo;
-                Cpu.InstructionExecuted += _ => SupervisorIo.CheckInitialSetup();
+                // SIMH check_initial_setup runs only from sim_idle, not after
+                // every instruction; injecting the panel request elsewhere can
+                // alter the PSW/interrupt timing and leave the job area stale.
+                _simulation.IdleLoopReached += SupervisorIo.CheckInitialSetup;
             }
         }
 
