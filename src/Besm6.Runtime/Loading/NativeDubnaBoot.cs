@@ -52,6 +52,10 @@ public sealed class NativeDubnaBoot
         _machine = machine;
         _memory = machine.MappedMemory;
         _experimentalDrum25 = experimentalDrum25;
+        // OS Dubna's dispatcher idle delay loop is recognized and skipped, as
+        // SIMH does with "set cpu idle=2". The guest timer then advances by
+        // scheduled events instead of by millions of idle instructions.
+        _machine.Simulation.EnableDubnaIdleSkip = true;
         Pult = new Pult(_memory);
         machine.SupervisorIo.SerialOutput += (unit, value) =>
         {

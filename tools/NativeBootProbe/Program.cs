@@ -6,7 +6,10 @@ using Besm6.Runtime.Loading;
 var configPath = "examples/machines/native-dubna-media.json";
 long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
-ulong timerPeriod = 4_000, serialPeriod = 8;
+// Native OS guest fast-clock calibration: 32,000 functional ticks per
+// CLK_TPS=250 tick at the functional CPU's effective speed, so the DD
+// operator/status timestamp reaches .03 like the SIMH reference.
+ulong timerPeriod = 32_000, serialPeriod = 8;
 string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false; bool trace207 = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 long cardBudget = 600_000_000; uint? startPc = null;
@@ -274,9 +277,10 @@ if (traceStop)
     {
         if (r.Before.K is >= 0xEBE and <= 0xF0C)
             Console.Error.WriteLine($"[stop] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
-                $"op={r.Instruction.Opcode} addr=0{r.Instruction.Address:X} reg={r.Instruction.Register} " +
-                $"A=0x{r.Before.A.Value:X} M6=0x{r.Before.M[6]:X} M14=0x{r.Before.M[14]:X} " +
-                $"v3566=0x{machine.MappedMemory!.Read(0x776).Value:X} v3570=0x{machine.MappedMemory.Read(0x778).Value:X}");
+                $"op={r.Instruction.Opcode} raw=0{r.RawInstruction:X6} addr=0{r.Instruction.Address:X} reg={r.Instruction.Register} " +
+                $"A=0x{r.Before.A.Value:X} M6=0x{r.Before.M[6]:X} M11=0x{r.Before.M[11]:X} M14=0x{r.Before.M[14]:X} " +
+                $"v3566=0x{machine.MappedMemory!.Read(0x776).Value:X} v3570=0x{machine.MappedMemory.Read(0x778).Value:X} " +
+                $"status=0x{machine.MappedMemory.PhysicalMemory.ReadRaw((uint)((r.Before.M[11] + 0x18) & 0x7FFF)).Data.Value:X}");
     };
 if (traceCard)
 {
@@ -311,6 +315,7 @@ LoadResult? cardResult = null;
 if (runCardJob)
 {
     boot.ConfigurePrinter(0);
+    boot.ConfigurePrinter(1); // reference card-run.ini attaches prn0 and prn1
     // Reference printer timing (SIMH besm6_printer.c: 1.4 ms/shift, 1 ms/zero)
     // at the 10 MHz model clock. The defaults (20 ticks) retire a line far too
     // quickly for the DD's hammer/sync loop.
@@ -318,7 +323,7 @@ if (runCardJob)
     machine.SupervisorIo.PrinterZeroTicks = 10_000;
     int state = 0;
     long total = 0, sentAt = 0;
-    const long chunk = 1_000_000;
+    const long chunk = 10_000;
     long budget = cardBudget;
     long nextProgress = 1_000_000;
     int idleChunks = 0;

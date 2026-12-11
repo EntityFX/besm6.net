@@ -139,24 +139,27 @@ Operator transcript now reached on the native drum-25 path (pristine
 01В
 ```
 
-The exact remaining blocker for a user program: on the valid **drum-25** image
-the DD reaches `ПЛАНИРОВЩИК`, the deck attaches (10 cards), the planner reads
-the deposited switches correctly (`TR3 = 0xFFFFFF000000`,
-`TR6 = 0xF0FFFF800070`), and `A1P`/`01В` are read and echoed **without `***`**
-(`[conrd] K=07BC8`), but the DD then executes `STOP` at `K=0x13C1` from the
-`Uza 0x13C1` at `K=0xF0B` because `A=0`. The reference reaches the same
-`Uza` with `A=0o250000`. The operand is the `Aux 0o7207` word at physical
-`0o207`. It is not a fixed device constant: the low bytes are the DD's
-operator/status timestamp text, e.g. the reference `.03 ` = `0x2E3033200101`
-and the C# `.04 ` / `.06 ` = `0x2E3034200101` / `0x2E3036200101`. The
-differing character is the **seconds digit** of the guest clock. The C# guest
-clock reaches the planner at `00.00.04`/`00.00.06`, the reference at
-`00.00.03`; the card order is rejected because that timestamp/status word is
-different. This is a model-time/timer alignment issue, not a drum, deck,
-console-code or VU-device defect. No `033 0150` (VU control), `CardControl`,
-`Ш01:`, `-КШ01-` or printer listing is produced yet.
-READY2 reads `0x480000` (`VU1_NOTREADY` clear, `VU1_FEED` set). The VU device
-itself is attached and unit-tested.
+The guest fast clock is now calibrated to the reference: the native OS runs
+the SIMH `set cpu idle=2` Dubna delay-loop skip, the operator response chunk is
+10k instructions, and `timerPeriodTicks = 32,000` functional ticks per
+`CLK_TPS=250` fast-clock tick (SIMH uses `CLK_TPS 250` and `CLK_DELAY 4000`;
+the C# functional core runs faster per instruction, so 32k is the calibrated
+value). Before the calibration the DD printed `04/04/89 Т=00.00.06` and the
+`0o207` timestamp word was `.06 ` (`0x2E3036200101`); after calibration it
+prints `04/04/89 Т=00.00.03` and the `0o207` word is exactly the reference
+`.03 ` (`0x2E3033200101`). The planner/order timestamp is therefore aligned.
+
+The remaining blocker is now a device/status word, not the clock: the DD
+still executes `STOP` at `K=0x13C1` from the `Uza 0x13C1` at `K=0xF0B`
+(`A=0`), while the reference reaches the same `Uza` with `A=0o250000`. The
+`Aux 0o7207` operand is correct; the preceding `Xta 0o30(M11)` device-status
+word/`M11` path differs. With prn0 only the DD prints `НЕГОТ.АЦПУ`; with both
+prn0+prn1 (the reference attaches both) it prints `ОШ21-INIТDISР`. The
+reference prints neither, so the printer/display-init status is the remaining
+difference. No `033 0150` (VU control), `CardControl`, `Ш01:`, `-КШ01-` or
+printer listing is produced yet. READY2 reads `0x480000`
+(`VU1_NOTREADY` clear, `VU1_FEED` set); the VU device itself is attached and
+unit-tested.
 
 **Console encoding.** `boot-run.ini` only sets `tty25 unicode,authbs`, it does
 not put the line in `TTY_CONSUL_STATE`. SIMH's `consul_receive` therefore takes
