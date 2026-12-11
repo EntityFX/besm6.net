@@ -22,7 +22,7 @@ public sealed class Pult
     public static readonly ulong[] BootSwitchDefaults =
     [
         0x4000008000F4UL, // ТР1
-        0x3D8000000001UL, // ТР2: bits 41/40 set -> MS 21/22 from disk 9
+        0x7D8000000001UL, // ТР2: actual boot-run.ini 3730; MS 21/22 from disk 9
         0x000000000000UL, // ТР3
         0x00FFFFFFUL,     // ТР4
         0x01000000UL,     // ТР5
