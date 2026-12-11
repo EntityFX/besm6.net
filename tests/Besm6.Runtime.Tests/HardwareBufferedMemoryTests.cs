@@ -21,6 +21,9 @@ public sealed class HardwareBufferedMemoryTests
     {
         var machine = new MachineCore(ProcessorProfile.Supervisor);
         machine.Cpu.Supervisor!.Status = new((ControlUnitFlags)0x403);
+        // These buffer tests publish plain stores and compare them with Number().
+        machine.MappedMemory!.InvertLeftStoreControl = true;
+        machine.MappedMemory.InvertRightStoreControl = true;
         return (machine, machine.MappedMemory!, machine.HardwareModel.CreateBufferedMemory(Configuration, new(100)), machine.HardwareModel.Timeline);
     }
     private static HardwareBufferedRead Read(HardwareBufferedMemory buffers, HardwareTimeline time, uint address,

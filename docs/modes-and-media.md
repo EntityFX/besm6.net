@@ -86,29 +86,54 @@ dotnet run --project tools\NativeBootProbe -- `
   --config examples\machines\native-dubna-media.json --limit 2000000
 ```
 
-The probe performs power-on, page-0 clear, program 9 (32 pages from drum 25),
-ТР1–ТР7, checksum patch, `PC=0o1000`, serial console/timer and reports model
-ticks and device latency.
+The probe performs power-on, page-0 clear, program 9 (32 pages from drum zone 0),
+ТР1–ТР7, checksum patch, `PC=0o200`, the operator Consul (channel 0) and the
+timer, then reports model ticks and device latency.
+
+The native DD startup takes tens of millions of instructions. To reach the
+console banner:
+
+```powershell
+dotnet run --project tools\NativeBootProbe -- `
+  --config examples\machines\native-dubna-media.json --limit 80000000
+```
 
 ## 4. Fidelity list (native / supervisor-hardware)
 
 **Exact / implemented:** ТР1–ТР7 and program 9 ROM; physical 0/1–7 panel rules;
 128K mapped memory, RP/RZ, supervisor physical fetch, 002/032/033/046/047 and
 IJ right-half resume; guest E50..E77 vectors; GRP/PRP masks; 300 Hz-class
-functional timer tick; drums/disks/console/printer through
+functional timer tick; drums/disks/Console/printer through
 `SupervisorIoController`; BRS invalidation on RP/panel changes; DD checksum-word
-patch; device/hosted latency counters.
+patch; device/hosted latency counters; DMA writes MRAM without consuming or
+invalidating the CPU BRZ/BRS buffers (SIMH behaviour).
 
 **Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
-are serialized rather than overlapped; no P&R timing; the DD page-verify/MS
-overlay path is not complete in the C# reference; native console dialog and
-`!!!` are not reached; tape is not modelled natively.
+are serialized rather than overlapped; no P&R timing; the catalog/system mount
+is incomplete in the C# reference; tape is not modelled natively.
 
-Current native milestone: `0o1000` reached, 32/35 drum pages loaded, DD executes
-and reaches the page-verify path, then calls `0o72663` (page 29) which contains
-data/zero rather than the expected overlay and stops on instruction control.
-That is the exact remaining native stop point; hosted/functional execution is
-unaffected and remains the path used for successful `.dub` execution.
+Native console milestone: the DD now prints the OS Dubna banner and `!!!`:
+
+```text
+ОИЯИ. ОС ДУБНА ОТ 13/11/26 Д1
+МД-30:КАТАЛ. !!!
+LIBRAR/2 W10
+LIBRAR/7 W11
+CATALO/8 W12
+НЕТ СИСТЕМЫ!
+```
+
+The exact native stop point is no longer instruction control at `0o72663`.
+The decisive defect was the ПКЛ/ПКП store-control reset state: cold reset left
+`InvertLeftStoreControl`/`InvertRightStoreControl` set, so every `Atx` formed a
+number word. The DD relocates four pages (`0o6000..0o6FFF` to `0o7000..0o7FFF`)
+with such stores; the relocated code at `0o75B3` then failed the left-half
+instruction-control parity check (`signal 0o4000`). Cold reset now clears both,
+so stores form command words. Note that page 29 is intentionally overwritten by
+the relocation with page-25 data; `0xFD71C700007A` from drum zone 29 is not the
+word the DD executes. The remaining native gap is the disk catalog/system mount
+(`НЕТ СИСТЕМЫ!`); hosted/functional execution is unaffected and remains the path
+used for successful `.dub` execution.
 
 ## 5. Measured performance (Release, this host)
 

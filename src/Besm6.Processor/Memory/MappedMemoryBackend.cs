@@ -35,8 +35,8 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
     public bool Supervisor { get; set; } = true;
     public bool AssignmentBlocked { get; set; } = true;
     public bool ProtectionBlocked { get; set; } = true;
-    public bool InvertLeftStoreControl { get; set; } = true;
-    public bool InvertRightStoreControl { get; set; } = true;
+    public bool InvertLeftStoreControl { get; set; }
+    public bool InvertRightStoreControl { get; set; }
     public MemoryFault? LastFault { get; private set; }
     public int PendingWriteCount => _operands.Count;
 
@@ -73,17 +73,6 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         ProtectionBlocked = status.ProtectionBlocked;
     }
 
-    /// <summary>Host/DMA publication barrier: drop cached operand/instruction lines for a physical range.</summary>
-    public void InvalidatePhysicalRange(uint start, int count)
-    {
-        // External DMA is a full cache barrier: publish pending guest writes,
-        // then drop all operand/instruction cache lines. This prevents a stale
-        // line from writing old media bytes back over a DMA-loaded page.
-        InvalidateHardwareRequests(true);
-        FlushOperands();
-        _operands.Clear();
-        _instructions.Clear();
-    }
     public void ClearInstructionBuffer() { InvalidateHardwareRequests(false); _instructions.Clear(); }
     public void ClearFault() => LastFault = null;
 
@@ -104,8 +93,8 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         Supervisor = true;
         AssignmentBlocked = true;
         ProtectionBlocked = true;
-        InvertLeftStoreControl = true;
-        InvertRightStoreControl = true;
+        InvertLeftStoreControl = false;
+        InvertRightStoreControl = false;
         _operands.Clear();
         _panelStores = 0;
     }

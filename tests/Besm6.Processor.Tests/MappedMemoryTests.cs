@@ -148,6 +148,7 @@ public sealed class MappedMemoryTests
     public void ProtectionPrecedesWarmBrzHitAndControl(bool write)
     {
         var memory = Mathematical();
+        memory.InvertLeftStoreControl = true;
         memory.InvertRightStoreControl = false; // Deliberately mixed control.
         memory.Write(1029, new(11));
         memory.Assignment.OperandProtectionMask = 2;
@@ -280,8 +281,8 @@ public sealed class MappedMemoryTests
         Assert.AreEqual(17UL, memory.FetchInstruction(1030, false).Value);
         Assert.IsTrue(memory.PhysicalMemory.ReadRaw(8198).HasValidInstructionControl(true));
         Assert.AreEqual(13UL, memory.Read(1029).Value);
-        Assert.IsTrue(memory.InvertLeftStoreControl);
-        Assert.IsTrue(memory.InvertRightStoreControl);
+        Assert.IsFalse(memory.InvertLeftStoreControl);
+        Assert.IsFalse(memory.InvertRightStoreControl);
     }
 
     [TestMethod]

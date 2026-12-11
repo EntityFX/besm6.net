@@ -33,7 +33,7 @@ public sealed class ControlUnitMemoryTests
         Assert.AreEqual(protection, memory.ProtectionBlocked);
         Assert.IsFalse(memory.Supervisor);
         Assert.IsFalse(memory.InvertLeftStoreControl);
-        Assert.IsTrue(memory.InvertRightStoreControl);
+        Assert.IsFalse(memory.InvertRightStoreControl);
         Assert.AreEqual(0UL, machine.Clock.Tick);
         Assert.AreEqual(8u, memory.Assignment.GetPhysicalPage(1));
         Assert.AreEqual(0UL, memory.PhysicalMemory.ReadRaw(8193).Data.Value);

@@ -177,8 +177,9 @@ public sealed class NativeDubnaBootTests
         Assert.AreNotEqual(0x200U, machine.Cpu.K,
             "DD must leave the dispatcher entry; " + result);
         Assert.IsTrue(machine.SupervisorIo.CompletedDrumTransfers >= 32);
-        // This is the furthest honest native milestone in the C# reference:
-        // the DD page-verify/checksum path. No console banner is claimed.
+        // Fast native milestone. Reaching the console banner takes tens of
+        // millions of instructions and is exercised by tools/NativeBootProbe,
+        // not by this short unit test.
     }
 
     [TestMethod]

@@ -19,10 +19,10 @@ public sealed partial class SupervisorIoController
         }
         if (toMemory)
         {
+            // Device DMA writes MRAM directly and does not touch the CPU BRZ/BRS
+            // buffers (SIMH behaviour). Pending write-back lines stay pending.
             for (int i = 0; i < serviceCount; i++) _memory.PhysicalMemory.WriteRaw(serviceAddress + (uint)i, media[serviceOffset + i]);
             for (int i = 0; i < dataCount; i++) _memory.PhysicalMemory.WriteRaw(dataAddress + (uint)i, media[dataOffset + i]);
-            if (serviceCount > 0) _memory.InvalidatePhysicalRange(serviceAddress, serviceCount);
-            if (dataCount > 0) _memory.InvalidatePhysicalRange(dataAddress, dataCount);
         }
         else
         {

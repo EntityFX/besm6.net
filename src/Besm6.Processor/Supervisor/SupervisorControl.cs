@@ -55,8 +55,9 @@ public sealed class SupervisorControl : ISupervisorControl
         _instructionWatchDelay = 0;
         Status = new((ControlUnitFlags)0x40F);
         Mode = SupervisorMode.Interrupt;
-        _memory.InvertLeftStoreControl = true;
-        _memory.InvertRightStoreControl = true;
+        // Cold reset clears ПКЛ/ПКП: stores form command words (control = INSN).
+        _memory.InvertLeftStoreControl = false;
+        _memory.InvertRightStoreControl = false;
     }
 
     public ControlUnitStatus Status

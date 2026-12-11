@@ -229,9 +229,13 @@ public sealed class NativeDubnaBoot
         _machine.Cpu.StartAt(DispatcherEntry);
     }
 
-    /// <summary>Attach the serial console (line 1) and the 300 Hz-class timer.</summary>
+    /// <summary>
+    /// Attach the operator station. OS Dubna's operator console (SIMH tty25) is a
+    /// parallel Consul on channel 0; channel 1 is the Multitype. Serial line 1 is
+    /// the bit-serial terminal line used by the same multiplexer.
+    /// </summary>
     public void ConfigureConsole(ulong serialPeriodTicks = 8, ulong timerPeriodTicks = 4_000,
-        bool parallelConsole = false)
+        bool parallelConsole = true)
     {
         var io = _machine.SupervisorIo!;
         io.ConfigureSerialTerminal(1);
