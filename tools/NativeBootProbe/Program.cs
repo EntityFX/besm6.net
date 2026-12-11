@@ -73,6 +73,12 @@ machine.SupervisorIo!.ConsoleOutput += (unit, value) =>
     if (plannerMemDumped || unit != 0) return;
     if (boot.ConsoleText.Contains("ПЛАНИРОВЩИК")) DumpPlannerMem("planner-first");
 };
+machine.SupervisorIo.DrumTransfer += (controller, zone, address, read) =>
+    Console.Error.WriteLine($"[drum] ctl={controller} zone=0{Convert.ToString(zone, 8)} " +
+        $"addr=0{Convert.ToString((long)address, 8)} {(read ? "read" : "write")}");
+machine.SupervisorIo.DiskTransfer += (unit, zone, address, read) =>
+    Console.Error.WriteLine($"[disk] unit={unit} zone=0{Convert.ToString(zone, 8)} " +
+        $"addr=0{Convert.ToString((long)address, 8)} {(read ? "read" : "write")}");
 if (traceDisk)
     machine.SupervisorIo!.CardDeckAttached += (reader, cards) =>
         Console.Error.WriteLine($"[vu] reader={reader} deckCards={cards}");
