@@ -322,6 +322,9 @@ if (traceCard)
         Console.Error.WriteLine($"[card] K=0{machine.Cpu.K:X4} reader={reader} control=0{command:X}");
     machine.SupervisorIo.CardColumn += (reader, column, register) =>
         Console.Error.WriteLine($"[card] K=0{machine.Cpu.K:X4} reader={reader} column={column} reg=0{register:X}");
+    machine.SupervisorIo.PanelTableau += (write, value) =>
+        Console.Error.WriteLine($"[panel] K=0{machine.Cpu.K:X4} {(write ? "write" : "read")} value=0o{value:X} " +
+            $"prp=0{machine.SupervisorIo.PeripheralInterrupts:X} grp=0x{machine.SupervisorIo.ExternalInterrupts:X}");
     machine.SupervisorIo.CardDataRead += (reader, register) =>
         Console.Error.WriteLine($"[vu] K=0{machine.Cpu.K:X4} H={(machine.Cpu.RightInstruction ? 1 : 0)} " +
             $"reader={reader} data=0o{register:X} ready2=0{machine.SupervisorIo.ReadDevice(2114).Value:X} " +

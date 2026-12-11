@@ -92,6 +92,8 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     public event Action<int, int, uint>? CardColumn;
     /// <summary>Guest read of the VU data register 04150/04154: reader, register.</summary>
     public event Action<int, uint>? CardDataRead;
+    /// <summary>Guest write/read of the panel tableau 0177/04177.</summary>
+    public event Action<bool, uint>? PanelTableau;
     /// <summary>Card deck attached: reader, number of cards.</summary>
     public event Action<int, int>? CardDeckAttached;
     /// <summary>Raw disk exchange command (033 3/4): controller, KUS word.</summary>
@@ -216,7 +218,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             // it is not a specification of a historical hardware register.
             2125 when _memory.PhysicalMemory.Configuration == MemoryConfiguration.Simh512K => Word48.Zero,
             2172 or 2173 => ReadConsoleInput((int)(port - 2172)), // 04174/04175
-            2175 => new(_panelTableau), // 04177: display panel tableau
+            2175 => ReadPanelTableau(), // 04177: display panel tableau
             _ => throw Unsupported("device read", address)
         };
     }
@@ -247,12 +249,21 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
                 // invent a UART reset or discard active framing/input/clock events.
                 break;
             case 124: case 125: PrintConsole((int)port - 124, (byte)command); break;
-            case 127: _panelTableau = command & 0xFFFFFF; break; // 0177 display panel tableau
+            case 127:
+                _panelTableau = command & 0xFFFFFF;
+                PanelTableau?.Invoke(true, _panelTableau);
+                break; // 0177 display panel tableau
             default:
                 if (port is >= 32 and <= 47) { StrikePrinter(port >= 40 ? 1 : 0, (int)(port & 7), command & 65535); break; }
                 if (port is >= 64 and <= 95) break; // Disconnected tape motor controls, as SIMH
                 throw Unsupported("device write", address);
         }
+    }
+
+    private Word48 ReadPanelTableau()
+    {
+        PanelTableau?.Invoke(false, _panelTableau);
+        return new(_panelTableau);
     }
 
     private Word48 ReadVuRegister(int reader)
