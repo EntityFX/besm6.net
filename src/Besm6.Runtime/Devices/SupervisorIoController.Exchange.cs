@@ -319,19 +319,18 @@ public sealed partial class SupervisorIoController
         MemoryWord50[]? image;
         int serviceOffset, dataOffset;
         DiskImage? disk = null;
-        if (_msDrumsFromDisk && controller == 0 && zone <= 63)
+        if (_msDrumsFromDisk && zone <= 0x7F)
         {
             disk = _disks[_msDiskUnit];
             if (disk is null)
             {
-                _drumErrors |= 64U;
+                _drumErrors |= controller == 0 ? 64U : 32U;
                 NotifyInterrupts();
                 return;
             }
             image = disk.Words;
-            // 9/MONSYS MS layout: drum 21 = disk9 zones 0-37,
-            // drum 22 = disk9 zones 40-77. The KUS already carries that
-            // relative zone; disk9.bin starts at zone 0 (no preblocks).
+            // 9/MONSYS MS layout: drum 21/22 accesses carry the relative
+            // 9/MONSYS zone; serve it directly from disk9 zone Z.
             int diskZone = _msDiskPreblocks + zone;
             serviceOffset = diskZone * ZoneWords + sector * 2;
             dataOffset = diskZone * ZoneWords + 8 + sector * 256;

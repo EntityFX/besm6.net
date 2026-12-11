@@ -7,7 +7,7 @@ var configPath = "examples/machines/native-dubna-media.json";
 long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
 ulong timerPeriod = 4_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false; bool drum25 = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 for (int i = 0; i < args.Length; i++)
 {
@@ -22,6 +22,7 @@ for (int i = 0; i < args.Length; i++)
         case "--trace": trace = true; break;
         case "--tail": tail = true; break;
         case "--drum25": drum25 = true; break;
+        case "--dump-vjm": dumpVjm = true; break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
         case "--dump-count": dumpCount = int.Parse(args[++i]); break;
         case "--dump-early": dumpEarly = true; break;
@@ -41,7 +42,10 @@ machine.SupervisorIo!.DrumTransfer += (controller, zone, address, read) =>
 };
 machine.SupervisorIo.DrumCommand += (controller, command) =>
 {
-    ioLog.Enqueue($"drumKUS ctlr={controller} cmd=0{command:X} zone=0{(command & 0x3FC) >> 2:X} page=0{(command & 0x1F000) >> 12:X} block=0{(command & 0x7800000) >> 24:X}");
+    int kusZone = (int)((command & 0x3FC) >> 2);
+    if (kusZone is 0x19 or 0x1D or 0x25 or 0x29)
+        Console.Error.WriteLine($"[kus-hit] ctlr={controller} cmd=0{command:X} zone=0{kusZone:X} page=0{(command & 0x1F000) >> 12:X}");
+    ioLog.Enqueue($"drumKUS ctlr={controller} cmd=0{command:X} zone=0{kusZone:X} page=0{(command & 0x1F000) >> 12:X} block=0{(command & 0x7800000) >> 24:X}");
     if (ioLog.Count > 2000) ioLog.Dequeue();
 };
 machine.SupervisorIo.DiskTransfer += (controller, zone, address, read) =>
@@ -73,6 +77,22 @@ boot.PatchDiscChecksum();
 boot.StartDispatcher();
 boot.ConfigureConsole(serialPeriod, timerPeriod);
 if (keys is not null) boot.TypeLine(keys);
+if (dumpVjm)
+{
+    bool dumped = false;
+    machine.Cpu.InstructionTrace = r =>
+    {
+        if (dumped || r.Before.K != 0x2B49) return; // octal 25511
+        dumped = true;
+        foreach (var (name, page) in new[] { ("page31", 0x7C00), ("page29", 0x7400) })
+            for (int offset = 433; offset <= 437; offset++)
+            {
+                uint address = (uint)(page + offset);
+                var word = machine.MappedMemory!.PhysicalMemory.ReadRaw(address);
+                Console.Error.WriteLine($"[vjm] {name} 0{address:X} raw=0{word.RawValue:X} data=0{word.Data.Value:X}");
+            }
+    };
+}
 var tailRing = new Queue<string>();
 if (tail)
     machine.Cpu.InstructionTrace = r =>
@@ -123,6 +143,9 @@ var report = new
     discoveredMediaDirectory = NativeDubnaBoot.FindOsDubnaMediaDirectory(),
     mediaAttached = boot.DrumsAttached, disksAttached = boot.DisksAttached,
     mediaResolutions,
+    msDrumsFromDisk = machine.SupervisorIo!.MsDrumsFromDisk,
+    msDiskUnit = machine.SupervisorIo.MsDiskUnit,
+    msDiskPreblocks = machine.SupervisorIo.MsDiskPreblocks,
     clear = new { clear.Stopped, clear.Instructions, clear.K, clear.ErrorMessage },
     program9 = new { program9.Stopped, program9.Instructions, program9.K, program9.ErrorMessage,
         drumTransfers = machine.SupervisorIo.CompletedDrumTransfers },
