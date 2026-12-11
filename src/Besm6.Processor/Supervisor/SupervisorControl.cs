@@ -50,6 +50,8 @@ public sealed class SupervisorControl : ISupervisorControl
     }
 
     public ISupervisorIo? Io { get; set; }
+    /// <summary>Diagnostic hook: pre-entry PC, PSW, SPSW, mode and CActive.</summary>
+    public Action<string>? EntryTrace { get; set; }
     public ulong InternalInterrupts { get; private set; }
     public uint SavedFlags => _special[23];
     public bool IsSupervisor => Mode != SupervisorMode.Mathematical;
@@ -173,6 +175,7 @@ public sealed class SupervisorControl : ISupervisorControl
 
     public void EnterExtracode(uint opcode, uint effectiveAddress, uint returnWord)
     {
+        TraceEntry("extracode", opcode);
         uint vector = opcode switch
         {
             >= 0x28 and <= 0x3F => 0x140 + opcode,
@@ -191,6 +194,7 @@ public sealed class SupervisorControl : ISupervisorControl
 
     public void EnterExternal()
     {
+        TraceEntry("external", 0);
         _special[23] = CaptureFlags();
         _special[27] = _state.K & 0x7FFF;
         Enter(0x141, SupervisorMode.Interrupt);
@@ -220,6 +224,7 @@ public sealed class SupervisorControl : ISupervisorControl
 
     public void EnterInternal(ulong interruptFlags, uint returnWord, uint savedFlags)
     {
+        TraceEntry("internal", returnWord, interruptFlags);
         LatchInternalCause(interruptFlags);
         _special[23] = (CaptureFlags() & ~(SavedRightHalf | SavedNextInstruction)) |
             (savedFlags & (SavedRightHalf | SavedNextInstruction | 0x30u));
@@ -304,6 +309,12 @@ public sealed class SupervisorControl : ISupervisorControl
     /// </summary>
     private uint CaptureStatusAndSupervisor() =>
         (Status.EncodedControls & ControlUnitStatus.AddressControlMask) | ((uint)Mode << 2);
+
+    private void TraceEntry(string kind, uint tag, ulong signal = 0) => EntryTrace?.Invoke(
+        $"{kind} tag=0o{Convert.ToString(tag, 8)} sig=0o{Convert.ToString((long)signal, 8)} " +
+        $"K=0o{Convert.ToString(_state.K, 8)} " +
+        $"H={(_state.IsRightHalf ? 1 : 0)} PSW=0o{Convert.ToString(Status.EncodedControls, 8)} " +
+        $"SPSW=0o{Convert.ToString(_special[23], 8)} mode={Mode} CA={(_state.CActive ? 1 : 0)}");
 
     /// <summary>
     /// Interrupt-entry SPSW base including the current half and the M20/MOD

@@ -182,6 +182,8 @@ if (traceM13)
         lastM15 = m15; lastC = r.After.C; lastCActive = r.After.CActive;
     };
 }
+if (machine.Cpu.Supervisor is Besm6.Processor.Supervisor.SupervisorControl entrySupervisor)
+    entrySupervisor.EntryTrace = s => Console.Error.WriteLine("[entry] " + s);
 boot.PowerOn();
 int traced = 0;
 Action<Besm6.Architecture.Machine.InstructionTraceRecord>? traceSink = null;
