@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Besm6.Runtime;
 using Besm6.Runtime.Execution;
@@ -100,6 +99,15 @@ var latency = machine.SupervisorIo!.Latency.Snapshot().Select(sample => new
     averageTicks = sample.AverageTicks,
     lastMicrosecondsAtClock = ModelTime.TicksToMicroseconds(sample.LastTicks, clockMhz),
 }).ToArray();
+object[] DumpWords(int start, int count) => Enumerable.Range(start, count).Select(address => new
+{
+    address,
+    raw50 = machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).RawValue,
+    data = machine.MappedMemory.PhysicalMemory.ReadRaw((uint)address).Data.Value,
+}).ToArray();
+string[] DumpDisassembly(int start, int count) => Enumerable.Range(start, count)
+    .Select(address => Besm6.Assembler.Disassembly.Disassembler.DisasmWord(
+        machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).Data.Value)).ToArray();
 
 var report = new
 {
@@ -137,18 +145,10 @@ var report = new
     serialOutputHex = Convert.ToHexString(boot.SerialBytes.ToArray()),
     consoleOutputText = boot.ConsoleText,
     printerLines = boot.PrinterLines,
-    loopWords = Enumerable.Range(0xB0, 0x18).Select(address => new { address,
-        raw50 = machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).RawValue,
-        data = machine.MappedMemory.PhysicalMemory.ReadRaw((uint)address).Data.Value }).ToArray(),
-    dumpWords = Enumerable.Range(dumpStart, dumpCount).Select(address => new { address,
-        raw50 = machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).RawValue,
-        data = machine.MappedMemory.PhysicalMemory.ReadRaw((uint)address).Data.Value }).ToArray(),
-    dumpDisasm = Enumerable.Range(dumpStart, dumpCount).Select(address =>
-        Besm6.Assembler.Disassembly.Disassembler.DisasmWord(
-            machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).Data.Value)).ToArray(),
-    loopDisasm = Enumerable.Range(0xB0, 0x18).Select(address =>
-        Besm6.Assembler.Disassembly.Disassembler.DisasmWord(
-            machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).Data.Value)).ToArray(),
+    loopWords = DumpWords(0xB0, 0x18),
+    dumpWords = DumpWords(dumpStart, dumpCount),
+    dumpDisasm = DumpDisassembly(dumpStart, dumpCount),
+    loopDisasm = DumpDisassembly(0xB0, 0x18),
     latency,
     allLatency = latency,
 };

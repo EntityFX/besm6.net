@@ -34,8 +34,6 @@ public sealed class NativeDubnaBoot
 {
     public const uint DispatcherEntry = 0x200;
     public const uint DiscChecksumWord = 0x4AF;
-    public const int Drum25Controller = 1; // EXT 2 addresses drum controller 2 (0-based index 1)
-    public const int Disk9Unit = 3;
 
     private readonly MachineCore _machine;
     private readonly MappedMemoryBackend _memory;

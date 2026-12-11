@@ -119,6 +119,8 @@ CPU-bound tight loop, `tools/ModeBenchmark`:
 | hosted | max | 50,000,000 | 1.85 | 27.0 | 100,000,000 | 10.0 | 5.4× |
 | native supervisor | max | 50,000,000 | 6.11 | 8.18 | 100,000,000 | 10.0 | 1.64× |
 | hosted | original | 20,000,000 | 4.01 | 4.99 | 40,000,000 | 4.0 | 1.00× |
+| supervisor+hardware | max | 1,000,000 | 2.08 | 0.48 | n/a (ns timeline) | 1.0 | 0.48× |
+| supervisor+hardware | original | 1,000,000 | 2.00 | 0.50 | n/a (ns timeline) | 1.0 | 0.50× (`OriginalTempoMet=false`) |
 
 Pre-change baseline (commit `5fe0207`, same tool/loop, Release): **27.7 MIPS**
 on the hosted max path. Current hosted max measured 25–27 MIPS across runs;
@@ -126,9 +128,18 @@ within run-to-run host variance (<~3–8%), no per-instruction hot-path work was
 added. Native mode deliberately uses the supervisor/MMU/device owner and is
 slower; `max` is unthrottled and uses all available host throughput.
 
-`original` uses the model cycle domain, not instruction count: the tight loop
-averages 2 model cycles per instruction, so 20M instructions = 40M cycles =
-4.0 s at 10 MHz. Real-time factor is model seconds / wall seconds.
+### Time base
+
+* Functional hosted/native: one completed instruction = one scheduler tick;
+  `original` pacing advances 100 ns per model **cycle** (`Besm6Timing.
+  NanosecondsPerCycle = 100`, 10 MHz). The tight loop averages 2 cycles per
+  instruction, so 20M instructions = 40M cycles = 4.0 s.
+* Supervisor+hardware: explicit `HardwareTimeline` nanoseconds. The default
+  timing configuration is explicit; it is not claimed to be cycle-exact iron
+  timing. The 300 Hz timer and device delays are expressed in the same explicit
+  timeline. `original` paces this model timeline to wall time; if the host is
+  slower it reports `OriginalTempoMet=false` and the achieved factor.
+* `max` never sleeps; `virtual` scales the model timeline.
 
 ## 6. Web parameters
 
