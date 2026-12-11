@@ -67,7 +67,9 @@ public sealed class NativeDubnaBoot
         };
         machine.SupervisorIo.PrinterOutput += (unit, rows) =>
         {
-            if (unit != 0) return;
+            // card-run.ini attaches both prn0 and prn1; PRINTDR's MB table can
+            // go to the second АЦПУ while the job listing uses prn0.
+            if (unit is < 0 or > 1) return;
             var text = new StringBuilder();
             foreach (byte[] row in rows)
             {
