@@ -285,6 +285,9 @@ public sealed class SupervisorControl : ISupervisorControl
         if (register is >= 0x18 and <= 0x1B)
         {
             _memory.Assignment.ImportProtectionGroup(register & 3, value);
+            EntryTrace?.Invoke($"rz group={register & 3} A=0o{Convert.ToString((long)value.Value, 8)} " +
+                $"mask=0o{Convert.ToString((long)_memory.Assignment.OperandProtectionMask, 8)} " +
+                $"K=0o{Convert.ToString(_state.K, 8)} H={(_state.IsRightHalf ? 1 : 0)}");
             return;
         }
         if (register is >= 0x40 and <= 0x5F)
@@ -314,7 +317,9 @@ public sealed class SupervisorControl : ISupervisorControl
         $"{kind} tag=0o{Convert.ToString(tag, 8)} sig=0o{Convert.ToString((long)signal, 8)} " +
         $"K=0o{Convert.ToString(_state.K, 8)} " +
         $"H={(_state.IsRightHalf ? 1 : 0)} PSW=0o{Convert.ToString(Status.EncodedControls, 8)} " +
-        $"SPSW=0o{Convert.ToString(_special[23], 8)} mode={Mode} CA={(_state.CActive ? 1 : 0)}");
+        $"SPSW=0o{Convert.ToString(_special[23], 8)} mode={Mode} CA={(_state.CActive ? 1 : 0)} " +
+        $"RZ=0o{Convert.ToString((long)_memory.Assignment.OperandProtectionMask, 8)} " +
+        $"PB={(Status.ProtectionBlocked ? 1 : 0)}");
 
     /// <summary>
     /// Interrupt-entry SPSW base including the current half and the M20/MOD
