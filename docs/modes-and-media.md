@@ -123,12 +123,16 @@ and [`examples/decks/hello.dub`](../examples/decks/hello.dub). The device is
 covered by `CardReaderFeedsDeckAndRaisesSyncAndEnd`; the probe drives the
 reference operator sequence with `--run-card-job`.
 
-The exact remaining blocker for a user program: the DD echoes the operator
-orders (`А1Р***`, `01В`) but never issues `033 0150`. READY2 reads as
-`0x480000` (`VU1_NOTREADY` clear, `VU1_FEED` set) and no `CardControl` event
-fires, so the card interpreter task is not dispatched. The reference
-`card-run.ini` uses the drum-25 DD for card jobs; the canonical drum-20 DD
-prints the full catalog but does not start the reader in this build.
+The exact remaining blocker for a user program: on the valid **drum-20**
+image the DD reaches `ПЛАНИРОВЩИК`, the deck attaches (10 cards), the planner
+**reads the deposited switches correctly** (`TR3 = 0xFFFFFF000000`,
+`TR6 = 0xF0FFFF800070`), and the guest reads every `01В` byte
+(`[conrd] K=07BC8`), but it never issues `033 0150`. READY2 reads
+`0x480000` (`VU1_NOTREADY` clear, `VU1_FEED` set), the `A1P` order echoes
+`А1Р***` (an error response), and no `CardControl` event fires. The reference
+drum-20 path does the `d 3`/`d 6` deposits and `01В` successfully, so the
+remaining difference is the card-task/spooler dispatch after `A1P`, not the
+switch registers, the deck encoding or the drum-25 image.
 
 **Console encoding.** `boot-run.ini` only sets `tty25 unicode,authbs`, it does
 not put the line in `TTY_CONSUL_STATE`. SIMH's `consul_receive` therefore takes
