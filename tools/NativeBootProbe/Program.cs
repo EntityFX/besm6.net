@@ -77,6 +77,8 @@ machine.SupervisorIo!.ConsoleOutput += (unit, value) =>
     if (plannerMemDumped || unit != 0) return;
     if (boot.ConsoleText.Contains("ПЛАНИРОВЩИК")) DumpPlannerMem("planner-first");
 };
+machine.SupervisorIo.DrumCommand += (controller, command) =>
+    Console.Error.WriteLine($"[drumcmd] ctl={controller} cmd=0o{Convert.ToString((long)command, 8)}");
 machine.SupervisorIo.DrumTransfer += (controller, zone, address, read) =>
     Console.Error.WriteLine($"[drum] ctl={controller} zone=0{Convert.ToString(zone, 8)} " +
         $"addr=0{Convert.ToString((long)address, 8)} {(read ? "read" : "write")}");
