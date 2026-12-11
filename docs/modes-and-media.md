@@ -95,7 +95,7 @@ console banner:
 
 ```powershell
 dotnet run --project tools\NativeBootProbe -- `
-  --config examples\machines\native-dubna-media.json --limit 80000000
+  --config examples\machines\native-dubna-media.json --limit 40000000
 ```
 
 ## 4. Fidelity list (native / supervisor-hardware)
@@ -109,31 +109,54 @@ patch; device/hosted latency counters; DMA writes MRAM without consuming or
 invalidating the CPU BRZ/BRS buffers (SIMH behaviour).
 
 **Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
-are serialized rather than overlapped; no P&R timing; the catalog/system mount
-is incomplete in the C# reference; tape is not modelled natively.
+are serialized rather than overlapped; no P&R timing; no card-reader (`vu`)
+device and no job queue in the native supervisor, so a user program is not yet
+submitted; tape is not modelled natively.
 
-Native console milestone: the DD now prints the OS Dubna banner and `!!!`:
+Native console milestone: the DD prints the **system catalog** and reaches the
+planner prompt (the reference's `ПЛАНИРОВЩИК`):
 
 ```text
 ОИЯИ. ОС ДУБНА ОТ 13/11/26 Д1
-МД-30:КАТАЛ. !!!
-LIBRAR/2 W10
-LIBRAR/7 W11
-CATALO/8 W12
-НЕТ СИСТЕМЫ!
+МОNSУS/9 W10
+D73LIВ/5 W11
+М     /7 W12
+D73INР/1 W13
+D73ОUТ/3 W14
+D73SТА/6 W15
+USЕSТА/0 W16
+LINВUF/1 W17
+RОLLIВ/1 W20
+LIВRАR/2 W21
+LIВRАR/7 W22
+САТАLО/8 W23
+Д-2000  МС-Ф10,    
+ВЫВОД БУФЕРИЗОВАН
+УСТАНОВИТЕ ЛИСТ НА АЦПУ-1, ЗАТЕМ ДАЙТЕ ПРИКАЗ  А1Р
+НЕГОТ.АЦПУ
+ПЛАНИРОВЩИК
 ```
 
-The exact native stop point is no longer instruction control at `0o72663`.
-The decisive defect was the ПКЛ/ПКП store-control reset state: cold reset left
-`InvertLeftStoreControl`/`InvertRightStoreControl` set, so every `Atx` formed a
-number word. The DD relocates four pages (`0o6000..0o6FFF` to `0o7000..0o7FFF`)
-with such stores; the relocated code at `0o75B3` then failed the left-half
-instruction-control parity check (`signal 0o4000`). Cold reset now clears both,
-so stores form command words. Note that page 29 is intentionally overwritten by
-the relocation with page-25 data; `0xFD71C700007A` from drum zone 29 is not the
-word the DD executes. The remaining native gap is the disk catalog/system mount
-(`НЕТ СИСТЕМЫ!`); hosted/functional execution is unaffected and remains the path
-used for successful `.dub` execution.
+The system catalog comes from disk 9 (unit 0). The earlier `НЕТ СИСТЕМЫ!` was
+caused by the MS-from-disk mapping: cold boot wrote the MS test pattern to
+disk 9 **zones 0..15**, overwriting the catalog (`cat.d9`, zones 0..3). The
+MS file (`9/MONSYS`) starts after the disk's four pre-blocks, so drum zone Z
+must map to physical disk zone `Z+4`. With that offset the DD's MS test hits
+zones 4..19, the catalog survives, and the full 12-volume list prints.
+
+The earlier instruction-control stop at `0o72663` was the ПКЛ/ПКП store-control
+reset state: cold reset left `InvertLeftStoreControl`/`InvertRightStoreControl`
+set, so every `Atx` formed a number word. The DD relocates four pages
+(`0o6000..0o6FFF` to `0o7000..0o7FFF`) with such stores; the relocated code at
+`0o75B3` then failed the left-half instruction-control parity check (`signal
+0o4000`). Cold reset now clears both, so stores form command words. Page 29 is
+intentionally overwritten by the relocation with page-25 data; `0xFD71C700007A`
+from drum zone 29 is not the word the DD executes.
+
+Disk exchanges can be traced with `--trace-disk`; the boot reads unit 0
+(disk 9) zones 0/1/3 and unit 4 (disk 11) zones 0/1/3/0/2, all served by the
+configured images. Hosted/functional execution is unaffected and remains the
+path used for successful `.dub` execution.
 
 ## 5. Measured performance (Release, this host)
 

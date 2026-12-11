@@ -7,7 +7,7 @@ var configPath = "examples/machines/native-dubna-media.json";
 long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
 ulong timerPeriod = 4_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 for (int i = 0; i < args.Length; i++)
 {
@@ -25,6 +25,7 @@ for (int i = 0; i < args.Length; i++)
         case "--dump-vjm": dumpVjm = true; break;
         case "--watch-overwrite": watchOverwrite = true; break;
         case "--trace-copy": traceCopy = true; break;
+        case "--trace-disk": traceDisk = true; break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
         case "--dump-count": dumpCount = int.Parse(args[++i]); break;
         case "--dump-early": dumpEarly = true; break;
@@ -36,6 +37,16 @@ var configuration = MachineJobConfiguration.Load(configPath);
 var machine = MachineCore.CreateNativeDubna128K();
 var boot = new NativeDubnaBoot(machine, drum25);
 var mediaResolutions = boot.AttachMedia(configuration);
+if (traceDisk)
+    foreach (int u in new[] { 0, 4 })
+    {
+        try
+        {
+            var words = machine.SupervisorIo!.SnapshotDisk(u);
+            Console.Error.WriteLine($"[diskimg] unit={u} words={words.Length} z0w0raw=0x{words[0].RawValue:X} z0w0data=0x{words[0].Data.Value:X} z0w1data=0x{words[1].Data.Value:X} z0w8data=0x{words[8].Data.Value:X} z0w9data=0x{words[9].Data.Value:X}");
+        }
+        catch (InvalidOperationException) { Console.Error.WriteLine($"[diskimg] unit={u} unattached"); }
+    }
 var ioLog = new Queue<string>();
 var seenKus = new HashSet<(uint, int, uint)>();
 machine.SupervisorIo!.DrumTransfer += (controller, zone, address, read) =>
@@ -67,6 +78,29 @@ machine.SupervisorIo.DiskTransfer += (controller, zone, address, read) =>
     ioLog.Enqueue($"disk{controller + 3} {(read ? "read" : "write")} zone=0{zone:X} mem=0{address:X}");
     if (ioLog.Count > 2000) ioLog.Dequeue();
 };
+if (traceDisk)
+{
+    machine.SupervisorIo.DiskCommand += (controller, command) =>
+        Console.Error.WriteLine($"[disk] K=0{machine.Cpu.K:X4} ctlr={controller} KUS=0{command:X} sysdata={(command & 0x4000000) != 0} page={(command & 0x40000) != 0} read={(command & 0x20000) != 0} block=0{(command & 0x7800000) >> 24:X}");
+    machine.SupervisorIo.DiskUnitSelected += (controller, unit) =>
+    {
+        string info;
+        try { info = "zones=" + machine.SupervisorIo.SnapshotDisk(unit).Length / SupervisorIoController.ZoneWords; }
+        catch (InvalidOperationException) { info = "unattached"; }
+        Console.Error.WriteLine($"[disk] K=0{machine.Cpu.K:X4} ctlr={controller} unit={unit} {info}");
+    };
+    machine.SupervisorIo.DiskExchange += (controller, unit, zone, half, page, read) =>
+        Console.Error.WriteLine($"[disk] K=0{machine.Cpu.K:X4} ctlr={controller} unit={unit} {(read ? "read" : "write")} zone=0{zone:X} half={half} page={page}");
+    machine.SupervisorIo.DiskCompleted += (controller, unit, mem) =>
+    {
+        var pm = machine.MappedMemory!.PhysicalMemory;
+        string svc = string.Join(",", Enumerable.Range(0, 8).Select(i => "0" + pm.ReadRaw((uint)(24 + controller * 8 + i)).Data.Value.ToString("X")));
+        string data = string.Join(",", Enumerable.Range(0, 4).Select(i => "0" + pm.ReadRaw(mem + (uint)i).Data.Value.ToString("X")));
+        Console.Error.WriteLine($"[diskdone] K=0{machine.Cpu.K:X4} ctlr={controller} unit={unit} mem=0{mem:X} svc=[{svc}] data=[{data}]");
+    };
+    machine.SupervisorIo.ConsoleOutput += (channel, value) =>
+        Console.Error.WriteLine($"[console] K=0{machine.Cpu.K:X4} ch={channel} ch='{(char)(value & 0x7F)}' 0x{value:X2}");
+}
 boot.PowerOn();
 int traced = 0;
 Action<Besm6.Architecture.Machine.InstructionTraceRecord>? traceSink = null;

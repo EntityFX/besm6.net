@@ -78,6 +78,14 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     public event Action<int, int, uint>? DrumCompleted;
     /// <summary>Host observation of a disk exchange: controller, zone, memory address, read.</summary>
     public event Action<int, int, uint, bool>? DiskTransfer;
+    /// <summary>Raw disk exchange command (033 3/4): controller, KUS word.</summary>
+    public event Action<int, uint>? DiskCommand;
+    /// <summary>Disk unit selected by 033 023/024: controller, unit.</summary>
+    public event Action<int, int>? DiskUnitSelected;
+    /// <summary>Started disk exchange: controller, unit, zone, half/track, page mode, read.</summary>
+    public event Action<int, int, int, int, bool, bool>? DiskExchange;
+    /// <summary>Completed disk exchange: controller, unit, data memory address.</summary>
+    public event Action<int, int, uint>? DiskCompleted;
     /// <summary>Host observation of framing/queued input; does not change guest interrupts.</summary>
     public bool IsSerialIdle
     {

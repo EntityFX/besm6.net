@@ -167,6 +167,7 @@ public sealed partial class SupervisorIoController
         channel.Memory = address;
         _diskErrors &= ~FailureMask(index);
         _interrupts &= ~ReadyMask(index);
+        DiskCommand?.Invoke(index, command);
         NotifyInterrupts();
     }
 
@@ -190,6 +191,7 @@ public sealed partial class SupervisorIoController
                 return;
             }
             channel.Unit = index * 8 + BitOperations.Log2(mask);
+            DiskUnitSelected?.Invoke(index, channel.Unit);
             if (SelectedDisk(channel) is null) _diskErrors |= FailureMask(index);
             RaiseInterrupts(ReadyMask(index));
         }
@@ -231,6 +233,7 @@ public sealed partial class SupervisorIoController
         uint address = channel.Memory;
         bool page = (command & PageMode) != 0;
         bool read = (command & ReadOperation) != 0;
+        DiskExchange?.Invoke(index, channel.Unit, zone, half, page, read);
         DiskTransfer?.Invoke(index, zone, address, read);
         bool serviceOnly = (command & SystemDataOnly) != 0;
         int count = page ? 1024 : 512;
@@ -249,6 +252,7 @@ public sealed partial class SupervisorIoController
             channel.Pending = null;
             CompletedTransfers++;
             _latency.Record("disk", _scheduler.Now - start);
+            DiskCompleted?.Invoke(index, channel.Unit, address);
             RaiseInterrupts(ReadyMask(index));
             }, () => channel.Pending = null);
         });

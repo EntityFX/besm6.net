@@ -61,6 +61,38 @@ public sealed class SupervisorIoTests
         Assert.AreEqual(0, io.CompletedTransfers);
         Assert.ThrowsExactly<NotSupportedException>(() => io.ReadDevice(2126));
     }
+    [TestMethod]
+    public void MsDrumsFromDiskUseFourPreblocksAndPreserveCatalogZones()
+    {
+        var (memory, scheduler, io) = Create();
+        var image = Image(8);
+        io.AttachDisk(0, image, readOnly: false);
+        io.EnableMsDrumsFromDisk(0, diskPreblocks: 4);
+        Assert.AreEqual(4 * SupervisorIoController.ZoneWords,
+            io.MsDiskPreblocks * SupervisorIoController.ZoneWords);
+
+        // Controller-0 drum zone 0 is 9/MONSYS zone 0, i.e. disk zone 4.
+        const uint mem = 0x400;
+        uint page = mem << 2;
+        io.WriteDevice(1, new(0x40000UL | 0x20000UL | page)); // PAGE_MODE | READ, zone 0
+        scheduler.AdvanceTo(20);
+        Assert.AreEqual(image[4 * SupervisorIoController.ZoneWords + 8].Data.Value,
+            memory.PhysicalMemory.ReadRaw(mem).Data.Value,
+            "MS drum read must come from disk9 zone 4, not the catalog zone 0.");
+        Assert.AreEqual(image[4 * SupervisorIoController.ZoneWords].Data.Value,
+            memory.PhysicalMemory.ReadRaw(8).Data.Value,
+            "MS service words must also come from the offset zone.");
+
+        // A controller-0 drum write must not touch the disk9 catalog zones 0..3.
+        memory.PhysicalMemory.WriteRaw(mem, MemoryWord50.Form(new(0x1234), false, false));
+        io.WriteDevice(1, new(0x40000UL | page)); // PAGE_MODE, write, zone 0
+        scheduler.AdvanceTo(40);
+        var snapshot = io.SnapshotDisk(0);
+        Assert.AreEqual(0x1234UL, snapshot[4 * SupervisorIoController.ZoneWords + 8].Data.Value);
+        Assert.AreEqual(image[8].Data.Value, snapshot[8].Data.Value,
+            "The disk9 catalog zone 0 must survive the MS write test.");
+    }
+
     private static (MappedMemoryBackend Memory, EventScheduler Scheduler, SupervisorIoController Io) Create()
     {
         var memory = new MappedMemoryBackend();

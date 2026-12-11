@@ -207,7 +207,11 @@ public sealed class NativeDubnaBoot
             return;
         }
         const ulong msBits = (1UL << 40) | (1UL << 41);
-        if ((Pult.GetSwitch(2) & msBits) != 0) _machine.SupervisorIo!.EnableMsDrumsFromDisk(0, 0);
+        // TR2 bits 40/41: drum 21 = 9/MONSYS zones 0..37, drum 22 = 40..77.
+        // The MONSYS file starts after the four pre-blocks of the disk image,
+        // so its zone Z is physical disk9 zone Z+4. Without the offset the
+        // DD's MS write test overwrites the disk9 catalog (zones 0..3).
+        if ((Pult.GetSwitch(2) & msBits) != 0) _machine.SupervisorIo!.EnableMsDrumsFromDisk(0, 4);
         else _machine.SupervisorIo!.DisableMsDrumsFromDisk();
     }
 
