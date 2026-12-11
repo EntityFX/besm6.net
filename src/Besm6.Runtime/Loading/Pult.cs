@@ -27,7 +27,7 @@ public sealed class Pult
         0x00FFFFFFUL,     // ТР4
         0x01000000UL,     // ТР5
         0xF0FFFF000070UL, // ТР6
-        0x000000C0060000UL, // ТР7: canonical KUS 0140 0000
+        0x2C0060000UL, // ТР7: boot-run.ini override 1300 0140 0000 (instance 3, ESPRN=0)
     ];
 
     /// <summary>Experimental -25 path; needs real MS drums and is not the default.</summary>
