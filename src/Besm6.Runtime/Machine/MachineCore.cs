@@ -222,6 +222,7 @@ namespace Besm6.Runtime
             {
                 SupervisorIo = new SupervisorIoController(MappedMemory!, _simulation.Scheduler, () => { });
                 supervisor.Io = SupervisorIo;
+                Cpu.InstructionExecuted += _ => SupervisorIo.CheckInitialSetup();
             }
         }
 

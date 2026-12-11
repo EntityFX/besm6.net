@@ -1,3 +1,4 @@
+using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Memory;
 using Besm6.Runtime.Devices;
@@ -39,6 +40,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     private ulong _interrupts;
     private uint _peripheral;
     private uint _peripheralMask;
+    private uint _panelTableau; // 033 0177 write / 04177 read (SIMH tableau)
     private uint _ready = 3U << 18; // Negative printer readiness: one means disconnected.
 
     public ulong ExternalInterrupts => _interrupts;
@@ -138,6 +140,53 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
         NotifyInterrupts();
     }
 
+    /// <summary>
+    /// Selected SIMH <c>check_initial_setup</c>: answer the OS operator-panel
+    /// setup request. The OS exposes the setup cells TAKEN 0442 (bit 46
+    /// enabled, bit 6 all done), MGRP_COPY 01455 and YEAR 0221; while the
+    /// dispatcher's panel-request mask bit (GRP bit 32) is enabled, install the
+    /// documented operator shift (ТР4/5/6) and raise GRP bit 32. The date/time
+    /// branch is deliberately left to the guest's own 040489D/T commands so the
+    /// calibrated guest clock remains the authority.
+    /// </summary>
+    public void CheckInitialSetup()
+    {
+        var pm = _memory.PhysicalMemory;
+        ulong taken = pm.ReadRaw(0x122).Data.Value; // 0442
+        if ((taken & (1UL << 46)) == 0 || (taken & (1UL << 6)) != 0) return;
+        if ((ExternalInterruptMask & (1UL << 32)) == 0) return;
+        ulong mgrpCopy = pm.ReadRaw(0x32D).Data.Value; // 01455
+        if (((mgrpCopy >> 21) & 3) == 0)
+        {
+            // Operator shift number: ТР6=010, ТР4=1, ТР5 bit 21.
+            _memory.SetPanel(6, MemoryWord50.Form(new(8), false, false));
+            _memory.SetPanel(4, MemoryWord50.Form(new(1), false, false));
+            _memory.SetPanel(5, MemoryWord50.Form(new(1UL << 21), false, false));
+        }
+        else
+        {
+            // Operator display date/time: ТР6=016, ТР4=0, ТР5=HHMM;
+            // YEAR 0221 receives the packed date with its low three bits.
+            var now = DateTime.Now;
+            ulong low = pm.ReadRaw(0x91).Data.Value & 7; // 0221
+            ulong date = (ulong)(now.Day / 10) << 33 |
+                (ulong)(now.Day % 10) << 29 |
+                (ulong)(now.Month / 10) << 28 |
+                (ulong)(now.Month % 10) << 24 |
+                (ulong)(now.Year % 10) << 20 |
+                (ulong)((now.Year / 10) % 10) << 16 | low;
+            pm.WriteRaw(0x91, MemoryWord50.Form(new(date), false, false));
+            _memory.SetPanel(6, MemoryWord50.Form(new(14), false, false)); // 016
+            _memory.SetPanel(4, MemoryWord50.Form(new(0), false, false));
+            ulong time = ((ulong)(uint)(now.Hour / 10) << 12) |
+                ((ulong)(uint)(now.Hour % 10) << 8) |
+                ((ulong)(uint)(now.Minute / 10) << 4) |
+                (ulong)(uint)(now.Minute % 10);
+            _memory.SetPanel(5, MemoryWord50.Form(new(time), false, false));
+        }
+        RaiseInterrupts(1UL << 32); // GRP_PANEL_REQ
+    }
+
     public void RaiseInterrupts(ulong bits)
     {
         _interrupts |= bits & Word48.Mask48;
@@ -165,7 +214,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             // it is not a specification of a historical hardware register.
             2125 when _memory.PhysicalMemory.Configuration == MemoryConfiguration.Simh512K => Word48.Zero,
             2172 or 2173 => ReadConsoleInput((int)(port - 2172)), // 04174/04175
-            2175 => Word48.Zero, // 04177: disconnected display panel
+            2175 => new(_panelTableau), // 04177: display panel tableau
             _ => throw Unsupported("device read", address)
         };
     }
@@ -196,7 +245,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
                 // invent a UART reset or discard active framing/input/clock events.
                 break;
             case 124: case 125: PrintConsole((int)port - 124, (byte)command); break;
-            case 127: break; // 0177 disconnected display
+            case 127: _panelTableau = command & 0xFFFFFF; break; // 0177 display panel tableau
             default:
                 if (port is >= 32 and <= 47) { StrikePrinter(port >= 40 ? 1 : 0, (int)(port & 7), command & 65535); break; }
                 if (port is >= 64 and <= 95) break; // Disconnected tape motor controls, as SIMH

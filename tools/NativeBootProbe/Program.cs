@@ -10,7 +10,7 @@ double clockMhz = ModelTime.DefaultClockMhz;
 // CLK_TPS=250 tick at the functional CPU's effective speed, so the DD
 // operator/status timestamp reaches .03 like the SIMH reference.
 ulong timerPeriod = 32_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false; bool trace207 = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false; bool trace207 = false; bool trace30 = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 long cardBudget = 600_000_000; uint? startPc = null;
 for (int i = 0; i < args.Length; i++)
@@ -36,6 +36,7 @@ for (int i = 0; i < args.Length; i++)
         case "--trace-card": traceCard = true; break;
         case "--trace-stop": traceStop = true; break;
         case "--trace-w207": trace207 = true; break;
+        case "--trace-w30": trace30 = true; break;
         case "--card-budget": cardBudget = long.Parse(args[++i]); break;
         case "--start-pc": startPc = Convert.ToUInt32(args[++i], 8); break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
@@ -141,6 +142,19 @@ if (trace207)
         Console.Error.WriteLine($"[w207] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} op={r.Instruction.Opcode} " +
             $"addr=0{r.Instruction.Address:X} A=0x{r.Before.A.Value:X} old=0o{last207:X} new=0o{now:X}");
         last207 = now;
+    };
+}
+if (trace30)
+{
+    ulong last30 = machine.MappedMemory!.PhysicalMemory.ReadRaw(0x18).Data.Value;
+    machine.Cpu.InstructionTrace = r =>
+    {
+        ulong now = machine.MappedMemory.PhysicalMemory.ReadRaw(0x18).Data.Value;
+        if (now == last30) return;
+        Console.Error.WriteLine($"[w30] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} op={r.Instruction.Opcode} " +
+            $"raw=0{r.RawInstruction:X6} addr=0{r.Instruction.Address:X} A=0x{r.Before.A.Value:X} " +
+            $"M11=0x{r.Before.M[11]:X} old=0o{last30:X} new=0o{now:X}");
+        last30 = now;
     };
 }
 boot.PowerOn();
