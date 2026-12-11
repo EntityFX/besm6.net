@@ -146,8 +146,8 @@ namespace Besm6.Processor.Cpu
         public uint EffectiveAddress { get => _state.EffectiveAddress; set => _state.EffectiveAddress = value; }
 
 
-        /// <summary>Признак применения регистра C к следующей инструкции.</summary>
-        public bool ApplyC { get => _state.ApplyC; set => _state.ApplyC = value; }
+        /// <summary>RUU_MOD_RK: C (M20/MOD, octal 020) применяется к следующей инструкции.</summary>
+        public bool CActive { get => _state.CActive; set => _state.CActive = value; }
 
         /// <summary>Человекочитаемый режим регистра R.</summary>
         public string RMode => IsLogical() ? "LOG" : (IsMultiplicative() ? "MUL" : "ADD");
@@ -177,7 +177,7 @@ namespace Besm6.Processor.Cpu
                 _state.InterceptCount--;
                 _state.K = _state.InterceptAddress & 0x7FFF;
                 _state.IsRightHalf = false;
-                _state.ApplyC = false;
+                _state.CActive = false;
                 _state.C = 0;
                 return true;
             }

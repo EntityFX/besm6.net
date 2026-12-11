@@ -69,7 +69,7 @@ public sealed class ArithmeticCommandEncodingTests
         machine.Memory.Write(8, Word48.FromDouble(0.75));
         machine.Cpu.SetA(Word48.FromDouble(1.25).Value); machine.Cpu.SetY(0x123456789);
         machine.Cpu.SetM(15, 9); machine.Cpu.SetR(mode);
-        machine.Cpu.MutableState.ApplyC = true; machine.Cpu.MutableState.C = 0;
+        machine.Cpu.MutableState.CActive = true; machine.Cpu.MutableState.C = 0;
         machine.Cpu.MutableState.IsRightHalf = right;
         return machine;
     }
@@ -96,7 +96,7 @@ public sealed class ArithmeticCommandEncodingTests
         Assert.IsTrue(controller.TryAcceptDirectOperand(handle));
         model.ScheduleBoundArithmeticCompletionAt(cpu, new(800)); model.AdvanceTo(new(800));
         Assert.AreEqual(Word48.FromDouble(2.5), machine.Cpu.A);
-        Assert.IsFalse(machine.Cpu.ApplyC);
+        Assert.IsFalse(machine.Cpu.CActive);
         Assert.AreEqual(65u, machine.Cpu.MutableState.EffectiveAddress);
     }
 

@@ -77,7 +77,7 @@ public sealed class ExecutionFrameOptimizationTests
         Assert.AreEqual(123UL, cpu.A.Value);
         Assert.AreEqual(456UL, cpu.Y.Value);
         Assert.AreEqual(7u, cpu.MutableState.C);
-        Assert.IsTrue(cpu.MutableState.ApplyC);
+        Assert.IsTrue(cpu.MutableState.CActive);
     }
 
     [TestMethod]

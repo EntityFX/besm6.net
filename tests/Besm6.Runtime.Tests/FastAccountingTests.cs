@@ -71,7 +71,7 @@ public sealed class FastAccountingTests
         Assert.AreEqual(machines[0].Cpu.Y, machines[1].Cpu.Y);
         Assert.AreEqual(machines[0].Cpu.R, machines[1].Cpu.R);
         Assert.AreEqual(machines[0].Cpu.C, machines[1].Cpu.C);
-        Assert.AreEqual(machines[0].Cpu.ApplyC, machines[1].Cpu.ApplyC);
+        Assert.AreEqual(machines[0].Cpu.CActive, machines[1].Cpu.CActive);
         for (int index = 0; index < 16; index++)
             Assert.AreEqual(machines[0].Cpu.GetM(index), machines[1].Cpu.GetM(index));
         for (uint address = 0; address < machines[0].Memory.Size; address++)

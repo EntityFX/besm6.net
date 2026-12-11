@@ -88,7 +88,7 @@ namespace Besm6.Tests
             Assert.AreEqual(0UL, cpu.Y.Value & 0xFFFF_FFFF_FFFFUL, "Y = 0");
             Assert.AreEqual(0u, cpu.R, "R = 0 (нет режима)");
             Assert.AreEqual(0L, cpu.C, "C = 0");
-            Assert.IsFalse(cpu.ApplyC, "apply_c_reg = false");
+            Assert.IsFalse(cpu.CActive, "apply_c_reg = false");
             for (int i = 0; i < 16; i++)
                 Assert.AreEqual(0u, cpu.GetM(i), $"M[{i}] = 0");
         }

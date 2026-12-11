@@ -125,7 +125,7 @@ public sealed class MachineBookVectorTests
         Assert.AreEqual(Hex(e.GetProperty("y")), cpu.Y.Value, id + ": Y");
         Assert.AreEqual(e.GetProperty("r").GetUInt32(), cpu.R, id + ": R");
         Assert.AreEqual(e.GetProperty("c").GetUInt32(), cpu.C, id + ": C");
-        Assert.AreEqual(e.GetProperty("applyC").GetBoolean(), cpu.ApplyC, id + ": ApplyC");
+        Assert.AreEqual(e.GetProperty("applyC").GetBoolean(), cpu.CActive, id + ": CActive");
         int index = 0;
         foreach (var value in e.GetProperty("m").EnumerateArray())
             Assert.AreEqual(value.GetUInt32(), cpu.GetM(index++), id + ": M" + (index - 1));

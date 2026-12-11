@@ -38,12 +38,12 @@ namespace Besm6.Tests
             var cpu = new Processor(memory);
 
             cpu.Step();
-            Assert.IsTrue(cpu.ApplyC);
+            Assert.IsTrue(cpu.CActive);
             Assert.AreEqual(5u, cpu.C);
 
             cpu.Step();
             Assert.AreEqual(7u, cpu.GetM(1));
-            Assert.IsFalse(cpu.ApplyC);
+            Assert.IsFalse(cpu.CActive);
         }
 
         [TestMethod]

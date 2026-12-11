@@ -162,18 +162,19 @@ if (trace30)
 }
 if (traceM13)
 {
-    var lastM13 = machine.Cpu.GetM(13);
+    // Decimal M[13] is octal M15, matching SIMH's M[017] stack pointer.
+    var lastM15 = machine.Cpu.GetM(13);
     var lastC = machine.Cpu.C;
-    bool lastApplyC = machine.Cpu.ApplyC;
+    bool lastCActive = machine.Cpu.CActive;
     machine.Cpu.InstructionTrace = r =>
     {
-        var m13 = r.After.M[13];
-        if (m13 == lastM13 && r.After.C == lastC && r.After.ApplyC == lastApplyC) return;
-        Console.Error.WriteLine($"[m13] at K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
+        var m15 = r.After.M[13];
+        if (m15 == lastM15 && r.After.C == lastC && r.After.CActive == lastCActive) return;
+        Console.Error.WriteLine($"[m15] at K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
             $"op={r.Instruction.Opcode} raw=0{r.RawInstruction:X6} addr=0{r.Instruction.Address:X} " +
-            $"reg={r.Instruction.Register} A=0x{r.Before.A.Value:X} M[13]=0x{r.Before.M[13]:X} " +
-            $"-> M13=0x{m13:X} C=0x{r.After.C:X} applyC={(r.After.ApplyC ? 1 : 0)}");
-        lastM13 = m13; lastC = r.After.C; lastApplyC = r.After.ApplyC;
+            $"reg={r.Instruction.Register} A=0x{r.Before.A.Value:X} M15(dec13)=0x{r.Before.M[13]:X} " +
+            $"-> M15=0x{m15:X} C(M20)=0x{r.After.C:X} cActive={(r.After.CActive ? 1 : 0)}");
+        lastM15 = m15; lastC = r.After.C; lastCActive = r.After.CActive;
     };
 }
 boot.PowerOn();
@@ -279,7 +280,7 @@ if (watchOverwrite)
             Console.Error.WriteLine($"[store] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
                 $"op={r.Instruction.Opcode} raw=0{r.RawInstruction:X6} addr=0{r.Instruction.Address:X} reg={r.Instruction.Register} " +
                 $"A_before=0{r.Before.A.Value:X} A_after=0{r.After.A.Value:X} ea_before=0{r.Before.EffectiveAddress:X} " +
-                $"ea_after=0{r.After.EffectiveAddress:X} c={r.Before.C:X} applyC={r.Before.ApplyC} " +
+                $"ea_after=0{r.After.EffectiveAddress:X} c={r.Before.C:X} cActive={r.Before.CActive} " +
                 $"m=" + string.Join(",", r.Before.M.Select(x => x.ToString("X"))));
             armed = false;
         }
@@ -328,7 +329,7 @@ if (traceA)
         catch { }
         Console.Error.WriteLine($"[A] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
             $"op={r.Instruction.Opcode} raw=0{r.RawInstruction:X6} addr=0{r.Instruction.Address:X} " +
-            $"A=0x{r.Before.A.Value:X}->0x{r.After.A.Value:X} M15(M[13])=0x{r.Before.M[13]:X} " +
+            $"A=0x{r.Before.A.Value:X}->0x{r.After.A.Value:X} M15(dec13)=0x{r.Before.M[13]:X} " +
             $"M17=0x{m17:X}{mem}");
     };
 if (traceTumbler)
@@ -360,7 +361,7 @@ if (traceStop)
         if (r.Before.K is >= 0x280 and <= 0x2B0 or >= 0xEBE and <= 0xF0C)
             Console.Error.WriteLine($"[stop] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
                 $"op={r.Instruction.Opcode} raw=0{r.RawInstruction:X6} addr=0{r.Instruction.Address:X} reg={r.Instruction.Register} " +
-                $"A=0x{r.Before.A.Value:X} M6=0x{r.Before.M[6]:X} M11=0x{r.Before.M[11]:X} M13=0x{r.Before.M[13]:X} C=0x{r.Before.C:X} applyC={(r.Before.ApplyC ? 1 : 0)} M14=0x{r.Before.M[14]:X} " +
+                $"A=0x{r.Before.A.Value:X} M6=0x{r.Before.M[6]:X} M11=0x{r.Before.M[11]:X} M15(dec13)=0x{r.Before.M[13]:X} C(M20)=0x{r.Before.C:X} cActive={(r.Before.CActive ? 1 : 0)} M14=0x{r.Before.M[14]:X} " +
                 $"v3566=0x{machine.MappedMemory!.Read(0x776).Value:X} v3570=0x{machine.MappedMemory.Read(0x778).Value:X} " +
                 $"status=0x{machine.MappedMemory.PhysicalMemory.ReadRaw((uint)((r.Before.M[11] + 0x18) & 0x7FFF)).Data.Value:X}");
     };

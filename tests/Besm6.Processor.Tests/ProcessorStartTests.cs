@@ -25,7 +25,7 @@ public sealed class ProcessorStartTests
         Assert.AreEqual(456UL, cpu.Y.Value);
         Assert.AreEqual(0x23UL, cpu.R);
         Assert.AreEqual(17u, cpu.C);
-        Assert.IsTrue(cpu.ApplyC);
+        Assert.IsTrue(cpu.CActive);
         Assert.AreEqual(1u, cpu.GetM(2));
         Assert.IsFalse(cpu.Step());
         Assert.AreEqual(24u, cpu.GetM(2));

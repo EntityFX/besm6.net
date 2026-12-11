@@ -104,7 +104,7 @@ public sealed record RegisterSnapshot(
     ulong Y,
     uint R,
     uint C,
-    bool ApplyC,
+    bool CActive,
     uint[] M,
     long Instructions,
     Besm6.Runtime.BufferRegisterView[] Buffers,

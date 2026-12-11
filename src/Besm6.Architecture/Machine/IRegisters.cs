@@ -10,6 +10,6 @@ public interface IRegisters : IReadOnlyRegisters
     new Word48 Y { get; set; }
     new uint R { get; set; }
     new uint C { get; set; }
-    new bool ApplyC { get; set; }
+    new bool CActive { get; set; }
     new uint EffectiveAddress { get; set; }
 }

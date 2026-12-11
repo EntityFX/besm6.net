@@ -14,12 +14,20 @@ namespace Besm6.Processor.Supervisor;
 /// Untimed supervisor state from TO-8 §§3.55–3.60, 6.16, 6.35 and 7.5–7.21.
 /// This is not a model of overlapped RK/RR acceptance or asynchronous arithmetic unit execution.
 /// </summary>
+/// <remarks>
+/// Naming: C (C#) = M20/MOD (octal 020; decimal register 16) = SIMH M[MOD];
+/// CActive (ProcessorState) = RUU_MOD_RK. A probe printing decimal M[13]
+/// shows SIMH M15 (octal 017), not M13.
+/// </remarks>
 public sealed class SupervisorControl : ISupervisorControl
 {
     public const uint SavedFlagsMask = 0x73F;
     public const uint SavedRightHalf = 0x100;
     public const uint SavedNextInstruction = 0x200;
-    /// <summary>RUU_MOD_RK / SPSW_MOD_RK (octal 020): M16 is a pending address modifier.</summary>
+    /// <summary>
+    /// RUU_MOD_RK / SPSW_MOD_RK (saved-flags 0x10): C (M20/MOD, octal 020;
+    /// decimal index 16) is armed as the next-instruction address modifier.
+    /// </summary>
     public const uint SavedAddressModification = 0x10;
     /// <summary>PSW bits written by extracode entry: PSW_INTR_DISABLE|MMAP|PROT|INTR_HALT.</summary>
     public const uint ExtracodeStatus = 0x407;
@@ -229,7 +237,7 @@ public sealed class SupervisorControl : ISupervisorControl
         _state.IsRightHalf = (saved & SavedRightHalf) != 0;
         // SIMH restores next_mod = M[MOD] for SPSW_MOD_RK; a zero value clears
         // MOD_RK at the end of the instruction (addr 0 is not a modifier).
-        _state.ApplyC = (saved & SavedAddressModification) != 0 && _state.C != 0;
+        _state.CActive = (saved & SavedAddressModification) != 0 && _state.C != 0;
     }
 
     public Word48 ReadRegister(uint address)
@@ -293,9 +301,12 @@ public sealed class SupervisorControl : ISupervisorControl
     private uint CaptureStatusAndSupervisor() =>
         (Status.EncodedControls & ControlUnitStatus.AddressControlMask) | ((uint)Mode << 2);
 
-    /// <summary>Interrupt-entry SPSW base including the current half and M16 flag.</summary>
+    /// <summary>
+    /// Interrupt-entry SPSW base including the current half and the M20/MOD
+    /// (decimal index 16) modification flag.
+    /// </summary>
     private uint CaptureFlags() => CaptureStatusAndSupervisor() |
-        (_state.ApplyC ? SavedAddressModification : 0) |
+        (_state.CActive ? SavedAddressModification : 0) |
         (_state.IsRightHalf ? SavedRightHalf : 0);
 
     private void Enter(uint vector, SupervisorMode mode, bool haltOnEntry = false)
@@ -309,7 +320,7 @@ public sealed class SupervisorControl : ISupervisorControl
         Mode = mode;
         _state.K = vector;
         _state.IsRightHalf = false;
-        _state.ApplyC = false;
+        _state.CActive = false;
     }
 
     private void RequireSupervisor()

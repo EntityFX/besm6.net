@@ -12,7 +12,7 @@ internal sealed class ProcessorStateView(IMutableProcessorState state) : IProces
     public uint R => state.R;
     public ReadOnlySpan<uint> M => state.M;
     public uint C => state.C;
-    public bool ApplyC => state.ApplyC;
+    public bool CActive => state.CActive;
     public uint EffectiveAddress => state.EffectiveAddress;
     public bool IsRightHalf => state.IsRightHalf;
     public int InterceptCount => state.InterceptCount;

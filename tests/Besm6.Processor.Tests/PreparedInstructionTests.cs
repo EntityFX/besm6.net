@@ -71,7 +71,7 @@ public sealed class PreparedInstructionTests
                 var records = ReferenceEquals(cpu, serial) ? serialTrace : phasedTrace;
                 cpu.SetR(mode);
                 cpu.MutableState.C = 0;
-                cpu.MutableState.ApplyC = true; // Pending zero modification must retain its policy.
+                cpu.MutableState.CActive = true; // Pending zero modification must retain its policy.
                 cpu.InstructionExecuted = op => records.Add(op.ToString());
                 cpu.InstructionTrace = record => records.Add(JsonSerializer.Serialize(record));
             }

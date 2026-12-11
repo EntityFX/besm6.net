@@ -110,7 +110,7 @@ public sealed class ExecutionBlockTests
         Assert.AreEqual(single.Cpu.Y, block.Cpu.Y);
         Assert.AreEqual(single.Cpu.R, block.Cpu.R);
         Assert.AreEqual(single.Cpu.C, block.Cpu.C);
-        Assert.AreEqual(single.Cpu.ApplyC, block.Cpu.ApplyC);
+        Assert.AreEqual(single.Cpu.CActive, block.Cpu.CActive);
         for (int i = 0; i < 16; i++) Assert.AreEqual(single.Cpu.GetM(i), block.Cpu.GetM(i));
         for (uint i = 0; i < single.Memory.Size; i++)
             Assert.AreEqual(single.Memory.Read(i), block.Memory.Read(i));

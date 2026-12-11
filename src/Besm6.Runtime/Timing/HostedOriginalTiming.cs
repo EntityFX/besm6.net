@@ -43,7 +43,7 @@ internal sealed class HostedOriginalTiming : IDisposable
     private void Begin(uint address, bool right, uint raw, uint opcode)
     {
         _instruction = InstructionCodec.DecodeHalf(raw);
-        _address = (_instruction.Address + (_registers.ApplyC ? _registers.C : 0)) & 0x7fff;
+        _address = (_instruction.Address + (_registers.CActive ? _registers.C : 0)) & 0x7fff;
         _register = _registers.M[_instruction.Register];
         _stack = _registers.M[15];
         _accumulator = _registers.A.Value;

@@ -150,7 +150,7 @@ public sealed class HardwareDataMemoryTests
     public void AddressModificationAndZeroUseSharedHandlers(string code)
     {
         var expected = Machine(code); var actual = Machine(code);
-        foreach (var item in new[] { expected, actual }) { item.Cpu.MutableState.C = 16; item.Cpu.MutableState.ApplyC = true; }
+        foreach (var item in new[] { expected, actual }) { item.Cpu.MutableState.C = 16; item.Cpu.MutableState.CActive = true; }
         expected.Cpu.Step(); Begin(actual); Finish(actual); Equal(expected, actual);
     }
 

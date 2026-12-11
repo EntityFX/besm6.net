@@ -118,7 +118,7 @@ public sealed class MemoryWatchpointBatchingTests
             {
                 Assert.AreEqual(8u, machine.Cpu.K);
                 Assert.AreEqual(0u, machine.Cpu.C);
-                Assert.IsFalse(machine.Cpu.ApplyC);
+                Assert.IsFalse(machine.Cpu.CActive);
                 Assert.IsFalse(machine.Cpu.RightInstruction);
                 Assert.AreEqual(123UL, machine.Memory.Read(16).Value);
             });

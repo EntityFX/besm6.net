@@ -70,7 +70,7 @@ public sealed class CapturedArithmeticInstructionTests
             {
                 var records = ReferenceEquals(cpu, serial) ? a : b;
                 cpu.SetR(mode);
-                cpu.MutableState.ApplyC = true;
+                cpu.MutableState.CActive = true;
                 cpu.MutableState.C = 0;
                 cpu.InstructionTrace = record => records.Add(JsonSerializer.Serialize(record));
                 cpu.InstructionExecuted = op => records.Add(op.ToString());
@@ -280,13 +280,13 @@ public sealed class CapturedArithmeticInstructionTests
     public void NonzeroAddressModificationIsConsumedAtTheSameBoundary()
     {
         var serial = Create("a+x 1"); var phased = Create("a+x 1");
-        foreach (var cpu in new[] { serial, phased }) { cpu.MutableState.C = 7; cpu.MutableState.ApplyC = true; }
+        foreach (var cpu in new[] { serial, phased }) { cpu.MutableState.C = 7; cpu.MutableState.CActive = true; }
         serial.Step();
         var command = phased.PrepareInstruction();
         Finish(phased, in command);
         Assert.AreEqual(JsonSerializer.Serialize(new ProcessorSnapshot(serial.State)),
             JsonSerializer.Serialize(new ProcessorSnapshot(phased.State)));
-        Assert.IsFalse(phased.ApplyC);
+        Assert.IsFalse(phased.CActive);
     }
 
     [TestMethod]

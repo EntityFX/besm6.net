@@ -77,7 +77,7 @@ internal sealed class FunctionalProcessorSimulation
     private ulong _rtA, _rtY, _rtR;
     private uint _rtC;
     private readonly uint[] _rtM = new uint[16];
-    private bool _rtApplyC;
+    private bool _rtCActive;
 
     /// <summary>Зафиксировать текущее состояние как базу сравнения (вызывать до цикла шагов).</summary>
     public void BeginRegisterTrace()
@@ -87,7 +87,7 @@ internal sealed class FunctionalProcessorSimulation
         _rtY = Cpu.Y.Value;
         _rtR = Cpu.R;
         _rtC = Cpu.C;
-        _rtApplyC = Cpu.ApplyC;
+        _rtCActive = Cpu.CActive;
         for (int index = 0; index < 16; index++)
         _rtM[index] = Cpu.M[index];
     }
@@ -107,7 +107,7 @@ internal sealed class FunctionalProcessorSimulation
         ulong y = Cpu.Y.Value;
         uint r = Cpu.R;
         uint c = Cpu.C;
-        bool applyC = Cpu.ApplyC;
+        bool cActive = Cpu.CActive;
         if (a != _rtA) sink("A", a);
         if (y != _rtY) sink("Y", y);
         for (int index = 0; index < 16; index++)
@@ -117,13 +117,13 @@ internal sealed class FunctionalProcessorSimulation
             sink("M" + Convert.ToString(index, 8), value);
         }
         if (r != _rtR) sink("R", r);
-        if (applyC != _rtApplyC) sink(applyC ? "C" : "CLEARC", c);
+        if (cActive != _rtCActive) sink(cActive ? "C" : "CLEARC", c);
 
         _rtA = a;
         _rtY = y;
         _rtR = r;
         _rtC = c;
-        _rtApplyC = applyC;
+        _rtCActive = cActive;
         for (int index = 0; index < 16; index++)
         _rtM[index] = Cpu.M[index];
     }

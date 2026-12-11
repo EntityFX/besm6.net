@@ -66,7 +66,7 @@ namespace Besm6.Runtime.Diagnostics
                 .Append('\t').Append(snapshot.Y.Value.ToString("X12"))
                 .Append('\t').Append(snapshot.R)
                 .Append('\t').Append(snapshot.C)
-                .Append('\t').Append(snapshot.ApplyC ? 1 : 0)
+                .Append('\t').Append(snapshot.CActive ? 1 : 0)
                 .Append('\t').Append(snapshot.EffectiveAddress)
                 .Append('\t').Append(snapshot.InterceptCount)
                 .Append('\t').Append(snapshot.InterceptAddress);

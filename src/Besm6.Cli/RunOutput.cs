@@ -44,7 +44,7 @@ internal static class RunOutput
             {
                 statistics,
                 finalState = new { finalState.K, finalState.IsRightHalf, A = finalState.A.Value,
-                    Y = finalState.Y.Value, finalState.R, finalState.C, finalState.ApplyC,
+                    Y = finalState.Y.Value, finalState.R, finalState.C, applyC = finalState.CActive,
                     finalState.EffectiveAddress, finalState.InterceptCount, finalState.InterceptAddress,
                     M = finalState.M.ToArray(), ClockTicks = machine.Clock.Tick },
                 memorySha256 = Convert.ToHexString(hash.GetHashAndReset()),

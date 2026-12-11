@@ -5,6 +5,11 @@ namespace Besm6.Architecture.Machine
     /// <summary>
     /// Неизменяемый снимок регистров процессора до или после инструкции.
     /// </summary>
+    /// <remarks>
+    /// Naming: C (C#) = M20/MOD (octal 020; decimal register 16) = SIMH M[MOD].
+    /// CActive = RUU_MOD_RK (saved-flags bit 0x10). A probe that prints decimal
+    /// M[13] is showing SIMH M15 (octal 017), not M13.
+    /// </remarks>
     public sealed class ProcessorSnapshot : IProcessorState
     {
         public ProcessorSnapshot(IProcessorState state)
@@ -15,7 +20,7 @@ namespace Besm6.Architecture.Machine
             Y = state.Y;
             R = state.R;
             C = state.C;
-            ApplyC = state.ApplyC;
+            CActive = state.CActive;
             EffectiveAddress = state.EffectiveAddress;
             InterceptCount = state.InterceptCount;
             InterceptAddress = state.InterceptAddress;
@@ -38,11 +43,11 @@ namespace Besm6.Architecture.Machine
         /// <summary>Регистр режима R.</summary>
         public uint R { get; }
 
-        /// <summary>Регистр модификации адреса C.</summary>
+        /// <summary>Регистр модификации адреса: M20/MOD (octal 020), SIMH M[MOD].</summary>
         public uint C { get; }
 
-        /// <summary>Признак применения C к следующей инструкции.</summary>
-        public bool ApplyC { get; }
+        /// <summary>Признак модификации RUU_MOD_RK (saved-flags bit 0x10).</summary>
+        public bool CActive { get; }
 
         /// <summary>Последний исполнительный адрес.</summary>
         public uint EffectiveAddress { get; }

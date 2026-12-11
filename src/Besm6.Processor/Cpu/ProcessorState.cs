@@ -21,7 +21,7 @@ namespace Besm6.Processor.Cpu
         public int InterceptCount { get; set; }
         public uint InterceptAddress { get; set; } = 16;
         public bool IsRightHalf { get; set; }
-        public bool ApplyC { get; set; }
+        public bool CActive { get; set; }
         public int StackCorrection { get; set; }
         public uint RawInstruction { get; set; }
         public uint EffectiveAddress { get; set; }
@@ -55,7 +55,7 @@ namespace Besm6.Processor.Cpu
             R = 0;
             InterceptCount = 0;
             IsRightHalf = false;
-            ApplyC = false;
+            CActive = false;
             StackCorrection = 0;
             RawInstruction = 0;
             EffectiveAddress = 0;

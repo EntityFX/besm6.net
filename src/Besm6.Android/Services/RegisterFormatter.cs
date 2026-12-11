@@ -24,7 +24,7 @@ public static class RegisterFormatter
         WordRow(text, "Y", snapshot.Y);
         Row(text, "R", snapshot.R.ToString("00", System.Globalization.CultureInfo.InvariantCulture));
         Row(text, "C", Address(snapshot.C));
-        text.Append("  ApplyC  ").Append(snapshot.ApplyC ? "да" : "нет").Append("\n\n");
+        text.Append("  ApplyC  ").Append(snapshot.CActive ? "да" : "нет").Append("\n\n");
 
         text.Append("ИНДЕКСНЫЕ РЕГИСТРЫ (M0–M15)\n");
         for (int index = 0; index < 16; index++)

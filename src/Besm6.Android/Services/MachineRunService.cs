@@ -381,7 +381,7 @@ public sealed class MachineRunService : IDisposable
                 cpu.Y.Value,
                 cpu.R,
                 cpu.C,
-                cpu.ApplyC,
+                cpu.CActive,
                 cpu.M.ToArray(),
                 instructions,
                 detail.Buffers,

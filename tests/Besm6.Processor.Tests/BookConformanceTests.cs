@@ -227,7 +227,7 @@ public sealed class BookConformanceTests
         Assert.AreEqual(Hex(e.GetProperty("y")), cpu.Y.Value, id + ": Y (Dubna, including undefined book bits)");
         Assert.AreEqual(e.GetProperty("r").GetUInt32(), cpu.R, id + ": R");
         Assert.AreEqual(e.GetProperty("c").GetUInt32(), cpu.C, id + ": C");
-        Assert.AreEqual(e.GetProperty("applyC").GetBoolean(), cpu.ApplyC, id + ": ApplyC");
+        Assert.AreEqual(e.GetProperty("applyC").GetBoolean(), cpu.CActive, id + ": CActive");
         int index = 0;
         foreach (var m in e.GetProperty("m").EnumerateArray())
             Assert.AreEqual(m.GetUInt32(), cpu.GetM(index++), id + ": M" + (index - 1));

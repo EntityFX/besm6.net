@@ -27,7 +27,7 @@ public sealed class SupervisorRegisterMutationTests
         cpu.A = new(0x123456789ABCUL);
         cpu.Y = new(0x0FEDCBA98765UL);
         cpu.R = 0x2A;
-        cpu.ApplyC = true;
+        cpu.CActive = true;
         for (int index = 1; index < 16; index++) cpu.SetM(index, (uint)(0x100 + index));
 
         supervisor.WriteModifier(16, 0x111); // C and its M16 alias

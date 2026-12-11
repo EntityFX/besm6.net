@@ -105,7 +105,7 @@ namespace Besm6.Processor.Diagnostics
                 _state.PreviousDebugAbort = cont;
                 _state.K = cont & 0x7FFF;
                 _state.IsRightHalf = false;
-                _state.ApplyC = false;
+                _state.CActive = false;
                 _state.C = 0;
             }
             finally

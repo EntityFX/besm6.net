@@ -22,7 +22,7 @@ namespace Besm6.Runtime.Diagnostics
         {
             ProcessorSnapshot before = record.Before;
             uint address = record.Instruction.Address;
-            if (before.ApplyC)
+            if (before.CActive)
                 address = ArchitectureConstants.NormalizeAddress(address + before.C);
 
             _writer.WriteLine(

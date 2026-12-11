@@ -162,7 +162,7 @@ namespace Besm6.Core
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private uint ModifiedInstructionAddress(uint address) => _state.ApplyC
+        private uint ModifiedInstructionAddress(uint address) => _state.CActive
             ? ArchitectureConstants.NormalizeAddress(address + _state.C) : address;
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
@@ -306,11 +306,11 @@ namespace Besm6.Core
                     if (frame.NextC != 0)
                     {
                         _state.C = frame.NextC;
-                        _state.ApplyC = true;
+                        _state.CActive = true;
                     }
                     else
                     {
-                        _state.ApplyC = false;
+                        _state.CActive = false;
                     }
                 }
 

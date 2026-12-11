@@ -107,11 +107,11 @@ namespace Besm6.Tests
             _cpu.K = O("10");
 
             _cpu.Step(); // UTC
-            Assert.IsTrue(_cpu.ApplyC, "После UTC модификатор должен ждать следующую инструкцию.");
+            Assert.IsTrue(_cpu.CActive, "После UTC модификатор должен ждать следующую инструкцию.");
 
             _cpu.Step(); // VTM (1), адрес становится 1
             Assert.AreEqual(1u, _cpu.GetM(1));
-            Assert.IsFalse(_cpu.ApplyC, "После потребления C должен быть снят.");
+            Assert.IsFalse(_cpu.CActive, "После потребления C должен быть снят.");
 
             _cpu.Step(); // VTM (2), без модификатора
             Assert.AreEqual(0u, _cpu.GetM(2),

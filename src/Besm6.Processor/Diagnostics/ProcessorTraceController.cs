@@ -87,8 +87,8 @@ namespace Besm6.Processor.Diagnostics
                     sink(new RegisterTraceRecord("M" + Convert.ToString(index, 8), after.M[index]));
             }
             if (after.R != before.R) sink(new RegisterTraceRecord("R", after.R));
-            if (after.ApplyC != before.ApplyC)
-                sink(new RegisterTraceRecord(after.ApplyC ? "C" : "CLEARC", after.C));
+            if (after.CActive != before.CActive)
+                sink(new RegisterTraceRecord(after.CActive ? "C" : "CLEARC", after.C));
         }
 
         private readonly record struct PendingTrace(

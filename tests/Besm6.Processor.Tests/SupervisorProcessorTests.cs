@@ -386,7 +386,7 @@ public sealed class SupervisorProcessorTests
 
         // SIMH next_mod == 0 clears RUU_MOD_RK; a zero M20 is not pending.
         cpu.Step();
-        Assert.IsFalse(cpu.ApplyC);
+        Assert.IsFalse(cpu.CActive);
         Assert.AreEqual(0u, cpu.C);
         cpu.Step();
         Assert.IsFalse(cpu.LastStepCompleted);
@@ -395,13 +395,13 @@ public sealed class SupervisorProcessorTests
 
         memory.Assignment.OperandProtectionMask = 0;
         cpu.Step(); // SPSW_MOD_RK is clear, so interrupt return does not re-arm it.
-        Assert.IsFalse(cpu.ApplyC);
+        Assert.IsFalse(cpu.CActive);
         Assert.AreEqual(0u, cpu.C);
         Assert.AreEqual(9u, cpu.K); // The existing serial fault boundary saves the next word.
         Assert.IsTrue(cpu.RightInstruction);
         cpu.Step();
         Assert.AreEqual(0x1234UL, cpu.A.Value);
-        Assert.IsFalse(cpu.ApplyC);
+        Assert.IsFalse(cpu.CActive);
     }
 
     [TestMethod]

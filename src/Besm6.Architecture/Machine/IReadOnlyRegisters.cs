@@ -11,6 +11,6 @@ public interface IReadOnlyRegisters
     uint R { get; }
     ReadOnlySpan<uint> M { get; }
     uint C { get; }
-    bool ApplyC { get; }
+    bool CActive { get; }
     uint EffectiveAddress { get; }
 }

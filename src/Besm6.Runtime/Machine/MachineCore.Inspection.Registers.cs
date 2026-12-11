@@ -32,7 +32,7 @@ public partial class MachineCore
         registers.Add(new("Y", "CPU", 48, Cpu.Y.Value, MachineRegisterAccess.ReadWrite));
         registers.Add(new("R", "CPU", 6, Cpu.R, MachineRegisterAccess.ReadWrite));
         registers.Add(new("C", "CPU", 15, Cpu.C, MachineRegisterAccess.ReadWrite, Alias: "M16"));
-        registers.Add(new("ApplyC", "CPU", 1, Cpu.ApplyC ? 1UL : 0UL, MachineRegisterAccess.ReadWrite,
+        registers.Add(new("ApplyC", "CPU", 1, Cpu.CActive ? 1UL : 0UL, MachineRegisterAccess.ReadWrite,
             Detail: "C application flag"));
         for (int index = 0; index < 16; index++)
             registers.Add(new($"M{index}", "Index", 15, Cpu.M[index], MachineRegisterAccess.ReadWrite));

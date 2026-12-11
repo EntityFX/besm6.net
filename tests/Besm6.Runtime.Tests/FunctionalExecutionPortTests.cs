@@ -38,7 +38,7 @@ public sealed class FunctionalExecutionPortTests
         public uint R => inner.R;
         public ReadOnlySpan<uint> M => inner.M;
         public uint C => inner.C;
-        public bool ApplyC => inner.ApplyC;
+        public bool CActive => inner.CActive;
         public uint EffectiveAddress => inner.EffectiveAddress;
         public bool RightInstruction => inner.RightInstruction;
         public ProcessorProfile Profile => inner.Profile;

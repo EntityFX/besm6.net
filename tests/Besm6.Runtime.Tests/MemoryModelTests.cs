@@ -68,7 +68,7 @@ public sealed class MemoryModelTests
         Assert.AreEqual(original.Machine.Cpu.K, max.Machine.Cpu.K);
         Assert.AreEqual(original.Machine.Cpu.MutableState.IsRightHalf, max.Machine.Cpu.MutableState.IsRightHalf);
         Assert.AreEqual(original.Machine.Cpu.C, max.Machine.Cpu.C);
-        Assert.AreEqual(original.Machine.Cpu.ApplyC, max.Machine.Cpu.ApplyC);
+        Assert.AreEqual(original.Machine.Cpu.CActive, max.Machine.Cpu.CActive);
         for (int i = 0; i < 16; i++) Assert.AreEqual(original.Machine.Cpu.GetM(i), max.Machine.Cpu.GetM(i));
         for (uint address = 0; address < 32768; address++)
             Assert.AreEqual(original.Machine.Memory.Read(address), max.Machine.Memory.Read(address));
