@@ -10,7 +10,7 @@ double clockMhz = ModelTime.DefaultClockMhz;
 // CLK_TPS=250 tick at the functional CPU's effective speed, so the DD
 // operator/status timestamp reaches .03 like the SIMH reference.
 ulong timerPeriod = 32_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false; bool trace207 = false; bool trace30 = false; bool traceM13 = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false; bool trace207 = false; bool trace30 = false; bool traceTumbler = false; bool traceM13 = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 long cardBudget = 600_000_000; uint? startPc = null;
 for (int i = 0; i < args.Length; i++)
@@ -37,6 +37,7 @@ for (int i = 0; i < args.Length; i++)
         case "--trace-stop": traceStop = true; break;
         case "--trace-w207": trace207 = true; break;
         case "--trace-w30": trace30 = true; break;
+        case "--trace-tumbler": traceTumbler = true; break;
         case "--trace-m13": traceM13 = true; break;
         case "--card-budget": cardBudget = long.Parse(args[++i]); break;
         case "--start-pc": startPc = Convert.ToUInt32(args[++i], 8); break;
@@ -304,6 +305,28 @@ if (tracePanel)
             Console.Error.WriteLine($"[panel] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} TR{r.Instruction.Address}=0x{r.After.A.Value:X}");
     };
 bool traceArmed = !traceStop;
+if (traceTumbler)
+    machine.Cpu.InstructionTrace = r =>
+    {
+        bool ext65 = r.Instruction.Opcode == Besm6.Architecture.Isa.Opcode.Ext &&
+            r.Instruction.Address == 0x35; // octal 065
+        bool tumbler = r.Instruction.Opcode is Besm6.Architecture.Isa.Opcode.Xta
+                or Besm6.Architecture.Isa.Opcode.Atx &&
+            r.Instruction.Address is >= 0x109 and <= 0x110; // TUMBLER base 0x109
+        if (!ext65 && !tumbler) return;
+        uint address = r.Instruction.Address;
+        string mem = "";
+        if (r.Instruction.Opcode == Besm6.Architecture.Isa.Opcode.Xta &&
+            address < machine.MappedMemory!.PhysicalMemory.CapacityWords)
+        {
+            uint physical = machine.MappedMemory.Assignment.GetPhysicalPage((address >> 10) & 31) * 1024 +
+                (address & 1023);
+            mem = $" mem=0o{machine.MappedMemory.PhysicalMemory.ReadRaw(physical).Data.Value:X}";
+        }
+        Console.Error.WriteLine($"[tumbler] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
+            $"op={r.Instruction.Opcode} raw=0{r.RawInstruction:X6} addr=0{address:X} A=0x{r.Before.A.Value:X} " +
+            $"I=0x{r.Before.M[1]:X}{mem}");
+    };
 if (traceStop)
     machine.Cpu.InstructionTrace = r =>
     {
