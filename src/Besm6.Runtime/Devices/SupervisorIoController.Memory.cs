@@ -21,6 +21,8 @@ public sealed partial class SupervisorIoController
         {
             for (int i = 0; i < serviceCount; i++) _memory.PhysicalMemory.WriteRaw(serviceAddress + (uint)i, media[serviceOffset + i]);
             for (int i = 0; i < dataCount; i++) _memory.PhysicalMemory.WriteRaw(dataAddress + (uint)i, media[dataOffset + i]);
+            if (serviceCount > 0) _memory.InvalidatePhysicalRange(serviceAddress, serviceCount);
+            if (dataCount > 0) _memory.InvalidatePhysicalRange(dataAddress, dataCount);
         }
         else
         {

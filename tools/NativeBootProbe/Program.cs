@@ -48,6 +48,15 @@ machine.SupervisorIo.DrumCommand += (controller, command) =>
     ioLog.Enqueue($"drumKUS ctlr={controller} cmd=0{command:X} zone=0{kusZone:X} page=0{(command & 0x1F000) >> 12:X} block=0{(command & 0x7800000) >> 24:X}");
     if (ioLog.Count > 2000) ioLog.Dequeue();
 };
+machine.SupervisorIo.DrumCompleted += (controller, zone, address) =>
+{
+    if (zone is 0x19 or 0x1D or 0x25 or 0x29)
+    {
+        uint wordAddress = address + 435;
+        var word = machine.MappedMemory!.PhysicalMemory.ReadRaw(wordAddress);
+        Console.Error.WriteLine($"[done] ctlr={controller} zone=0{zone:X} mem=0{address:X} word435=0{word.Data.Value:X}");
+    }
+};
 machine.SupervisorIo.DiskTransfer += (controller, zone, address, read) =>
 {
     ioLog.Enqueue($"disk{controller + 3} {(read ? "read" : "write")} zone=0{zone:X} mem=0{address:X}");

@@ -319,7 +319,7 @@ public sealed partial class SupervisorIoController
         MemoryWord50[]? image;
         int serviceOffset, dataOffset;
         DiskImage? disk = null;
-        if (_msDrumsFromDisk && zone <= 0x7F)
+        if (_msDrumsFromDisk && controller == 0 && zone <= 0x7F)
         {
             disk = _disks[_msDiskUnit];
             if (disk is null)
@@ -363,6 +363,7 @@ public sealed partial class SupervisorIoController
             _drumPending[controller] = null;
             CompletedDrumTransfers++;
             _latency.Record(controller == 0 ? "drum1" : "drum2", _scheduler.Now - start);
+            DrumCompleted?.Invoke(controller, zone, address);
             RaiseInterrupts(ready);
             }, () => _drumPending[controller] = null);
         });

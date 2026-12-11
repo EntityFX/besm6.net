@@ -73,8 +73,19 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         ProtectionBlocked = status.ProtectionBlocked;
     }
 
-    public void ClearFault() => LastFault = null;
+    /// <summary>Host/DMA publication barrier: drop cached operand/instruction lines for a physical range.</summary>
+    public void InvalidatePhysicalRange(uint start, int count)
+    {
+        // External DMA is a full cache barrier: publish pending guest writes,
+        // then drop all operand/instruction cache lines. This prevents a stale
+        // line from writing old media bytes back over a DMA-loaded page.
+        InvalidateHardwareRequests(true);
+        FlushOperands();
+        _operands.Clear();
+        _instructions.Clear();
+    }
     public void ClearInstructionBuffer() { InvalidateHardwareRequests(false); _instructions.Clear(); }
+    public void ClearFault() => LastFault = null;
 
     /// <summary>
     /// Host cold-reset helper: clears RP/RZ and the two operand/instruction

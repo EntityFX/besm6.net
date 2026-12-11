@@ -74,6 +74,8 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     public event Action<int, int, uint, bool>? DrumTransfer;
     /// <summary>Raw KUS command before decoding.</summary>
     public event Action<int, uint>? DrumCommand;
+    /// <summary>Completed drum transfer: controller, zone, data memory address.</summary>
+    public event Action<int, int, uint>? DrumCompleted;
     /// <summary>Host observation of a disk exchange: controller, zone, memory address, read.</summary>
     public event Action<int, int, uint, bool>? DiskTransfer;
     /// <summary>Host observation of framing/queued input; does not change guest interrupts.</summary>
