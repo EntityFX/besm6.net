@@ -26,6 +26,8 @@ public sealed class MachineJobConfiguration
     public MachineTimingConfiguration? Timing { get; set; }
     public MachineDeviceConfiguration? Devices { get; set; }
     private string _assetDirectory = Directory.GetCurrentDirectory();
+    /// <summary>Directory used to resolve relative media/asset paths.</summary>
+    public string AssetDirectory => _assetDirectory;
 
     public static MachineJobConfiguration Load(string path)
     {

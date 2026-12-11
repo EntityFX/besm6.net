@@ -11,6 +11,11 @@ public sealed class MachineDeviceConfiguration
     public List<MachineDiskImage> DiskImages { get; set; } = new();
     public List<MachineScratchDisk> ScratchDisks { get; set; } = new();
     public List<int> ScratchDrums { get; set; } = new();
+    /// <summary>
+    /// Explicit media attachments for the native supervisor. The list is the
+    /// single source of device roles; no image filename is implied by code.
+    /// </summary>
+    public List<MachineMediaAttachment> Media { get; set; } = new();
     public List<int> SerialTerminals { get; set; } = new();
     public List<int> Printers { get; set; } = new();
     public List<MachinePaperTape> PaperTapes { get; set; } = new();
@@ -25,6 +30,7 @@ public sealed class MachineDeviceConfiguration
         ArgumentNullException.ThrowIfNull(DiskImages); ArgumentNullException.ThrowIfNull(ScratchDisks);
         ArgumentNullException.ThrowIfNull(ScratchDrums); ArgumentNullException.ThrowIfNull(SerialTerminals);
         ArgumentNullException.ThrowIfNull(Printers); ArgumentNullException.ThrowIfNull(PaperTapes);
+        ArgumentNullException.ThrowIfNull(Media);
         // A job may define both calendars for CLI owner selection. Hardware uses
         // only timing.devices nanoseconds; these independent tick rates are dormant.
         if (model == MachineExecutionModel.Functional &&
@@ -54,6 +60,7 @@ public sealed class MachineDeviceConfiguration
             var bytes = ReadAsset(directory, tape.File, tape.Sha256);
             tapes.Add((tape.Reader, new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF')));
         }
+        var media = ResolveMedia(directory);
         // Capture startup values so mutation of the DTO cannot change an admitted plan.
         var scratch = ScratchDisks.Select(disk => (disk.Unit, disk.Volume)).ToArray();
         var drums = ScratchDrums.ToArray(); var terminals = SerialTerminals.ToArray(); var printers = Printers.ToArray();
@@ -64,6 +71,7 @@ public sealed class MachineDeviceConfiguration
             foreach (var disk in disks) io.AttachSimhDiskImage(disk.Unit, disk.Bytes, disk.ReadOnly);
             foreach (var disk in scratch) io.CreateScratchDisk(disk.Unit, disk.Volume);
             foreach (int drum in drums) io.CreateScratchDrum(drum);
+            AttachResolved(io, media);
             foreach (int terminal in terminals) io.ConfigureSerialTerminal(terminal);
             foreach (int printer in printers) io.ConfigurePrinter(printer);
             foreach (var tape in tapes) io.AttachPaperTapeText(tape.Reader, tape.Text);
@@ -79,6 +87,116 @@ public sealed class MachineDeviceConfiguration
             }
         };
     }
+
+    /// <summary>
+    /// Attach only the explicit media entries. Missing files, unsupported
+    /// kinds and units outside the native controller range are reported as
+    /// unavailable; they are never silently substituted by another filename.
+    /// </summary>
+    public IReadOnlyList<MachineMediaResolution> AttachMedia(SupervisorIoController io, string directory)
+        => AttachResolved(io, ResolveMedia(directory));
+
+    private List<ResolvedMedia> ResolveMedia(string directory)
+    {
+        var result = new List<ResolvedMedia>();
+        var roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unitFiles = new Dictionary<(string Kind, int Unit), string>();
+        foreach (var media in Media)
+        {
+            if (media is null || string.IsNullOrWhiteSpace(media.Role))
+                throw new ArgumentException("Every media entry requires a role.");
+            if (!roles.Add(media.Role))
+                throw new ArgumentException($"Duplicate media role '{media.Role}'.");
+            string kind = (media.Kind ?? "").Trim().ToLowerInvariant();
+            if (kind is not ("disk" or "drum" or "tape"))
+                throw new ArgumentException("Media kind must be 'disk', 'drum' or 'tape'.");
+            string pathKey = string.IsNullOrWhiteSpace(media.File) ? "" : Path.GetFullPath(media.File, directory);
+            if (unitFiles.TryGetValue((kind, media.Unit), out string? previous) && previous != pathKey)
+                throw new ArgumentException(
+                    $"Roles for {kind} unit {media.Unit} must reference the same image file.");
+            unitFiles[(kind, media.Unit)] = pathKey;
+            if (string.IsNullOrWhiteSpace(media.File))
+            {
+                result.Add(new(media, kind, null, "media file is not specified"));
+                continue;
+            }
+            string fullPath = pathKey;
+            if (!File.Exists(fullPath))
+            {
+                result.Add(new(media, kind, null, $"media file not found: {fullPath}"));
+                continue;
+            }
+            byte[] bytes = File.ReadAllBytes(fullPath);
+            if (!string.IsNullOrWhiteSpace(media.Sha256))
+            {
+                if (media.Sha256.Length != 64 || !media.Sha256.All(Uri.IsHexDigit))
+                    throw new ArgumentException($"Media role '{media.Role}' has an invalid SHA256.");
+                if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(media.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Add(new(media, kind, null, "media SHA256 mismatch"));
+                    continue;
+                }
+            }
+            result.Add(new(media, kind, bytes, null));
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<MachineMediaResolution> AttachResolved(
+        SupervisorIoController io, IReadOnlyList<ResolvedMedia> media)
+    {
+        var result = new List<MachineMediaResolution>();
+        var attached = new Dictionary<(string Kind, int Unit), (bool Attached, int Words, string? Reason)>();
+        foreach (var entry in media)
+        {
+            var item = entry.Attachment;
+            if (entry.Bytes is null)
+            {
+                result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, false, entry.Reason, 0));
+                continue;
+            }
+            if (attached.TryGetValue((entry.Kind, item.Unit), out var existing))
+            {
+                result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId,
+                    existing.Attached, existing.Reason, existing.Words));
+                continue;
+            }
+            try
+            {
+                if (entry.Kind == "drum")
+                {
+                    if (item.Unit is < 0 or > 1)
+                        throw new ArgumentOutOfRangeException(nameof(item.Unit),
+                            "Native drum controllers are 0 and 1 (033 1/033 2).");
+                    io.AttachSimhDrumImage(item.Unit, entry.Bytes, item.ReadOnly, item.AllowUnwritten);
+                    int words = io.SnapshotDrum(item.Unit).Length;
+                    attached[(entry.Kind, item.Unit)] = (true, words, null);
+                    result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, true, null, words));
+                }
+                else if (entry.Kind == "disk")
+                {
+                    io.AttachSimhDiskImage(item.Unit, entry.Bytes, item.ReadOnly, item.AllowUnwritten);
+                    int words = io.SnapshotDisk(item.Unit).Length;
+                    attached[(entry.Kind, item.Unit)] = (true, words, null);
+                    result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, true, null, words));
+                }
+                else
+                {
+                    const string reason = "native supervisor has no tape controller; tape media are not attached";
+                    attached[(entry.Kind, item.Unit)] = (false, 0, reason);
+                    result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, false, reason, 0));
+                }
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+            {
+                attached[(entry.Kind, item.Unit)] = (false, 0, error.Message);
+                result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, false, error.Message, 0));
+            }
+        }
+        return result;
+    }
+
+    private sealed record ResolvedMedia(MachineMediaAttachment Attachment, string Kind, byte[]? Bytes, string? Reason);
 
     private static void ValidateUnits(IEnumerable<int> units, int first, int last)
     {
@@ -119,3 +237,28 @@ public sealed class MachinePaperTape
     public string File { get; set; } = "";
     public string Sha256 { get; set; } = "";
 }
+
+/// <summary>
+/// One explicit media attachment. The role is an operator label (for example
+/// "dd-drum25", "ms-drum21", "disk3", "job-drum1"); the actual attach uses
+/// <see cref="Kind"/>/<see cref="Unit"/>. No filename or directory convention
+/// is implied by the runtime.
+/// </summary>
+public sealed class MachineMediaAttachment
+{
+    public string Role { get; set; } = "";
+    /// <summary>"disk", "drum" or "tape".</summary>
+    public string Kind { get; set; } = "";
+    /// <summary>Native controller/unit: disk 0..15, drum 0..1.</summary>
+    public int Unit { get; set; }
+    public long VolumeId { get; set; }
+    public string File { get; set; } = "";
+    public string Sha256 { get; set; } = "";
+    public bool ReadOnly { get; set; } = true;
+    /// <summary>Accept raw-zero (SIMH parity class 0) slots in pristine images.</summary>
+    public bool AllowUnwritten { get; set; }
+}
+
+/// <summary>Result of one configured media attachment.</summary>
+public sealed record MachineMediaResolution(string Role, string Kind, int Unit, long VolumeId,
+    bool Attached, string? Reason, int Words);

@@ -1,0 +1,72 @@
+{
+  "executionModel": "functional",
+  "memoryConfiguration": "dubna128k",
+  "entryAddress": 512,
+  "controlFlags": 1027,
+  "instructionLimit": 0,
+  "memoryWords": [],
+  "devices": {
+    "media": [
+      {
+        "role": "dd-drum25",
+        "kind": "drum",
+        "unit": 1,
+        "volumeId": 25,
+        "file": "../../../os-dubna/BUILD/data/base/dubdrum2.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "ms-drums-21-22",
+        "kind": "drum",
+        "unit": 1,
+        "volumeId": 21,
+        "file": "../../../os-dubna/BUILD/data/base/dubdrum2.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "job-drum1-and-work-drums-10-17",
+        "kind": "drum",
+        "unit": 0,
+        "volumeId": 10,
+        "file": "../../../os-dubna/BUILD/data/base/dubdrum1.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "disk3-input-output-catalogs",
+        "kind": "disk",
+        "unit": 3,
+        "volumeId": 9,
+        "file": "../../../os-dubna/BUILD/data/base/disk9.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "disk4-libraries",
+        "kind": "disk",
+        "unit": 4,
+        "volumeId": 11,
+        "file": "../../../os-dubna/BUILD/data/base/disk11.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "monsys-disk24",
+        "kind": "disk",
+        "unit": 24,
+        "volumeId": 24,
+        "file": "../../../os-dubna/BUILD/data/base/disk9.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      }
+    ]
+  }
+}

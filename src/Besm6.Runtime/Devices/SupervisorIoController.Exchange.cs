@@ -203,6 +203,7 @@ public sealed partial class SupervisorIoController
         uint address = channel.Memory;
         bool page = (command & PageMode) != 0;
         bool read = (command & ReadOperation) != 0;
+        DiskTransfer?.Invoke(index, zone, address, read);
         bool serviceOnly = (command & SystemDataOnly) != 0;
         int count = page ? 1024 : 512;
         int serviceCount = page ? 8 : 4;
@@ -290,6 +291,7 @@ public sealed partial class SupervisorIoController
         int dataOffset = zone * ZoneWords + 8 + sector * 256;
         uint serviceAddress = (uint)(controller == 0 ? 8 : 16) + (uint)(sector * 2);
         uint failure = controller == 0 ? 64U : 32U;
+        DrumTransfer?.Invoke(controller, zone, address, read);
         var image = _drums[controller];
         if (image is null || (!read && image.ReadOnly))
         {

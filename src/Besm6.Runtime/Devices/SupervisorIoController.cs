@@ -70,6 +70,10 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     public int CompletedDrumTransfers { get; private set; }
     public event Action<int, byte>? ConsoleOutput;
     public event Action<int, byte>? SerialOutput;
+    /// <summary>Host observation of a drum exchange: controller, zone, memory address, read.</summary>
+    public event Action<int, int, uint, bool>? DrumTransfer;
+    /// <summary>Host observation of a disk exchange: controller, zone, memory address, read.</summary>
+    public event Action<int, int, uint, bool>? DiskTransfer;
     /// <summary>Host observation of framing/queued input; does not change guest interrupts.</summary>
     public bool IsSerialIdle
     {

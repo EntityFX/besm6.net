@@ -27,7 +27,7 @@ public static class HardwareSupervisorDefaults
             ReadLatencyNs = 900,
             WriteVisibilityNs = 1500,
             ReadSampling = "cycleStart",
-            Banking = "documentedClassical",
+            Banking = memoryConfiguration == "classical32k" ? "documentedClassical" : "logicalLowThreeBits",
             BufferHitNs = 100,
             ArithmeticCycleNs = 100,
             ControlDurationsNs = ControlDurations(),

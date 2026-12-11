@@ -194,7 +194,7 @@ public sealed partial class WorkerSession : IDisposable
                 Path.Combine(_directory, "job.dub"), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Job must be the uploaded session file.");
         if (command.Mode is not ("debug" or "full")) throw new InvalidDataException("Invalid mode.");
-        if (command.MachineModel is not ("dubna" or "buffered" or "supervisor-functional" or "supervisor-hardware")) throw new InvalidDataException("Invalid machine model.");
+        if (command.MachineModel is not ("dubna" or "buffered" or "supervisor-functional" or "supervisor-hardware" or "hosted" or "native")) throw new InvalidDataException("Invalid machine model.");
         if (!ExecutionSpeedNames.TryParse(command.Speed ?? "max", out var speed))
             throw new InvalidDataException("Invalid speed.");
         if (command.InstructionLimit is < 0 or > 1_000_000_000 || command.WallClockLimitMs is < 0 or > 3_600_000)
@@ -228,7 +228,7 @@ public sealed partial class WorkerSession : IDisposable
                 bool json = (await File.ReadAllTextAsync(command.JobPath)).TrimStart('\uFEFF', ' ', '\r', '\n', '\t').StartsWith('{');
                 if (json) { await StartStandaloneAsync(command); return; }
             }
-            if (command.MachineModel == "supervisor-hardware")
+            if (command.MachineModel is "supervisor-hardware" or "native")
             {
                 var hardware = CreateHardwareSupervisorSession(command, speed);
                 _machine = hardware.Machine;

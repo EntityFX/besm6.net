@@ -1,0 +1,140 @@
+# Execution modes, media configuration and measured performance
+
+Status: **MODELED** functional/native execution. No P&R, fmax, bitstream or
+real-hardware timing claims. Date: 2026-12-11.
+
+## 1. Mode map (canonical names)
+
+The repository already had the supervisor owner. These are the declared names;
+aliases do not fork behaviour.
+
+| Intent | CLI (`besm6 run`) | Web `machineModel` | Owner |
+|---|---|---|---|
+| Hosted / software Dubna (fast, default) | no flag, or `--supervisor-functional`, or `--supervisor-hosted`, or `--execution functional` | `dubna` (default), `hosted`, `buffered`, `supervisor-functional` | Dubna/functional jobs; hosted extracode services |
+| Native / iron-fidelity full OS | `--supervisor-hardware` or `--execution hardware` | `supervisor-hardware`, `native` | `SupervisorIoController`, mapped 128K, guest-serviced E50..E77 |
+| Buffered Dubna | `--buffered-memory` | `buffered` | Functional Dubna with BRZ/BRS model |
+
+`--execution functional|hardware` is a **thin alias**:
+
+* `functional` → the existing supervisor-functional/hosted owner;
+* `hardware` → the existing supervisor-hardware owner.
+
+Canonical `--supervisor-functional`/`--supervisor-hosted`/`--supervisor-hardware`
+remain the primary documented names.
+
+Speed is one axis only:
+
+* `--speed original` — 10 MHz BESM-6 reference tempo (100 ns/cycle);
+* `--speed max` — unthrottled host throughput (no wall-clock sleeps);
+* `--speed virtual` — scaled model time.
+
+`besm6 machine <machine.json>` keeps its existing `--execution functional|hardware`
+owner selection for standalone machine images.
+
+## 2. Media configuration (no hardcoded filenames)
+
+Native media are attached only through `devices.media` in machine JSON. The
+runtime never assumes `dubdrum1.bin`, `dubdrum2.bin`, `disk9.bin` or a
+directory convention.
+
+```json
+{
+  "executionModel": "functional",
+  "memoryConfiguration": "dubna128k",
+  "devices": {
+    "media": [
+      {
+        "role": "dd-drum25",
+        "kind": "drum",
+        "unit": 1,
+        "volumeId": 25,
+        "file": "../../../os-dubna/BUILD/data/base/dubdrum2.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      }
+    ]
+  }
+}
+```
+
+Fields:
+
+* `role` — operator label only (e.g. `dd-drum25`, `ms-drums-21-22`,
+  `disk3-input-output-catalogs`, `job-drum1`);
+* `kind` — `disk`, `drum` or `tape` (native has no tape controller, so a tape
+  entry is reported as unattached);
+* `unit` — native disk unit `0..15`, drum controller `0..1` (`033 1`/`033 2`);
+* `volumeId` — reported logical volume/role identifier;
+* `file` — relative to the machine JSON directory, or absolute;
+* `sha256` — optional integrity check;
+* `readOnly` — **drums/disks used for cold boot must be writable**;
+* `allowUnwritten` — accept raw-zero (SIMH parity class 0) slots.
+
+Missing files, out-of-range units and tape entries do not throw or silently
+fall back: `NativeDubnaBoot.MediaResolutions` reports each role with
+`Attached=false` and a reason. `NativeDubnaBoot.FindOsDubnaMediaDirectory()` is
+only an optional discovery helper; it contains no image filenames.
+
+Example: [`examples/machines/native-dubna-media.json`](../examples/machines/native-dubna-media.json).
+
+## 3. Native boot commands
+
+```powershell
+cd C:\projects\besm6.net
+dotnet run --project tools\NativeBootProbe -- `
+  --config examples\machines\native-dubna-media.json --limit 2000000
+```
+
+The probe performs power-on, page-0 clear, program 9 (32 pages from drum 25),
+ТР1–ТР7, checksum patch, `PC=0o1000`, serial console/timer and reports model
+ticks and device latency.
+
+## 4. Fidelity list (native / supervisor-hardware)
+
+**Exact / implemented:** ТР1–ТР7 and program 9 ROM; physical 0/1–7 panel rules;
+128K mapped memory, RP/RZ, supervisor physical fetch, 002/032/033/046/047 and
+IJ right-half resume; guest E50..E77 vectors; GRP/PRP masks; 300 Hz-class
+functional timer tick; drums/disks/console/printer through
+`SupervisorIoController`; BRS invalidation on RP/panel changes; DD checksum-word
+patch; device/hosted latency counters.
+
+**Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
+are serialized rather than overlapped; no P&R timing; the DD page-verify/MS
+overlay path is not complete in the C# reference; native console dialog and
+`!!!` are not reached; tape is not modelled natively.
+
+Current native milestone: `0o1000` reached, 32/35 drum pages loaded, DD executes
+and reaches the page-verify path, then calls `0o72663` (page 29) which contains
+data/zero rather than the expected overlay and stops on instruction control.
+That is the exact remaining native stop point; hosted/functional execution is
+unaffected and remains the path used for successful `.dub` execution.
+
+## 5. Measured performance (Release, this host)
+
+CPU-bound tight loop, `tools/ModeBenchmark`:
+
+| Mode | Speed | Instructions | Wall s | MIPS | Model cycles | Model s | Real-time factor |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| hosted | max | 50,000,000 | 1.85 | 27.0 | 100,000,000 | 10.0 | 5.4× |
+| native supervisor | max | 50,000,000 | 6.11 | 8.18 | 100,000,000 | 10.0 | 1.64× |
+| hosted | original | 20,000,000 | 4.01 | 4.99 | 40,000,000 | 4.0 | 1.00× |
+
+Pre-change baseline (commit `5fe0207`, same tool/loop, Release): **27.7 MIPS**
+on the hosted max path. Current hosted max measured 25–27 MIPS across runs;
+within run-to-run host variance (<~3–8%), no per-instruction hot-path work was
+added. Native mode deliberately uses the supervisor/MMU/device owner and is
+slower; `max` is unthrottled and uses all available host throughput.
+
+`original` uses the model cycle domain, not instruction count: the tight loop
+averages 2 model cycles per instruction, so 20M instructions = 40M cycles =
+4.0 s at 10 MHz. Real-time factor is model seconds / wall seconds.
+
+## 6. Web parameters
+
+`machineModel`: `dubna` (default hosted), `hosted`, `buffered`,
+`supervisor-functional`, `supervisor-hardware`, `native`.
+`speed`: `original`, `max`, `virtual`.
+`mode`: `full` or `debug`.
+The UI exposes the same values; `supervisor-hardware`/`native` is labelled as
+the native full-OS fidelity owner.

@@ -26,7 +26,7 @@ public sealed class WebJobPresetTests
 
     [TestMethod]
     [DataRow("{\"kind\":\"web-job\",\"example\":\"../secret.dub\"}")]
-    [DataRow("{\"kind\":\"web-job\",\"example\":\"dhrystone-forex.dub\",\"machineModel\":\"supervisor-hardware\"}")]
+    [DataRow("{\"kind\":\"web-job\",\"example\":\"dhrystone-forex.dub\",\"machineModel\":\"bogus\"}")]
     [DataRow("{\"kind\":\"web-job\",\"example\":\"machines/supervisor-functional.json\"}")]
     public void PresetsRejectPathsAndIncompatibleModels(string json)
     {
@@ -50,6 +50,27 @@ public sealed class WebJobPresetTests
         var job = WebJobPreset.Resolve(json, true, new ExampleCatalog());
         Assert.AreEqual("dub", job.Options.Format);
         Assert.AreEqual("supervisor-functional", job.Options.MachineModel);
+    }
+
+    [TestMethod]
+    [DataRow("hosted")]
+    [DataRow("native")]
+    public void PresetAcceptsCanonicalHostedAndNativeModes(string model)
+    {
+        var json = Encoding.UTF8.GetBytes("{\"kind\":\"web-job\",\"example\":\"fortran.dub\",\"machineModel\":\"" + model + "\"}");
+        var job = WebJobPreset.Resolve(json, true, new ExampleCatalog());
+        Assert.AreEqual(model, job.Options.MachineModel);
+    }
+
+    [TestMethod]
+    [DataRow("original")]
+    [DataRow("max")]
+    [DataRow("virtual")]
+    public void PresetAcceptsEverySpeed(string speed)
+    {
+        var json = Encoding.UTF8.GetBytes("{\"kind\":\"web-job\",\"example\":\"fortran.dub\",\"speed\":\"" + speed + "\"}");
+        var job = WebJobPreset.Resolve(json, true, new ExampleCatalog());
+        Assert.AreEqual(speed, job.Options.Speed);
     }
 
     [TestMethod]

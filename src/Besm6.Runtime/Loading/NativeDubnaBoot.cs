@@ -42,6 +42,7 @@ public sealed class NativeDubnaBoot
     private readonly List<byte> _serialOutput = new();
     private readonly List<byte> _consoleOutput = new();
     private readonly List<string> _printerLines = new();
+    private IReadOnlyList<MachineMediaResolution> _mediaResolutions = Array.Empty<MachineMediaResolution>();
 
     public NativeDubnaBoot(MachineCore machine)
     {
@@ -79,8 +80,12 @@ public sealed class NativeDubnaBoot
     public IReadOnlyList<byte> SerialBytes => _serialOutput;
     public IReadOnlyList<byte> ConsoleBytes => _consoleOutput;
     public IReadOnlyList<string> PrinterLines => _printerLines;
-    public bool DrumsAttached { get; private set; }
-    public bool Disk9Attached { get; private set; }
+    /// <summary>Configured media and whether each role was actually attached.</summary>
+    public IReadOnlyList<MachineMediaResolution> MediaResolutions => _mediaResolutions;
+    public bool DrumsAttached => _mediaResolutions.Any(entry =>
+        entry.Attached && string.Equals(entry.Kind, "drum", StringComparison.OrdinalIgnoreCase));
+    public bool DisksAttached => _mediaResolutions.Any(entry =>
+        entry.Attached && string.Equals(entry.Kind, "disk", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>KOI-7 rendering of the serial console stream.</summary>
     public string SerialText => DecodeKoi7(_serialOutput);
@@ -95,7 +100,11 @@ public sealed class NativeDubnaBoot
         return text.ToString();
     }
 
-    /// <summary>Usual local location of the os-dubna pristine media.</summary>
+    /// <summary>
+    /// Optional discovery helper. It only locates a directory; it does not
+    /// assume any image filename. Role-to-file mapping comes exclusively from
+    /// <see cref="MachineJobConfiguration.Devices"/> media entries.
+    /// </summary>
     public static string? FindOsDubnaMediaDirectory()
     {
         string? environment = Environment.GetEnvironmentVariable("BESM6_OSDUBNA_IMAGES");
@@ -113,34 +122,25 @@ public sealed class NativeDubnaBoot
     }
 
     /// <summary>
-    /// Attach the three pristine SIMH images. Missing individual files leave the
-    /// corresponding device unattached; the result records what was available.
+    /// Attach everything explicitly listed in the machine configuration. A
+    /// missing/unusable image leaves that device unattached and is reported in
+    /// <see cref="MediaResolutions"/>.
     /// </summary>
-    public void AttachMedia(string? directory = null)
+    public IReadOnlyList<MachineMediaResolution> AttachMedia(MachineJobConfiguration configuration)
     {
-        directory ??= FindOsDubnaMediaDirectory();
-        if (directory is null) return;
-        AttachMedia(
-            Path.Combine(directory, "dubdrum1.bin"),
-            Path.Combine(directory, "dubdrum2.bin"),
-            Path.Combine(directory, "disk9.bin"));
+        ArgumentNullException.ThrowIfNull(configuration);
+        return AttachMedia(configuration.Devices, configuration.AssetDirectory);
     }
 
-    public void AttachMedia(string? drum1Path, string? drum2Path, string? disk9Path)
+    public IReadOnlyList<MachineMediaResolution> AttachMedia(MachineDeviceConfiguration? devices, string directory)
     {
-        bool drums = true;
-        if (drum1Path is not null && File.Exists(drum1Path))
-            _machine.SupervisorIo!.AttachSimhDrumImage(0, File.ReadAllBytes(drum1Path), readOnly: true, allowZeroParityClass: true);
-        else drums = false;
-        if (drum2Path is not null && File.Exists(drum2Path))
-            _machine.SupervisorIo!.AttachSimhDrumImage(Drum25Controller, File.ReadAllBytes(drum2Path), readOnly: true, allowZeroParityClass: true);
-        else drums = false;
-        DrumsAttached = drums;
-        if (disk9Path is not null && File.Exists(disk9Path))
+        if (devices is null)
         {
-            _machine.SupervisorIo!.AttachSimhDiskImage(Disk9Unit, File.ReadAllBytes(disk9Path), readOnly: true, allowZeroParityClass: true);
-            Disk9Attached = true;
+            _mediaResolutions = Array.Empty<MachineMediaResolution>();
+            return _mediaResolutions;
         }
+        _mediaResolutions = devices.AttachMedia(_machine.SupervisorIo!, directory);
+        return _mediaResolutions;
     }
 
     /// <summary>Power-on reset: supervisor, БлП/БлЗ/… set by CPU reset, RP/RZ cleared.</summary>

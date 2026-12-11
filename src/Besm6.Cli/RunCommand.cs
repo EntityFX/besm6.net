@@ -22,6 +22,11 @@ namespace Besm6.Cli
 
         public int Execute(string[] args)
         {
+            if (args.Length >= 1 && args[0] is "--help" or "-h")
+            {
+                Console.WriteLine($"Usage: {Usage}");
+                return 0;
+            }
             if (args.Length < 1)
             {
                 Console.Error.WriteLine($"Usage: {Usage}");

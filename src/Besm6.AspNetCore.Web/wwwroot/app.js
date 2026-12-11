@@ -383,8 +383,8 @@
   drop.addEventListener('drop', e => upload(e.dataTransfer.files[0]));
   $('run').addEventListener('click', async () => {
     if ($('run').disabled) return;
-    if (jobFormat === 'json' && !$('machineModel').value.startsWith('supervisor-')) {
-      showError({message: 'Загружена конфигурация машины .json. Выберите Supervisor — functional или hardware.'});
+    if (jobFormat === 'json' && !['supervisor-functional', 'supervisor-hardware', 'native'].includes($('machineModel').value)) {
+      showError({message: 'Загружена конфигурация машины .json. Выберите Supervisor — functional, hardware или Native.'});
       return;
     }
     const instructionLimit = Number($('instructionLimit').value);

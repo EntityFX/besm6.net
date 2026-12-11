@@ -8,6 +8,20 @@ namespace Besm6.Runtime.Tests;
 [TestClass]
 public sealed class NativeDubnaBootTests
 {
+    private static MachineDeviceConfiguration MediaConfig(string directory,
+        string drum1 = "dubdrum1.bin", string drum2 = "dubdrum2.bin", string disk9 = "disk9.bin") => new()
+    {
+        Media =
+        [
+            new() { Role = "dd-drum25", Kind = "drum", Unit = 1, VolumeId = 25,
+                File = Path.Combine(directory, drum2), ReadOnly = false, AllowUnwritten = true },
+            new() { Role = "job-drum1", Kind = "drum", Unit = 0, VolumeId = 10,
+                File = Path.Combine(directory, drum1), ReadOnly = false, AllowUnwritten = true },
+            new() { Role = "disk3", Kind = "disk", Unit = 3, VolumeId = 9,
+                File = Path.Combine(directory, disk9), ReadOnly = false, AllowUnwritten = true },
+        ]
+    };
+
     private static string? MediaDirectory => NativeDubnaBoot.FindOsDubnaMediaDirectory();
 
     [TestMethod]
@@ -78,7 +92,7 @@ public sealed class NativeDubnaBootTests
         var machine = MachineCore.CreateNativeDubna128K();
         var boot = new NativeDubnaBoot(machine);
         boot.PowerOn();
-        boot.AttachMedia(directory);
+        boot.AttachMedia(MediaConfig(directory), directory);
         Assert.IsTrue(boot.DrumsAttached);
 
         var result = boot.RunProgram9(3_000_000);
@@ -96,6 +110,49 @@ public sealed class NativeDubnaBootTests
     }
 
     [TestMethod]
+    public void NativeBootUsesConfigSuppliedMediaWithArbitraryFilenames()
+    {
+        string? directory = MediaDirectory;
+        if (directory is null) Assert.Inconclusive("os-dubna pristine media are not available; set BESM6_OSDUBNA_IMAGES.");
+
+        string temp = Path.Combine(Path.GetTempPath(), "besm6-media-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            string weirdDrum1 = Path.Combine(temp, "not-a-dubdrum-name-7f3.bin");
+            string weirdDrum2 = Path.Combine(temp, "arbitrary-dd-image.bin");
+            File.Copy(Path.Combine(directory, "dubdrum1.bin"), weirdDrum1);
+            File.Copy(Path.Combine(directory, "dubdrum2.bin"), weirdDrum2);
+            var devices = new MachineDeviceConfiguration
+            {
+                Media =
+                [
+                    new() { Role = "anything-dd", Kind = "drum", Unit = 1, VolumeId = 25,
+                        File = weirdDrum2, ReadOnly = true, AllowUnwritten = true },
+                    new() { Role = "anything-drum1", Kind = "drum", Unit = 0, VolumeId = 10,
+                        File = weirdDrum1, ReadOnly = true, AllowUnwritten = true },
+                ]
+            };
+
+            var machine = MachineCore.CreateNativeDubna128K();
+            var boot = new NativeDubnaBoot(machine);
+            boot.PowerOn();
+            var resolutions = boot.AttachMedia(devices, temp);
+
+            Assert.IsTrue(resolutions.All(entry => entry.Attached), string.Join("; ", resolutions));
+            Assert.IsTrue(boot.DrumsAttached);
+            Assert.IsTrue(boot.RunProgram9(3_000_000).Stopped);
+            Assert.AreEqual(32, machine.SupervisorIo!.CompletedDrumTransfers);
+
+            byte[] raw = File.ReadAllBytes(weirdDrum2);
+            int zoneOffset = 160 * 1032;
+            ulong expected = BitConverter.ToUInt64(raw, (zoneOffset + 8) * 8) & Word48.Mask48;
+            Assert.AreEqual(expected, machine.MappedMemory!.PhysicalMemory.ReadRaw(0).Data.Value);
+        }
+        finally { Directory.Delete(temp, true); }
+    }
+
+    [TestMethod]
     public void NativeColdBootReachesTheDiscPageVerifyPathWithMedia()
     {
         string? directory = MediaDirectory;
@@ -104,7 +161,7 @@ public sealed class NativeDubnaBootTests
         var machine = MachineCore.CreateNativeDubna128K();
         var boot = new NativeDubnaBoot(machine);
         boot.PowerOn();
-        boot.AttachMedia(directory);
+        boot.AttachMedia(MediaConfig(directory), directory);
         Assert.IsTrue(boot.DrumsAttached);
 
         Assert.IsTrue(boot.ClearPageZero().Stopped);

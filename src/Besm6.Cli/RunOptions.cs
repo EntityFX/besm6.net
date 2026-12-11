@@ -7,7 +7,7 @@ namespace Besm6.Cli;
 /// <summary>Immutable invocation data, separated from machine creation and execution.</summary>
 internal sealed record RunOptions
 {
-    internal const string Usage = "besm6 run <file.dub> [--speed original|max|virtual] [--stats] [--guest-clock] [--buffered-memory|--supervisor-hosted|--supervisor-hardware] [--machine-state] [--limit N (0 = unlimited)] [--verbose] [--trace] [--dump-mem FILE] [--dump-mem-at N] [--dump-mem-count N] [--no-wall-clock] [--no-loop-detect] [--hang-detect|--no-hang-detect] [--profile] [--config path]";
+    internal const string Usage = "besm6 run <file.dub> [--supervisor-functional|--supervisor-hosted|--supervisor-hardware] [--execution functional|hardware] [--speed original|max|virtual] [--stats] [--guest-clock] [--machine-state] [--limit N (0 = unlimited)] [--verbose] [--trace] [--dump-mem FILE] [--dump-mem-at N] [--dump-mem-count N] [--no-wall-clock] [--no-loop-detect] [--hang-detect|--no-hang-detect] [--profile] [--config path]";
     internal string JobFile { get; init; } = string.Empty;
     internal long? Limit { get; init; }
     internal bool Verbose { get; init; }
@@ -73,7 +73,23 @@ internal sealed record RunOptions
             {
                 case "--buffered-memory": bufferedMemory = true; break;
                 case "--supervisor-hosted": supervisorHostedServices = true; break;
+                case "--supervisor-functional": supervisorHostedServices = true; break;
                 case "--supervisor-hardware": supervisorHardware = true; break;
+                case "--execution":
+                    if (++i >= args.Length)
+                    {
+                        error = "Error: --execution requires 'functional' or 'hardware'.";
+                        return false;
+                    }
+                    switch (args[i])
+                    {
+                        case "functional": supervisorHostedServices = true; supervisorHardware = false; break;
+                        case "hardware": supervisorHardware = true; supervisorHostedServices = false; break;
+                        default:
+                            error = "Error: --execution requires 'functional' or 'hardware'.";
+                            return false;
+                    }
+                    break;
                 case "--machine-state": machineState = true; break;
                 case "--speed":
                     if (++i >= args.Length || !ExecutionSpeedNames.TryParse(args[i], out var parsedSpeed))

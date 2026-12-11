@@ -348,3 +348,14 @@ dotnet src/Besm6.Cli/bin/Release/net8.0/besm6.dll run examples/fortran.dub --sup
 Вкладки устройств показывают принтер, перфокарты, плоттеры Watanabe/Calcomp/Tektronix, терминал и накопители. Шрифт Braille поставляется локально. Непрерывное выполнение работает блоками на отдельном потоке; вывод объединяется в порции, а доставка сообщений вынесена из потока машины. Для сравнения скорости с консолью используйте одинаковую конфигурацию **Release**, скорость и галки Statistics/Guest Clock.
 
 Для воспроизводимой проверки интерфейса, экспорта, примеров и нескольких сессий используйте браузерные проверки.
+
+## Execution modes (canonical, 2026-12-11)
+
+The existing supervisor owner is the single home for native fidelity:
+
+- Hosted / functional (fast, default): `--supervisor-functional` or `--supervisor-hosted` (alias `--execution functional`).
+- Native / hardware (full-OS fidelity): `--supervisor-hardware` (alias `--execution hardware`).
+- Speed: `--speed original` (10 MHz tempo), `--speed max` (unthrottled host throughput), `--speed virtual`.
+
+Web `machineModel`: `dubna`/`hosted`/`buffered`/`supervisor-functional` (hosted), `supervisor-hardware`/`native` (native).
+Details, media JSON format and measured benchmarks: [docs/modes-and-media.md](docs/modes-and-media.md).

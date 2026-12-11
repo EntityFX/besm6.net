@@ -73,6 +73,40 @@ public sealed class ExtracodeLatencyTests
     }
 
     [TestMethod]
+    public void NativeSupervisorRoutesMathE50ToGuestVectorWithoutHostMath()
+    {
+        var machine = MachineCore.CreateNativeDubna128K();
+        var boot = new NativeDubnaBoot(machine);
+        boot.PowerOn();
+        machine.Cpu.Supervisor!.Status = new(ControlUnitFlags.AssignmentBlocked |
+            ControlUnitFlags.ProtectionBlocked | ControlUnitFlags.ExternalInterruptsBlocked);
+
+        // 1000: *50 (E50) in the left half; whole-word extracode.
+        // 1001: uj 1001 keeps the model running after the guest return.
+        WriteWord(machine, 0x200, Asm("*50, uj 1001"));
+        WriteWord(machine, 0x201, Asm("uj 1001, uj 1001"));
+        // Guest vector for E50 is 0x140 + 0x28 = 0x168. The handler stops:
+        // reaching 0x168 proves the guest vector, not a host math shortcut.
+        WriteWord(machine, 0x168, Asm("stop, stop"));
+        machine.Cpu.A = Word48.FromDouble(12345);
+        var trace = new List<string>();
+        machine.Cpu.InstructionTrace = r =>
+        {
+            if (trace.Count < 20)
+                trace.Add($"K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} op={r.Instruction.Opcode}");
+        };
+        machine.Cpu.StartAt(0x200);
+
+        Assert.IsNull(machine.Cpu.ExtracodeDispatch);
+        Assert.IsFalse(machine.UsesHostedSupervisorServices);
+        var before = machine.ModelTicks;
+        var result = machine.RunInstructions(200);
+        Assert.IsTrue(result.Outcome.Stopped, result.Outcome + " Trace: " + string.Join("; ", trace));
+        Assert.AreEqual(0x168U, machine.Cpu.K, "The guest E50 vector must execute, not a host math shortcut.");
+        Assert.IsTrue(machine.ModelTicks > before, result.Outcome.ToString());
+    }
+
+    [TestMethod]
     public void CpuExecutedDeviceInstructionsResumeTheRightHalf()
     {
         var machine = MachineCore.CreateNativeDubna128K();

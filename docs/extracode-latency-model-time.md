@@ -78,18 +78,18 @@ extracodes always report 0 ticks because they are synchronous.
 
 ## 5. Native cold-boot measurements
 
-`tools/NativeBootProbe --media <os-dubna/BUILD/data/base>` (the three pristine
-SIMH images) produced:
+`tools/NativeBootProbe --config examples/machines/native-dubna-media.json`
+(media roles come only from the config; no image filename is hardcoded):
 
 * Clear page 0 via ТР1–ТР3: STOP, 3,072 instructions.
 * Program 9 from drum 25: STOP, 524,483 instructions, **32 completed drum-2
   transfers** (then DD itself issues the remaining transfers; total observed
   35).
 * Dispatcher start at octal 1000 succeeds; DD reaches the page-verify/checksum
-  region around octal `0o25646` and then the `0o0B2..0o0B4` loop. No banner,
-  `!!!`, date or `T` was captured in the tested 2,000,000-tick run.
-  `hardwareOsBootProven=false`; this is **not** M1 and not a native OS boot
-  proof.
+  region around octal `0o25646`, then calls `0o72663` (page 29), which contains
+  data/zero rather than the expected overlay and stops on instruction control.
+  No banner, `!!!`, date or `T` was captured. `hardwareOsBootProven=false`; this
+  is **not** M1 and not a native OS boot proof.
 
 The C# native path is a faithful CPU/device/panel experiment, but the console
 dialog and the DD checksum/device wait are not yet complete in this reference.

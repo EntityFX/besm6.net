@@ -50,7 +50,7 @@ public sealed partial class WorkerSession
                 throw new InvalidDataException("Machine attachments must use uploaded session media-<id>.bin files.");
         }
         _standalone = true; _machineCommand = command; _standaloneStatistics = null; _loader = null;
-        _machine = configuration.CreateMachine(command.MachineModel == "supervisor-hardware" ? MachineExecutionModel.Hardware : MachineExecutionModel.Functional);
+        _machine = configuration.CreateMachine(command.MachineModel is "supervisor-hardware" or "native" ? MachineExecutionModel.Hardware : MachineExecutionModel.Functional);
         AttachDeviceSinks();
         _machine.SupervisorIo!.ConsoleOutput += (_, value) => _output.Append("terminal", ((char)value).ToString());
         _machine.SupervisorIo.SerialOutput += (_, value) => _output.Append("terminal", ((char)value).ToString());

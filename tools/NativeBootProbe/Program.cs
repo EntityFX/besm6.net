@@ -4,29 +4,46 @@ using Besm6.Runtime;
 using Besm6.Runtime.Execution;
 using Besm6.Runtime.Loading;
 
-var media = Environment.GetEnvironmentVariable("BESM6_OSDUBNA_IMAGES");
+var configPath = "examples/machines/native-dubna-media.json";
 long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
 ulong timerPeriod = 4_000, serialPeriod = 8;
-string? keys = null; bool trace = false;
+string? keys = null; bool trace = false; bool tail = false;
+int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
-        case "--media": media = args[++i]; break;
+        case "--config": configPath = args[++i]; break;
         case "--limit": limit = long.Parse(args[++i]); break;
         case "--clock-mhz": clockMhz = double.Parse(args[++i]); break;
         case "--timer": timerPeriod = ulong.Parse(args[++i]); break;
         case "--serial": serialPeriod = ulong.Parse(args[++i]); break;
         case "--keys": keys = args[++i]; break;
         case "--trace": trace = true; break;
+        case "--tail": tail = true; break;
+        case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
+        case "--dump-count": dumpCount = int.Parse(args[++i]); break;
+        case "--dump-early": dumpEarly = true; break;
         default: throw new ArgumentException($"Unknown option {args[i]}");
     }
 }
 
+var configuration = MachineJobConfiguration.Load(configPath);
 var machine = MachineCore.CreateNativeDubna128K();
 var boot = new NativeDubnaBoot(machine);
-if (media is not null) boot.AttachMedia(media);
+var mediaResolutions = boot.AttachMedia(configuration);
+var ioLog = new Queue<string>();
+machine.SupervisorIo!.DrumTransfer += (controller, zone, address, read) =>
+{
+    ioLog.Enqueue($"drum{controller + 1} {(read ? "read" : "write")} zone=0{zone:X} mem=0{address:X}");
+    if (ioLog.Count > 60) ioLog.Dequeue();
+};
+machine.SupervisorIo.DiskTransfer += (controller, zone, address, read) =>
+{
+    ioLog.Enqueue($"disk{controller + 3} {(read ? "read" : "write")} zone=0{zone:X} mem=0{address:X}");
+    if (ioLog.Count > 60) ioLog.Dequeue();
+};
 boot.PowerOn();
 int traced = 0;
 Action<Besm6.Architecture.Machine.InstructionTraceRecord>? traceSink = null;
@@ -39,11 +56,27 @@ if (trace) traceSink = r =>
 var clear = boot.ClearPageZero();
 if (trace) { traced = 0; machine.Cpu.InstructionTrace = traceSink; }
 var program9 = boot.RunProgram9();
+if (dumpEarly)
+    for (int address = dumpStart; address < dumpStart + dumpCount; address++)
+    {
+        ulong value = machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).Data.Value;
+        Console.Error.WriteLine($"[early] 0{address:X4} raw=0{machine.MappedMemory.PhysicalMemory.ReadRaw((uint)address).RawValue:X} " +
+            Besm6.Assembler.Disassembly.Disassembler.DisasmWord(value));
+    }
 boot.LoadSwitchRegisters();
 boot.PatchDiscChecksum();
 boot.StartDispatcher();
 boot.ConfigureConsole(serialPeriod, timerPeriod);
 if (keys is not null) boot.TypeLine(keys);
+var tailRing = new Queue<string>();
+if (tail)
+    machine.Cpu.InstructionTrace = r =>
+    {
+        tailRing.Enqueue($"K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
+            $"op={r.Instruction.Opcode} raw=0{r.RawInstruction:X6} A=0{r.Before.A.Value:X} " +
+            $"M4=0{r.Before.M[4]:X} M14=0{r.Before.M[14]:X} afterK=0{r.After.K:X4}");
+        if (tailRing.Count > 120) tailRing.Dequeue();
+    };
 
 long reported = 0;
 var result = boot.Run(limit, count =>
@@ -54,6 +87,11 @@ var result = boot.Run(limit, count =>
         $"out={boot.SerialBytes.Count} transfers={machine.SupervisorIo!.CompletedTransfers}+{machine.SupervisorIo.CompletedDrumTransfers} " +
         $"A=0{machine.Cpu.A.Value:X} M4=0{machine.Cpu.GetM(4):X} M14=0{machine.Cpu.GetM(14):X}");
 });
+if (tail && result.ErrorMessage is not null)
+{
+    foreach (string line in tailRing) Console.Error.WriteLine("[tail] " + line);
+    foreach (string line in ioLog) Console.Error.WriteLine("[io] " + line);
+}
 
 var latency = machine.SupervisorIo!.Latency.Snapshot().Select(sample => new
 {
@@ -67,11 +105,26 @@ var report = new
 {
     mode = "csharp-native-dubna-cold-boot",
     honesty = "MODELED emulated time in scheduler ticks; not hardware timing, P&R or fmax",
-    mediaAttached = boot.DrumsAttached, disk9Attached = boot.Disk9Attached,
+    config = Path.GetFullPath(configPath),
+    discoveredMediaDirectory = NativeDubnaBoot.FindOsDubnaMediaDirectory(),
+    mediaAttached = boot.DrumsAttached, disksAttached = boot.DisksAttached,
+    mediaResolutions,
     clear = new { clear.Stopped, clear.Instructions, clear.K, clear.ErrorMessage },
     program9 = new { program9.Stopped, program9.Instructions, program9.K, program9.ErrorMessage,
         drumTransfers = machine.SupervisorIo.CompletedDrumTransfers },
     run = new { result.Stopped, result.LimitExceeded, result.Instructions, result.K, result.ErrorMessage },
+    supervisor = new { mode = machine.Cpu.Supervisor?.Mode.ToString(),
+        rp = Enumerable.Range(0, 32).Select(page => machine.MappedMemory!.Assignment.GetPhysicalPage((uint)page)).ToArray(),
+        rz = machine.MappedMemory!.Assignment.OperandProtectionMask },
+    faultWord = machine.MappedMemory is { } mm
+        ? new { k = machine.Cpu.K, physical = mm.Assignment.GetPhysicalPage((uint)((machine.Cpu.K >> 10) & 31)) * 1024 + (machine.Cpu.K & 1023),
+            raw50 = mm.PhysicalMemory.ReadRaw(mm.Assignment.GetPhysicalPage((uint)((machine.Cpu.K >> 10) & 31)) * 1024 + (machine.Cpu.K & 1023)).RawValue }
+        : null,
+    directFaultWord = machine.MappedMemory is { } dm
+        ? new { address = (uint)((machine.Cpu.K & 0x7FFF) + 0),
+            raw50 = dm.PhysicalMemory.ReadRaw((uint)(machine.Cpu.K & 0x7FFF)).RawValue,
+            status = machine.Cpu.Supervisor?.Status.EncodedControls }
+        : null,
     cpu = new { k = machine.Cpu.K, rightHalf = machine.Cpu.RightInstruction,
         a = machine.Cpu.A.Value, y = machine.Cpu.Y.Value },
     modelTicks = machine.ModelTicks,
@@ -87,6 +140,12 @@ var report = new
     loopWords = Enumerable.Range(0xB0, 0x18).Select(address => new { address,
         raw50 = machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).RawValue,
         data = machine.MappedMemory.PhysicalMemory.ReadRaw((uint)address).Data.Value }).ToArray(),
+    dumpWords = Enumerable.Range(dumpStart, dumpCount).Select(address => new { address,
+        raw50 = machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).RawValue,
+        data = machine.MappedMemory.PhysicalMemory.ReadRaw((uint)address).Data.Value }).ToArray(),
+    dumpDisasm = Enumerable.Range(dumpStart, dumpCount).Select(address =>
+        Besm6.Assembler.Disassembly.Disassembler.DisasmWord(
+            machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).Data.Value)).ToArray(),
     loopDisasm = Enumerable.Range(0xB0, 0x18).Select(address =>
         Besm6.Assembler.Disassembly.Disassembler.DisasmWord(
             machine.MappedMemory!.PhysicalMemory.ReadRaw((uint)address).Data.Value)).ToArray(),
