@@ -1,4 +1,3 @@
-using Besm6.Runtime.Encoding;
 using System.Buffers.Binary;
 using System.Numerics;
 
@@ -31,9 +30,10 @@ public sealed partial class SupervisorIoController
     }
 
     /// <summary>
-    /// Operator-console input. The guest's line parser accepts the Latin
-    /// lookalikes for letters; the exact digit encoding is still unresolved
-    /// (see the card-reader report), so this sends the host text unchanged.
+    /// tty25 is not configured as a plain Consul-254 in the reference
+    /// (boot-run.ini only sets unicode,authbs), so SIMH takes the VIDI/default
+    /// <c>vt_fix</c> branch: KOI-7 input with EVEN parity. The guest's output
+    /// is KOI-7 as well (the banner decodes with the KOI-7 table).
     /// </summary>
     private static byte ToConsoleByte(char character) => (byte)character;
 

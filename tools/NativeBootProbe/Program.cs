@@ -9,7 +9,7 @@ double clockMhz = ModelTime.DefaultClockMhz;
 ulong timerPeriod = 4_000, serialPeriod = 8;
 string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
-long cardBudget = 600_000_000;
+long cardBudget = 600_000_000; uint? startPc = null;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -29,6 +29,7 @@ for (int i = 0; i < args.Length; i++)
         case "--trace-disk": traceDisk = true; break;
         case "--run-card-job": runCardJob = true; break;
         case "--card-budget": cardBudget = long.Parse(args[++i]); break;
+        case "--start-pc": startPc = Convert.ToUInt32(args[++i], 8); break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
         case "--dump-count": dumpCount = int.Parse(args[++i]); break;
         case "--dump-early": dumpEarly = true; break;
@@ -138,6 +139,7 @@ if (dumpEarly)
 boot.LoadSwitchRegisters();
 boot.PatchDiscChecksum();
 boot.StartDispatcher();
+if (startPc is uint pc) machine.Cpu.StartAt(pc);
 boot.ConfigureConsole(serialPeriod, timerPeriod);
 if (keys is not null) boot.TypeLine(keys);
 if (dumpVjm)

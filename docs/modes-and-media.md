@@ -130,6 +130,21 @@ fires, so the card interpreter task is not dispatched. The reference
 `card-run.ini` uses the drum-25 DD for card jobs; the canonical drum-20 DD
 prints the full catalog but does not start the reader in this build.
 
+**Console encoding.** `boot-run.ini` only sets `tty25 unicode,authbs`, it does
+not put the line in `TTY_CONSUL_STATE`. SIMH's `consul_receive` therefore takes
+the VIDI/default `vt_fix` branch: KOI-7 bytes with **even** parity
+(`odd_parity(c) ? 0x80 : 0`), not a Consul-254 key. The native console types
+KOI-7/ASCII with even parity, and the guest sees `A1P` and `01В` correctly. The
+`*******` date echo and the `***` after `A1P` are the drum-20 DD's `TTANAL`
+responses in this build, not an input-code mismatch.
+
+**Drum-25.** `dubdrum2.bin` zone 0o240 (KUS `0140 1200`,
+`zone=(cmd&0o1774)>>2`) contains data, not the DD entry. Booting the loaded 32
+pages at `PC=0o200` halts at `K=0x142` after ~203k instructions. The reference
+first continues from the program-9 STOP (`K=5`) **without** the reset, then
+resets to `PC=0o200`; `NativeDubnaBoot` only performs the reset+`0o200` phase.
+That two-phase entry is the remaining drum-25 blocker.
+
 Native console milestone: the DD prints the **system catalog** and reaches the
 planner prompt (the reference's `ПЛАНИРОВЩИК`):
 
