@@ -67,6 +67,10 @@ void DumpPlannerMem(string phase)
         Console.Error.WriteLine($"[planner-mem:{phase}] 0{Convert.ToString((long)address, 8)} " +
             $"v=0o{Convert.ToString((long)machine.MappedMemory!.Read(address).Value, 8)} " +
             $"p=0o{Convert.ToString((long)machine.MappedMemory.PhysicalMemory.ReadRaw(address).Data.Value, 8)}");
+    // Drum/overlay source page 0o76000 (octal 76000 = physical 31744..31759).
+    for (uint address = 31744; address < 31760; address++)
+        Console.Error.WriteLine($"[planner-mem:{phase}] 0{Convert.ToString((long)address, 8)} " +
+            $"p=0o{Convert.ToString((long)machine.MappedMemory!.PhysicalMemory.ReadRaw(address).Data.Value, 8)}");
 }
 machine.SupervisorIo!.ConsoleOutput += (unit, value) =>
 {
