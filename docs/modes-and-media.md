@@ -110,8 +110,8 @@ invalidating the CPU BRZ/BRS buffers (SIMH behaviour).
 
 **Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
 are serialized rather than overlapped; no P&R timing; the native operator
-console's card order (`01В`) does not dispatch the card task in this DD build;
-tape is not modelled natively.
+console now accepts `A1P`/`01В`, but the DD still stops in the card-order path
+before issuing the VU control (see below); tape is not modelled natively.
 
 **Card reader (VU).** Two readers follow `BESM6/besm6_vu.c`: control on
 `033 0150/0151`, two columns per GRP sync on `04150/04154`, READY2 bits on
@@ -123,37 +123,56 @@ and [`examples/decks/hello.dub`](../examples/decks/hello.dub). The device is
 covered by `CardReaderFeedsDeckAndRaisesSyncAndEnd`; the probe drives the
 reference operator sequence with `--run-card-job`.
 
-The exact remaining blocker for a user program: on the valid **drum-20**
-image the DD reaches `ПЛАНИРОВЩИК`, the deck attaches (10 cards), the planner
-**reads the deposited switches correctly** (`TR3 = 0xFFFFFF000000`,
-`TR6 = 0xF0FFFF800070`), and the guest reads every `01В` byte
-(`[conrd] K=07BC8`), but it never issues `033 0150`. READY2 reads
-`0x480000` (`VU1_NOTREADY` clear, `VU1_FEED` set), the `A1P` order echoes
-`А1Р***` (an error response), and no `CardControl` event fires. The reference
-drum-20 path does the `d 3`/`d 6` deposits and `01В` successfully, so the
-remaining difference is the card-task/spooler dispatch after `A1P`, not the
-switch registers, the deck encoding or the drum-25 image.
+Operator transcript now reached on the native drum-25 path (pristine
+`data/base`, LF-only deck):
+
+```text
+ОИЯИ. ОС ДУБНА ОТ 04/04/89 Д1
+... САТАLО/8 W23
+!!!
+040489D
+04/04/89 Т=00.00.06
+Т
+...
+ПЛАНИРОВЩИК
+А1Р
+01В
+```
+
+The exact remaining blocker for a user program: on the valid **drum-25** image
+the DD reaches `ПЛАНИРОВЩИК`, the deck attaches (10 cards), the planner reads
+the deposited switches correctly (`TR3 = 0xFFFFFF000000`,
+`TR6 = 0xF0FFFF800070`), and `A1P`/`01В` are read and echoed **without `***`**
+(`[conrd] K=07BC8`), but the DD then executes `STOP` at `K=0x13C1` from the
+`Uza 0x13C1` at `K=0xF0B` because `A=0`. The reference reaches the same
+`Uza` with `A=0o250000`. The operand is the `Aux 0o7207` word at physical
+`0o207`: the C# has `0o1343006410000401`, the reference has
+`0o1343006310000401` — one 6-bit character (`0x34` `'T'` vs `0x33` `'S'`).
+That order/status word is the remaining difference; no `033 0150` (VU
+control), `CardControl`, `Ш01:`, `-КШ01-` or printer listing is produced yet.
+READY2 reads `0x480000` (`VU1_NOTREADY` clear, `VU1_FEED` set). The VU device
+itself is attached and unit-tested.
 
 **Console encoding.** `boot-run.ini` only sets `tty25 unicode,authbs`, it does
 not put the line in `TTY_CONSUL_STATE`. SIMH's `consul_receive` therefore takes
 the VIDI/default `vt_fix` branch: KOI-7 bytes with **even** parity
-(`odd_parity(c) ? 0x80 : 0`), not a Consul-254 key. The native console types
-KOI-7/ASCII with even parity, and the guest sees `A1P` and `01В` correctly. The
-`*******` date echo and the `***` after `A1P` are the drum-20 DD's `TTANAL`
-responses in this build, not an input-code mismatch.
+(`odd_parity(c) ? 0x80 : 0`), not a Consul-254 key. `vt_fix` maps Enter to
+**ETX (`0x03`)**, not CR; Cyrillic В is `unicode_to_koi7` **`0x77`**, not
+Latin `B` (`0x42`). The native console now applies that exact mapping, so the
+date is accepted (`04/04/89 Т=...`), `A1P` is accepted (no `***`) and `01В`
+is read. The earlier `*******`/`А1Р***` were wrong host bytes, not a DD
+response.
 
-**Drum-25.** The boot switches are the exact `boot_dubna-25.b6` values
-(TR7 `0000 0300 0140 1200`; the earlier `0000 0000 0140 1200` was the
-program-9 KUS). Entry `0o1000` is decimal 512 (`0x200`), already used. The
-checksum is **correct**: the DD's comparison at `K=0x2B08` gives
-`A == KC0 == 0xD79DE9F17167`, `xor=0`. The 48-bit data words of the loaded
-32 pages match `dubdrum2` zone 0o240 exactly outside the 8/16 service-word
-overlap, so neither tags nor a stale image cause the checksum halt. The DD
-next runs `TESTTRAK` (`macro67.dd1:14485`, failure path `,33,52525B` at
-14699) over the ROLL/reserve tracks `0o100..0o477`; the 256-zone
-`dubdrum2.bin` has no data beyond zone 0o377, so the reserve-track test
-stops with `STOP 52525(15)`. That is the remaining external image/ROLL-track
-blocker.
+**Drum-25.** The reference boots the same pristine `data/base/dubdrum2.bin`;
+the image is valid. The C# TESTTRAK/ROLL halt was a host mapping bug, not an
+external image defect: `EnableMsDrumsFromDrum` stored the MS 21/22 source in
+`_msDrumImage`, but `TransferDrum` ignored it and looked up the (unattached)
+system disk 3 for controller 0, so the DD's TESTTRAK writes/reads never
+reached `dubdrum1`. `TransferDrum` now serves `_msDrumImage` for controller 0
+zones `0..0x7F`, and the -25 boot uses drum controller 1 as the MS source
+(`EnableMsDrumsFromDrum(0)`). With the fix the DD passes TESTTRAK and reaches
+`САТАLО/8 W23`/`ПЛАНИРОВЩИК` on the pristine image. The checksum at
+`K=0x2B08` still gives `A == KC0 == 0xD79DE9F17167`, `xor=0`.
 
 Native console milestone: the DD prints the **system catalog** and reaches the
 planner prompt (the reference's `ПЛАНИРОВЩИК`):

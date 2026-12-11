@@ -323,7 +323,15 @@ public sealed partial class SupervisorIoController
         MemoryWord50[]? image;
         int serviceOffset, dataOffset;
         DiskImage? disk = null;
-        if (_msDrumsFromDisk && controller == 0 && zone <= 0x7F)
+        if (_msDrumImage is not null && controller == 0 && zone <= 0x7F)
+        {
+            // The -25 boot models MS drums 21/22 on drum 0 itself (dubdrum1);
+            // the DD's TESTTRAK writes and reads those zones before use.
+            image = _msDrumImage;
+            serviceOffset = zone * ZoneWords + sector * 2;
+            dataOffset = zone * ZoneWords + 8 + sector * 256;
+        }
+        else if (_msDrumsFromDisk && controller == 0 && zone <= 0x7F)
         {
             disk = _disks[_msDiskUnit];
             if (disk is null)

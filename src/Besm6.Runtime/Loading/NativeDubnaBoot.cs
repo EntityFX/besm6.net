@@ -203,7 +203,10 @@ public sealed class NativeDubnaBoot
     {
         if (_experimentalDrum25)
         {
-            _machine.SupervisorIo!.EnableMsDrumsFromDrum(1);
+            // The -25 boot models MS drums 21/22 directly on drum controller 1
+            // (drum0 = data/dubdrum1.bin), which the reference TESTTRAK writes and
+            // reads as zones 0..63. Do not redirect them to the system disk.
+            _machine.SupervisorIo!.EnableMsDrumsFromDrum(0);
             return;
         }
         const ulong msBits = (1UL << 40) | (1UL << 41);

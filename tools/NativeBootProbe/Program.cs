@@ -7,7 +7,7 @@ var configPath = "examples/machines/native-dubna-media.json";
 long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
 ulong timerPeriod = 4_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 long cardBudget = 600_000_000; uint? startPc = null;
 for (int i = 0; i < args.Length; i++)
@@ -30,6 +30,8 @@ for (int i = 0; i < args.Length; i++)
         case "--run-card-job": runCardJob = true; break;
         case "--trace-checksum": traceChecksum = true; break;
         case "--trace-panel": tracePanel = true; break;
+        case "--trace-card": traceCard = true; break;
+        case "--trace-stop": traceStop = true; break;
         case "--card-budget": cardBudget = long.Parse(args[++i]); break;
         case "--start-pc": startPc = Convert.ToUInt32(args[++i], 8); break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
@@ -254,6 +256,33 @@ if (tracePanel)
             r.Instruction.Address is 3 or 6)
             Console.Error.WriteLine($"[panel] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} TR{r.Instruction.Address}=0x{r.After.A.Value:X}");
     };
+if (traceStop)
+    machine.Cpu.InstructionTrace = r =>
+    {
+        if (r.Before.K is >= 0xEBE and <= 0xF0C)
+            Console.Error.WriteLine($"[stop] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} " +
+                $"op={r.Instruction.Opcode} addr=0{r.Instruction.Address:X} reg={r.Instruction.Register} " +
+                $"A=0x{r.Before.A.Value:X} M6=0x{r.Before.M[6]:X} M14=0x{r.Before.M[14]:X} " +
+                $"v3566=0x{machine.MappedMemory!.Read(0x776).Value:X} v3570=0x{machine.MappedMemory.Read(0x778).Value:X}");
+    };
+if (traceCard)
+{
+    ulong lastReady2 = ulong.MaxValue;
+    machine.SupervisorIo!.CardControl += (reader, command) =>
+        Console.Error.WriteLine($"[card] K=0{machine.Cpu.K:X4} reader={reader} control=0{command:X}");
+    machine.SupervisorIo.CardColumn += (reader, column, register) =>
+        Console.Error.WriteLine($"[card] K=0{machine.Cpu.K:X4} reader={reader} column={column} reg=0{register:X}");
+    machine.SupervisorIo.ConsoleInputInjected += (channel, code) =>
+        Console.Error.WriteLine($"[conin] K=0{machine.Cpu.K:X4} ch={channel} code=0x{code:X2}");
+    machine.SupervisorIo.ConsoleInputRead += (channel, code) =>
+        Console.Error.WriteLine($"[conrd] K=0{machine.Cpu.K:X4} ch={channel} code=0x{code:X2}");
+    machine.SupervisorIo.Ready2Read += value =>
+    {
+        if (value == lastReady2) return;
+        lastReady2 = value;
+        Console.Error.WriteLine($"[ready2] K=0{machine.Cpu.K:X4} value=0{value:X}");
+    };
+}
 var tailRing = new Queue<string>();
 if (tail)
     machine.Cpu.InstructionTrace = r =>
@@ -269,15 +298,29 @@ LoadResult? cardResult = null;
 if (runCardJob)
 {
     boot.ConfigurePrinter(0);
+    // Reference printer timing (SIMH besm6_printer.c: 1.4 ms/shift, 1 ms/zero)
+    // at the 10 MHz model clock. The defaults (20 ticks) retire a line far too
+    // quickly for the DD's hammer/sync loop.
+    machine.SupervisorIo!.PrinterPulseTicks = 14_000;
+    machine.SupervisorIo.PrinterZeroTicks = 10_000;
     int state = 0;
     long total = 0, sentAt = 0;
-    const long chunk = 100_000;
+    const long chunk = 1_000_000;
     long budget = cardBudget;
+    long nextProgress = 1_000_000;
+    int idleChunks = 0;
     while (total < budget)
     {
         var step = boot.Run(chunk);
         total += step.Instructions;
         cardResult = step;
+        idleChunks = step.Instructions == 0 ? idleChunks + 1 : 0;
+        if (total >= nextProgress)
+        {
+            Console.Error.WriteLine($"[job] progress at {total}: state={state} console={boot.ConsoleBytes.Count} printer={boot.PrinterLines.Count} K=0{machine.Cpu.K:X4}");
+            Console.Error.Flush();
+            nextProgress = total + 1_000_000;
+        }
         string console = boot.ConsoleText;
         switch (state)
         {
@@ -303,17 +346,22 @@ if (runCardJob)
                 Console.Error.WriteLine($"[job] planner at {total}: sent A1P");
                 break;
             case 4 when console.Contains("А1Р") || total - sentAt > 5_000_000:
-                boot.TypeConsoleLine("01B");
+                boot.TypeConsoleLine("01\u0412");
                 state = 5;
                 Console.Error.WriteLine($"[job] at {total}: sent 01B (echo={(console.Contains("А1Р"))})");
                 break;
         }
         if (boot.PrinterLines.Count > 0 && total % 10_000_000 < chunk)
+        {
             Console.Error.WriteLine($"[job] printer lines={boot.PrinterLines.Count} last={boot.PrinterLines[^1].Trim()}");
+            Console.Error.Flush();
+        }
         if (step.ErrorMessage is not null ||
-            (state == 5 && boot.PrinterLines.Any(line => line.Contains("HELLO")))) break;
+            (state == 5 && boot.PrinterLines.Any(line => line.Contains("HELLO"))) ||
+            (state >= 4 && step.Stopped) || idleChunks >= 50) break;
     }
-    Console.Error.WriteLine($"[job] state={state} total={total} printerLines={boot.PrinterLines.Count} consoleBytes={boot.ConsoleBytes.Count}");
+    Console.Error.WriteLine($"[job] state={state} total={total} printerLines={boot.PrinterLines.Count} consoleBytes={boot.ConsoleBytes.Count} stopped={cardResult?.Stopped} idle={idleChunks}");
+    Console.Error.Flush();
 }
 var result = cardResult ?? boot.Run(limit, count =>
 {

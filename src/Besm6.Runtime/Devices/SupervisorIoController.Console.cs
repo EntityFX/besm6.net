@@ -23,19 +23,63 @@ public sealed partial class SupervisorIoController
         if (charTicks == 0) throw new ArgumentOutOfRangeException(nameof(charTicks));
         foreach (char character in text)
         {
-            _consoleInputQueue[channel].Enqueue(ToConsoleByte(character));
+            int code = ToConsoleByte(character);
+            if (code >= 0) _consoleInputQueue[channel].Enqueue((byte)code);
         }
         _consoleTypeTicks[channel] = charTicks;
         ScheduleConsoleTyping(channel);
     }
 
     /// <summary>
-    /// tty25 is not configured as a plain Consul-254 in the reference
-    /// (boot-run.ini only sets unicode,authbs), so SIMH takes the VIDI/default
-    /// <c>vt_fix</c> branch: KOI-7 input with EVEN parity. The guest's output
-    /// is KOI-7 as well (the banner decodes with the KOI-7 table).
+    /// tty25 runs the UTF-8 path: getsym -> vt_kbd_input_unicode ->
+    /// unicode_to_koi7; consul_receive then applies vt_fix and even parity.
+    /// Enter is ETX (003), not CR; Cyrillic В is KOI-7 0x77.
     /// </summary>
-    private static byte ToConsoleByte(char character) => (byte)character;
+    private static int ToConsoleByte(char character)
+    {
+        if (character is '\r' or '\n') return 0x03; // vt_fix: ETX is Enter
+        int value = character;
+        if (value <= 0x5F) return value;
+        if (value >= 'a' && value <= 'z') return value + 'Z' - 'z';
+        return UnicodeToKoi7(value);
+    }
+
+    private static int UnicodeToKoi7(int value) => value switch
+    {
+        0x007F => 0x7F,
+        0x0410 or 0x0430 => 0x61,
+        0x0411 or 0x0431 => 0x62,
+        0x0412 or 0x0432 => 0x77,
+        0x0413 or 0x0433 => 0x67,
+        0x0414 or 0x0434 => 0x64,
+        0x0415 or 0x0435 => 0x65,
+        0x0416 or 0x0436 => 0x76,
+        0x0417 or 0x0437 => 0x7A,
+        0x0418 or 0x0438 => 0x69,
+        0x0419 or 0x0439 => 0x6A,
+        0x041A or 0x043A => 0x6B,
+        0x041B or 0x043B => 0x6C,
+        0x041C or 0x043C => 0x6D,
+        0x041D or 0x043D => 0x6E,
+        0x041E or 0x043E => 0x6F,
+        0x041F or 0x043F => 0x70,
+        0x0420 or 0x0440 => 0x72,
+        0x0421 or 0x0441 => 0x73,
+        0x0422 or 0x0442 => 0x74,
+        0x0423 or 0x0443 => 0x75,
+        0x0424 or 0x0444 => 0x66,
+        0x0425 or 0x0445 => 0x68,
+        0x0426 or 0x0446 => 0x63,
+        0x0427 or 0x0447 => 0x7E,
+        0x0428 or 0x0448 => 0x7B,
+        0x0429 or 0x0449 => 0x7D,
+        0x042B or 0x044B => 0x79,
+        0x042C or 0x044C => 0x78,
+        0x042D or 0x044D => 0x7C,
+        0x042E or 0x044E => 0x60,
+        0x042F or 0x044F => 0x71,
+        _ => -1
+    };
 
     private void ScheduleConsoleTyping(int channel)
     {
