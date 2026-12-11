@@ -146,10 +146,15 @@ the deposited switches correctly (`TR3 = 0xFFFFFF000000`,
 (`[conrd] K=07BC8`), but the DD then executes `STOP` at `K=0x13C1` from the
 `Uza 0x13C1` at `K=0xF0B` because `A=0`. The reference reaches the same
 `Uza` with `A=0o250000`. The operand is the `Aux 0o7207` word at physical
-`0o207`: the C# has `0o1343006410000401`, the reference has
-`0o1343006310000401` — one 6-bit character (`0x34` `'T'` vs `0x33` `'S'`).
-That order/status word is the remaining difference; no `033 0150` (VU
-control), `CardControl`, `Ш01:`, `-КШ01-` or printer listing is produced yet.
+`0o207`. It is not a fixed device constant: the low bytes are the DD's
+operator/status timestamp text, e.g. the reference `.03 ` = `0x2E3033200101`
+and the C# `.04 ` / `.06 ` = `0x2E3034200101` / `0x2E3036200101`. The
+differing character is the **seconds digit** of the guest clock. The C# guest
+clock reaches the planner at `00.00.04`/`00.00.06`, the reference at
+`00.00.03`; the card order is rejected because that timestamp/status word is
+different. This is a model-time/timer alignment issue, not a drum, deck,
+console-code or VU-device defect. No `033 0150` (VU control), `CardControl`,
+`Ш01:`, `-КШ01-` or printer listing is produced yet.
 READY2 reads `0x480000` (`VU1_NOTREADY` clear, `VU1_FEED` set). The VU device
 itself is attached and unit-tested.
 

@@ -7,7 +7,7 @@ var configPath = "examples/machines/native-dubna-media.json";
 long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
 ulong timerPeriod = 4_000, serialPeriod = 8;
-string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false;
+string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false; bool trace207 = false;
 int dumpStart = 0x2B30, dumpCount = 96; bool dumpEarly = false;
 long cardBudget = 600_000_000; uint? startPc = null;
 for (int i = 0; i < args.Length; i++)
@@ -32,6 +32,7 @@ for (int i = 0; i < args.Length; i++)
         case "--trace-panel": tracePanel = true; break;
         case "--trace-card": traceCard = true; break;
         case "--trace-stop": traceStop = true; break;
+        case "--trace-w207": trace207 = true; break;
         case "--card-budget": cardBudget = long.Parse(args[++i]); break;
         case "--start-pc": startPc = Convert.ToUInt32(args[++i], 8); break;
         case "--dump-start": dumpStart = Convert.ToInt32(args[++i], 8); break;
@@ -126,6 +127,18 @@ if (traceDisk)
         Console.Error.WriteLine($"[ready2] K=0{machine.Cpu.K:X4} value=0{value:X}");
     machine.SupervisorIo.ConsoleOutput += (channel, value) =>
         Console.Error.WriteLine($"[console] K=0{machine.Cpu.K:X4} ch={channel} ch='{(char)(value & 0x7F)}' 0x{value:X2}");
+}
+if (trace207)
+{
+    ulong last207 = machine.MappedMemory!.PhysicalMemory.ReadRaw(0x87).Data.Value;
+    machine.Cpu.InstructionTrace = r =>
+    {
+        ulong now = machine.MappedMemory.PhysicalMemory.ReadRaw(0x87).Data.Value;
+        if (now == last207) return;
+        Console.Error.WriteLine($"[w207] K=0{r.Before.K:X4} H={(r.Before.IsRightHalf ? 1 : 0)} op={r.Instruction.Opcode} " +
+            $"addr=0{r.Instruction.Address:X} A=0x{r.Before.A.Value:X} old=0o{last207:X} new=0o{now:X}");
+        last207 = now;
+    };
 }
 boot.PowerOn();
 int traced = 0;
