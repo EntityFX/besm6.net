@@ -36,12 +36,12 @@ var ioLog = new Queue<string>();
 machine.SupervisorIo!.DrumTransfer += (controller, zone, address, read) =>
 {
     ioLog.Enqueue($"drum{controller + 1} {(read ? "read" : "write")} zone=0{zone:X} mem=0{address:X}");
-    if (ioLog.Count > 60) ioLog.Dequeue();
+    if (ioLog.Count > 2000) ioLog.Dequeue();
 };
 machine.SupervisorIo.DiskTransfer += (controller, zone, address, read) =>
 {
     ioLog.Enqueue($"disk{controller + 3} {(read ? "read" : "write")} zone=0{zone:X} mem=0{address:X}");
-    if (ioLog.Count > 60) ioLog.Dequeue();
+    if (ioLog.Count > 2000) ioLog.Dequeue();
 };
 boot.PowerOn();
 int traced = 0;
