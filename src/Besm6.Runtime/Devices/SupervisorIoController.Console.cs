@@ -24,10 +24,12 @@ public sealed partial class SupervisorIoController
         if (!_consoleConnected[channel]) return; // No connected device can assert a completion signal.
         if (_consolePending[channel] is not null) throw new InvalidOperationException("Parallel console output is already pending.");
         ConsoleOutput?.Invoke(channel, (byte)(value & 127));
+        ulong start = _scheduler.Now;
         _consolePending[channel] = ScheduleIo(IoEventKind.Console, CompletionDelayTicks, () =>
         {
             _consolePending[channel] = null;
             _peripheral |= 1U << (9 - channel);
+            _latency.Record(channel == 0 ? "console1" : "console2", _scheduler.Now - start);
             NotifyInterrupts();
         });
     }

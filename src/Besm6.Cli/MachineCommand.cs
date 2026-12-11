@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Besm6.Processor.Cpu;
 using Besm6.Runtime.Configuration;
+using Besm6.Runtime.Execution;
 using Besm6.Runtime.Loading;
 using Besm6.Runtime.Machine;
 
@@ -62,6 +63,9 @@ public sealed class MachineCommand : ICommand
                 state = new { k = state.K, a = state.A.Value, y = state.Y.Value, r = state.R,
                     c = state.C, rightHalf = state.RightInstruction, m = Enumerable.Range(0, 16).Select(state.GetM).ToArray() },
                 functionalTicks = machine.Clock.Tick,
+                modelTicks = machine.ModelTicks,
+                modelSecondsAt10Mhz = ModelTime.TicksToSeconds(machine.ModelTicks, ModelTime.DefaultClockMhz),
+                deviceLatency = machine.SupervisorIo?.Latency.Snapshot(),
                 hardwareNanoseconds = machine.ExecutionModel == MachineExecutionModel.Hardware ? machine.HardwareTimeline.Now.Nanoseconds : (ulong?)null,
                 statistics = result.Statistics,
                 registers = detailed ? machine.InspectRegisters() : null,

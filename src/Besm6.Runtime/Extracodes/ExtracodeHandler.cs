@@ -17,6 +17,10 @@ public sealed class ExtracodeHandler : IDisposable
     private readonly HostedClockService _clock = new();
     private readonly HostedExtracodeTrace _trace = new();
     private readonly HostedHangDetector _hang = new();
+    private readonly Execution.ModelLatencyTracker _latency = new();
+    /// <summary>Modeled latency of host-serviced extracodes in scheduler ticks.</summary>
+    public Execution.ModelLatencyTracker Latency => _latency;
+    internal Func<ulong>? ModelTimeSource { get; set; }
     public bool UseWallClock { get => _clock.UseWallClock; set => _clock.UseWallClock = value; }
     internal Func<double>? GuestTimeSeconds { get => _clock.GuestTimeSeconds; set => _clock.GuestTimeSeconds = value; }
     public bool HangDetect { get => _hang.Enabled; set => _hang.Enabled = value; }
@@ -51,72 +55,81 @@ public sealed class ExtracodeHandler : IDisposable
         _hang.Observe(call.Code, _registers.K);
         Extracode code = call.Code;
         uint aex = call.EffectiveAddress;
-        switch (code)
+        ulong start = ModelTimeSource?.Invoke() ?? 0;
+        try
         {
-            case Extracode.E50:
-                _math.E50();
-                return true;
-            case Extracode.E51:
-                _math.E51();
-                return true;
-            case Extracode.E52:
-                _math.E52();
-                return true;
-            case Extracode.E53:
-                _math.E53();
-                return true;
-            case Extracode.E54:
-                _math.E54();
-                return true;
-            case Extracode.E55:
-                _math.E55();
-                return true;
-            case Extracode.E56:
-                _math.E56();
-                return true;
-            case Extracode.E57:
-                _storage.E57();
-                return true;
-            case Extracode.E61:
-                _terminal.E61();
-                return true;
-            case Extracode.E63:
-                _system.E63();
-                return true;
-            case Extracode.E64:
-                _print.E64(aex);
-                return true;
-            case Extracode.E65:
-                _system.E65();
-                return true;
-            case Extracode.E67:
-                _system.E67();
-                return true;
-            case Extracode.E70:
-                _storage.E70();
-                return true;
-            case Extracode.E71:
-                _terminal.E71();
-                return true;
-            case Extracode.E72:
-                _system.E72();
-                return true;
-            case Extracode.E73:
-                return true;
-            case Extracode.E74:
-                throw new ProcessorException("");
-            case Extracode.E75:
-                _system.E75();
-                return true;
-            case Extracode.E76:
-                _system.E76();
-                return true;
-            case Extracode.E20:
-                return true;
-            case Extracode.E21:
-                return true;
-            default:
-                return false;
+            switch (code)
+            {
+                case Extracode.E50:
+                    _math.E50();
+                    return true;
+                case Extracode.E51:
+                    _math.E51();
+                    return true;
+                case Extracode.E52:
+                    _math.E52();
+                    return true;
+                case Extracode.E53:
+                    _math.E53();
+                    return true;
+                case Extracode.E54:
+                    _math.E54();
+                    return true;
+                case Extracode.E55:
+                    _math.E55();
+                    return true;
+                case Extracode.E56:
+                    _math.E56();
+                    return true;
+                case Extracode.E57:
+                    _storage.E57();
+                    return true;
+                case Extracode.E61:
+                    _terminal.E61();
+                    return true;
+                case Extracode.E63:
+                    _system.E63();
+                    return true;
+                case Extracode.E64:
+                    _print.E64(aex);
+                    return true;
+                case Extracode.E65:
+                    _system.E65();
+                    return true;
+                case Extracode.E67:
+                    _system.E67();
+                    return true;
+                case Extracode.E70:
+                    _storage.E70();
+                    return true;
+                case Extracode.E71:
+                    _terminal.E71();
+                    return true;
+                case Extracode.E72:
+                    _system.E72();
+                    return true;
+                case Extracode.E73:
+                    return true;
+                case Extracode.E74:
+                    throw new ProcessorException("");
+                case Extracode.E75:
+                    _system.E75();
+                    return true;
+                case Extracode.E76:
+                    _system.E76();
+                    return true;
+                case Extracode.E20:
+                    return true;
+                case Extracode.E21:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        finally
+        {
+            ulong end = ModelTimeSource?.Invoke() ?? start;
+            _latency.Record(code.ToString(), end - start);
         }
     }
 

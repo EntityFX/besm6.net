@@ -106,10 +106,21 @@ namespace Besm6.Runtime.Execution
 
         public void InstallHook()
         {
+            if (Routing == ExtracodeRouting.Guest)
+            {
+                if (_machine.UsesHostedSupervisorServices)
+                    throw new InvalidOperationException("Guest-owned extracodes require a native supervisor machine, not hosted services.");
+                // Leave the dispatch slot empty: DispatchSupervisor enters the
+                // guest vector 0o140 + opcode for э50..э77 and long э20/э21.
+                _machine.Cpu.ExtracodeDispatch = null;
+                return;
+            }
             _machine.Cpu.ExtracodeDispatch =
                 (_extracode ?? throw new InvalidOperationException("No hosted extracode handler.")).Handle;
             _hostedSupervisor?.Prepare();
         }
+
+        public ExtracodeRouting Routing { get; set; } = ExtracodeRouting.Hosted;
 
         public LoadResult Run()
         {
