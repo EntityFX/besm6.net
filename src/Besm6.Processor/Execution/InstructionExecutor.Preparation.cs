@@ -56,6 +56,7 @@ public sealed partial class InstructionExecutor
         {
             var supervisor = _processor.Supervisor;
             if (supervisor?.Io is { PendingExternalInterrupts: not 0 } &&
+                !_state.IsRightHalf &&
                 (supervisor.Status.Flags & ControlUnitFlags.ExternalInterruptsBlocked) == 0)
                 supervisor.EnterExternal();
             _preparationStart = _state.K; _preparationRight = _state.IsRightHalf;

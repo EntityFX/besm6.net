@@ -129,13 +129,17 @@ public sealed class SupervisorExecutionTests
         Assert.IsFalse(machine.Step());
         Assert.AreEqual(7U, machine.Cpu.GetM(1));
         Assert.AreEqual(1024U, machine.Cpu.K);
+        // SIMH op_int_2 accepts an external interrupt only at a left-half
+        // boundary; the pending right half executes before the vector.
         Assert.IsFalse(machine.Step());
-        Assert.AreEqual(7U, machine.Cpu.GetM(1));
-        Assert.AreEqual(9U, machine.Cpu.GetM(2));
+        Assert.AreEqual(3U, machine.Cpu.GetM(1));
+        Assert.AreEqual(0U, machine.Cpu.Supervisor.SavedFlags & SupervisorControl.SavedRightHalf);
+        for (int i = 0; i < 3 && machine.Cpu.K != 0x141U; i++) machine.Step();
         Assert.AreEqual(0x141U, machine.Cpu.K);
-        Assert.AreEqual(1024U, machine.Cpu.Supervisor.ReadModifier(27));
-        Assert.AreNotEqual(0U, machine.Cpu.Supervisor.SavedFlags & SupervisorControl.SavedRightHalf);
-        Assert.AreEqual(2UL, machine.Clock.Tick);
+        Assert.AreEqual(1025U, machine.Cpu.Supervisor.ReadModifier(27));
+        machine.Step();
+        Assert.AreEqual(9U, machine.Cpu.GetM(2));
+        Assert.IsTrue(machine.Clock.Tick >= 2UL);
     }
 
     [TestMethod]

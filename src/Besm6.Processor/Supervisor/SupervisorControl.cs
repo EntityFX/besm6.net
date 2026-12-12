@@ -195,7 +195,11 @@ public sealed class SupervisorControl : ISupervisorControl
     public void EnterExternal()
     {
         TraceEntry("external", 0);
-        _special[23] = CaptureFlags();
+        // SIMH op_int_2: SPSW keeps the PSW address-control bits, the current
+        // supervisor mode and MOD_RK. It does not save the right-half flag,
+        // because external interrupts are accepted only at a left-half boundary.
+        _special[23] = CaptureStatusAndSupervisor() |
+            (_state.CActive ? SavedAddressModification : 0);
         _special[27] = _state.K & 0x7FFF;
         Enter(0x141, SupervisorMode.Interrupt);
     }

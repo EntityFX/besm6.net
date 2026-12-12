@@ -264,7 +264,11 @@ public sealed class HardwareSupervisorIoTests
         Assert.AreEqual(HardwareRunBoundary.InstructionLimit, model.AdvanceAutomaticTo(new(1200), 1).Boundary); Assert.AreEqual(7U, cpu.GetM(1));
         machine.HardwareTimeline.AdvanceTo(new(1600)); machine.SupervisorIo.StopTimer();
         Assert.AreEqual(HardwareRunBoundary.InstructionLimit, model.AdvanceAutomaticTo(new(10000), 1).Boundary);
-        Assert.AreEqual(7U, cpu.GetM(1)); Assert.AreEqual(9U, cpu.GetM(2)); Assert.AreEqual(0x141U, cpu.K); Assert.AreEqual(0UL, machine.Clock.Tick);
+        Assert.AreEqual(3U, cpu.GetM(1));
+        Assert.AreEqual(HardwareRunBoundary.InstructionLimit, model.AdvanceAutomaticTo(new(20000), 1).Boundary);
+        Assert.AreEqual(0x141U, cpu.K);
+        model.AdvanceAutomaticTo(new(30000), 1);
+        Assert.AreEqual(9U, cpu.GetM(2)); Assert.AreEqual(0UL, machine.Clock.Tick);
     }
     [TestMethod]
     [DataRow(0U)] [DataRow(31U)]
