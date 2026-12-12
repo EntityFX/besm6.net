@@ -137,6 +137,14 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
         _interruptChanged = externalInterruptChanged ?? throw new ArgumentNullException(nameof(externalInterruptChanged));
     }
 
+    /// <summary>SIMH disk_reset: both modeled KMD channels are free after a
+    /// device reset. GRP is otherwise left at zero until the guest acts.</summary>
+    public void Reset()
+    {
+        _interrupts = Channel3Free | Channel4Free;
+        NotifyInterrupts();
+    }
+
     public Word48 ReadRegister(uint register) => register is 31 or 159
         ? new(_interrupts) : throw Unsupported("register read", register);
 
@@ -302,7 +310,8 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
         // PRP pending is an external-interrupt source, but it is not a live
         // bit of GRP. SIMH op_int_2 latches GRP_SLAVE only when the CPU
         // actually accepts the external interrupt; a normal REG 037 read sees
-        // only GRP.
+        // only GRP. OS Dubna masks REG 037 into its task word, so exposing
+        // PRP continuously changes the selected task slot.
         _interruptChanged();
     }
 

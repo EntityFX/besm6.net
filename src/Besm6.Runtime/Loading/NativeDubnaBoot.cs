@@ -153,6 +153,7 @@ public sealed class NativeDubnaBoot
     public void PowerOn()
     {
         _machine.Reset();
+        _machine.SupervisorIo!.Reset();
         _memory.ResetAssignmentAndProtection();
         LoadSwitches();
         Pult.SelectProgram(0);
