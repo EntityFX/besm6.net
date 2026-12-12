@@ -46,6 +46,10 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     public ulong ExternalInterrupts => _interrupts;
     public ulong ExternalInterruptMask { get; private set; }
     public ulong PendingExternalInterrupts => _interrupts & ExternalInterruptMask;
+    /// <summary>PRP request pending against the 033 034 mask. It is an external
+    /// interrupt source like GRP, but it is not a bit of the main interrupt
+    /// register returned by REG 037 (Mod 0237).</summary>
+    public bool PendingPeripheralInterrupt => (_peripheral & _peripheralMask) != 0;
     public uint PeripheralInterrupts => _peripheral;
     public uint PeripheralInterruptMask => _peripheralMask;
     private ulong _completionDelayTicks = 20;
@@ -131,6 +135,14 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
         _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _interruptChanged = externalInterruptChanged ?? throw new ArgumentNullException(nameof(externalInterruptChanged));
+    }
+
+    /// <summary>SIMH disk_reset: both modeled KMD channels are free after a
+    /// device reset. GRP is otherwise left at zero until the guest acts.</summary>
+    public void Reset()
+    {
+        _interrupts = Channel3Free | Channel4Free;
+        NotifyInterrupts();
     }
 
     public Word48 ReadRegister(uint register) => register is 31 or 159
@@ -295,9 +307,19 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     /// <summary>Host console injection; guest acknowledgement is through PRP, not a read.</summary>
     private void NotifyInterrupts()
     {
-        if ((_peripheral & _peripheralMask) != 0) _interrupts |= PeripheralInterrupt;
-        else _interrupts &= ~PeripheralInterrupt;
+        // PRP pending is an external-interrupt source, but it is not a live
+        // bit of GRP. SIMH op_int_2 latches GRP_SLAVE only when the CPU
+        // actually accepts the external interrupt; a normal REG 037 read sees
+        // only GRP. OS Dubna masks REG 037 into its task word, so exposing
+        // PRP continuously changes the selected task slot.
         _interruptChanged();
+    }
+
+    /// <summary>SIMH op_int_2: a pending PRP request latches GRP_SLAVE on
+    /// external-interrupt entry so the handler can identify the cause.</summary>
+    public void LatchPeripheralInterrupt()
+    {
+        if ((_peripheral & _peripheralMask) != 0) _interrupts |= PeripheralInterrupt;
     }
     private static ulong ReadyMask(int index) => index == 0 ? Channel3Free : Channel4Free;
     private static uint FailureMask(int index) => index == 0 ? 16U : 8U;
