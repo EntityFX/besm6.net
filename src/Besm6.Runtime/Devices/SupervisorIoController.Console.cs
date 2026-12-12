@@ -227,6 +227,9 @@ public sealed partial class SupervisorIoController
         _consolePending[channel] = null;
         _consoleConnected[channel] = connected;
         _consoleInput[channel] = 0;
+        // SIMH tty_reset sets CONS_READY[0]=0o200 and CONS_READY[1]=0o40.
+        uint consoleReady = 1U << (7 - channel * 2);
+        if (connected) _ready2 |= consoleReady; else _ready2 &= ~consoleReady;
         _peripheral &= ~((1U << (9 - channel)) | (1U << (11 - channel)));
         if (connected) _peripheral |= 1U << (9 - channel);
         NotifyInterrupts();

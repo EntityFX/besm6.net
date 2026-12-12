@@ -209,7 +209,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             2072 => new(_peripheral & 0xFFF000), // 04030
             2060 or 2061 => new(_paperReaders[port - 2060].Register), // 04014/04015 FS byte
             2073 => new(_ready), // 04031: mixed positive FS/negative printer readiness
-            2076 => new((_peripheral & 0xFFF) | 0xFF), // 04034: wired unused low bits
+            2076 => new((_peripheral & 0xFFF) | 0x1F), // 04034: SIMH forced low bits 0..4
             2077 => new(_diskErrors | _drumErrors), // 04035
             2071 => new(ReadEsDrp()), // 04027: ДРП of both АЦПУ ЕС
             2104 or 2105 => new(ReadEsPrinter((int)(port - 2104))), // 04070/04071: АЦПУ ЕС state byte

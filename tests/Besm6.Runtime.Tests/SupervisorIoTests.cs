@@ -420,6 +420,17 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
+    public void ConsoleReadyBitsAndStatusLowBitsMatchSimh()
+    {
+        var (_, _, io) = Create();
+        io.ConfigureConsole(0);
+        io.ConfigureConsole(1);
+        Assert.AreNotEqual(0U, io.ReadDevice(2114).Value & 0x080); // CONS_READY[0] = 0o200
+        Assert.AreNotEqual(0U, io.ReadDevice(2114).Value & 0x020); // CONS_READY[1] = 0o40
+        Assert.AreEqual(0x1FU, io.ReadDevice(2076).Value & 0x3F);  // 04034 forced bits 0..4
+    }
+
+    [TestMethod]
     public void ConsoleCompletionAndInputUsePeripheralMaskAndEvenParity()
     {
         var (_, scheduler, io) = Create();

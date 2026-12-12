@@ -45,8 +45,8 @@ public sealed class NativeOsBootOptions
     /// <summary>Number of АЦПУ units to attach (0 = none, 1 = prn0, 2 = prn0+prn1).</summary>
     public int PrinterUnits { get; init; } = 1;
     /// <summary>Reference printer timing (SIMH besm6_printer.c) at the 10 MHz model clock.</summary>
-    public ulong PrinterPulseTicks { get; init; } = 14_000;
-    public ulong PrinterZeroTicks { get; init; } = 10_000;
+    public ulong PrinterPulseTicks { get; init; } = 1_400;
+    public ulong PrinterZeroTicks { get; init; } = 1_000;
     public ExecutionSpeed Speed { get; init; } = ExecutionSpeed.Max;
     /// <summary>Instruction budget for the operator phase; 0 uses <see cref="DefaultInstructionBudget"/>.</summary>
     public long InstructionBudget { get; init; }
@@ -172,27 +172,18 @@ public sealed class NativeOsBootSession
         Boot.PatchDiscChecksum();
         Boot.StartDispatcher();
         Boot.ConfigureConsole(_options.SerialPeriodTicks, _options.TimerPeriodTicks);
-        // SIMH disk_event/drum_event delay an exchange by 20 us. At the
-        // calibrated functional rate (32,000 ticks per 4 ms guest timer tick)
-        // that is 160 ticks; the 20-tick generic functional default completes
-        // the transfer 8x too early and raises CHAN3_DONE before the guest's
-        // A1P status snapshot.
-        Machine.SupervisorIo!.CompletionDelayTicks = 160;
+        // SIMH functional instruction-count calibration.
+        Machine.SupervisorIo!.CompletionDelayTicks = 20;
+        Machine.SupervisorIo.CardColumnTicks = 2_500;
         if (_options.PrinterUnits > 0)
         {
-            // The DD's hammer/sync loop needs the reference paper timing; the
-            // controller defaults retire a line before the guest observes it.
-            Machine.SupervisorIo!.PrinterPulseTicks = _options.PrinterPulseTicks;
-            Machine.SupervisorIo.PrinterZeroTicks = _options.PrinterZeroTicks;
-            // SIMH printer_reset/control uses SLOW_START=100 ms for the first
-            // cold start and FAST_START=1 ms after ribbon-off. The native OS
-            // checks the printer readiness/sync state, so keep the reference's
-            // motor ramp-up instead of pulsing immediately.
-            Machine.SupervisorIo.PrinterSlowStartTicks = 1_000_000; // 100 ms at 10 MHz
-            Machine.SupervisorIo.PrinterFastStartTicks = 10_000;    // 1 ms at 10 MHz
             Boot.ConfigurePrinter(0);
+            if (_options.PrinterUnits > 1) Boot.ConfigurePrinter(1);
+            Machine.SupervisorIo.PrinterPulseTicks = _options.PrinterPulseTicks;
+            Machine.SupervisorIo.PrinterZeroTicks = _options.PrinterZeroTicks;
+            Machine.SupervisorIo.PrinterSlowStartTicks = 100_000;
+            Machine.SupervisorIo.PrinterFastStartTicks = 1_000;
         }
-        if (_options.PrinterUnits > 1) Boot.ConfigurePrinter(1);
         _completedSteps.Add(new("dispatcher", true, false, 0, Machine.Cpu.K, null));
 
         _prepared = true;
