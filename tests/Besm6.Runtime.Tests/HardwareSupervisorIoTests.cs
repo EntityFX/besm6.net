@@ -190,8 +190,9 @@ public sealed class HardwareSupervisorIoTests
     {
         var machine = Machine(); var io = machine.SupervisorIo!; io.ConfigureConsole(0); io.WriteDevice(24, Word48.Zero);
         io.WriteDevice(28, new(1U << 9)); io.WriteRegister(30, new(SupervisorIoController.PeripheralInterrupt)); io.WriteDevice(124, new(17));
-        machine.HardwareTimeline.AdvanceTo(new(699)); Assert.AreEqual(0UL, io.PendingExternalInterrupts);
-        machine.HardwareTimeline.AdvanceTo(new(700)); Assert.AreEqual(SupervisorIoController.PeripheralInterrupt, io.PendingExternalInterrupts);
+        machine.HardwareTimeline.AdvanceTo(new(699)); Assert.IsFalse(io.PendingPeripheralInterrupt);
+        machine.HardwareTimeline.AdvanceTo(new(700)); Assert.IsTrue(io.PendingPeripheralInterrupt);
+        Assert.AreEqual(0UL, io.PendingExternalInterrupts);
         machine.UseFunctionalDeviceTiming(); Assert.IsFalse(io.UsesHardwareTiming);
     }
 

@@ -194,6 +194,7 @@ public sealed class SupervisorControl : ISupervisorControl
 
     public void EnterExternal()
     {
+        if (Io is { PendingPeripheralInterrupt: true }) Io.LatchPeripheralInterrupt();
         TraceEntry("external", 0);
         // SIMH op_int_2: SPSW keeps the PSW address-control bits, the current
         // supervisor mode and MOD_RK. It does not save the right-half flag,
