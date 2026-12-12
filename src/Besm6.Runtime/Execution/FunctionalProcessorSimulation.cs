@@ -1,7 +1,7 @@
 using Besm6.Processor.Execution;
-using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.Memory;
+using Besm6.Architecture.Supervisor;
 
 namespace Besm6.Runtime.Execution;
 
@@ -28,41 +28,45 @@ internal sealed class FunctionalProcessorSimulation
     }
 
     /// <summary>
-    /// Selected SIMH <c>set cpu idle=2</c>: recognize the Dubna dispatcher
-    /// delay loop (target: XTA/ARX, target+1: ATX/AEX, target+2: U1A target)
-    /// and advance the functional calendar to the next scheduled event instead
-    /// of executing millions of idle-loop instructions. The guest-visible
-    /// timer therefore advances by events, as the reference's sim_idle does.
+    /// Selected SIMH <c>set cpu idle=2</c>: recognize the Dubna dispatcher's
+    /// exact "ЖДУ" loop and advance the functional calendar to the next scheduled
+    /// event instead of executing the loop instruction by instruction.
+    /// besm6_cpu.c calls sim_idle only for
+    /// <c>RUU == 047 &amp;&amp; PC == 04440 &amp;&amp; RK == 067704440</c>, i.e. the
+    /// word 067704440 decoded as VLM/цикл 04440(15), executed as a left half in
+    /// extracode mode. Shape-compatible delay loops (for example the finite
+    /// pre-planner delay at 072172) are ordinary code and keep their own timing.
     /// </summary>
     internal bool EnableDubnaIdleSkip { get; set; }
-    /// <summary>Raised when the Dubna dispatcher's idle loop is recognized (SIMH sim_idle).</summary>
+    /// <summary>Raised only while the exact Dubna dispatcher idle loop is skipped.</summary>
     internal event Action? IdleLoopReached;
 
-    private bool TryGetDubnaIdleTarget(out uint target)
+    // PC == 04440 and the reference instruction 067704440 = 15 370 04440
+    // (VLM/цикл 04440 with the counter in M15, decimal index 13).
+    private const uint DispatcherIdleAddress = 0x920;
+    private const int DispatcherIdleCounter = 13;
+
+    /// <summary>
+    /// True only at the exact dispatcher idle loop: left half of 04440 in
+    /// extracode mode with БРО set and no pending M20 modification
+    /// (SIMH RUU == 047). The caller confirms the taken VLM self-branch and the
+    /// M15 increment after the step, which reconstructs RK == 067704440 without
+    /// depending on the host/physical view of guest memory.
+    /// </summary>
+    private bool TryGetDubnaIdleTarget(out uint target, out uint counter)
     {
         target = 0;
-        if (!EnableDubnaIdleSkip || Cpu.Profile != ProcessorProfile.Supervisor || Cpu.RightInstruction)
+        counter = 0;
+        if (!EnableDubnaIdleSkip || Cpu.Profile != ProcessorProfile.Supervisor)
             return false;
-        uint pc = Cpu.K;
-        ulong word = ReadIdleWord(pc);
-        var left = InstructionCodec.DecodeHalf((uint)(word >> 24));
-        if (left.Opcode != Opcode.U1a) return false;
-        uint candidate = (uint)(left.Address + Cpu.M[left.Register & 0xF]) & 0x7FFF;
-        if (pc != candidate + 2) return false;
-        ulong w1 = ReadIdleWord(candidate);
-        ulong w2 = ReadIdleWord(candidate + 1);
-        var a = InstructionCodec.DecodeHalf((uint)(w1 >> 24));
-        var b = InstructionCodec.DecodeHalf((uint)w1);
-        var c = InstructionCodec.DecodeHalf((uint)(w2 >> 24));
-        var d = InstructionCodec.DecodeHalf((uint)w2);
-        if (a.Opcode != Opcode.Xta || b.Opcode != Opcode.Arx ||
-            c.Opcode != Opcode.Atx || d.Opcode != Opcode.Aex) return false;
-        target = candidate;
+        if (Cpu.Supervisor is not { Mode: SupervisorMode.Extracode, ArithmeticStopBlocked: true } ||
+            Cpu.RightInstruction || Cpu.CActive)
+            return false;
+        if (Cpu.K != DispatcherIdleAddress) return false;
+        target = DispatcherIdleAddress;
+        counter = Cpu.M[DispatcherIdleCounter];
         return true;
     }
-
-    /// <summary>Host/physical, non-faulting read used only by the idle-shape check.</summary>
-    private ulong ReadIdleWord(uint address) => Memory.Read(address).Value;
 
     /// <summary>Хук трассировки: вызывается после каждой инструкции. null = трассировка выключена.</summary>
     public Action<int, ulong>? StepTrace { get; set; }
@@ -140,15 +144,18 @@ internal sealed class FunctionalProcessorSimulation
     {
         EnsureExecutionAllowed();
         DeliverCurrentEvents();
-        bool idleCandidate = TryGetDubnaIdleTarget(out uint idleTarget);
+        bool idleCandidate = TryGetDubnaIdleTarget(out uint idleTarget, out uint idleCounter);
         bool stopped = Cpu.Step();
         if (!Cpu.LastStepCompleted) return stopped;
         // B1: одна выполненная инструкция = TicksPerInstruction тиков модельного времени.
         // Не влияет на наблюдаемую семантику уровня A (только учёт модельного времени).
-        // A taken idle-loop U1A advances straight to the next scheduled event:
-        // this is the functional equivalent of SIMH sim_idle and keeps the
+        // The exact SIMH dispatcher idle loop (VLM 04440(15) taken, M15 incremented,
+        // still at 04440 as a left half) advances straight to the next scheduled
+        // event: this is the functional equivalent of SIMH sim_idle and keeps the
         // guest-visible time-of-day from counting the delay loop's instructions.
-        if (idleCandidate && Cpu.K == idleTarget)
+        // Any other loop, including the finite pre-planner delay, keeps its timing.
+        if (idleCandidate && !Cpu.RightInstruction && Cpu.K == idleTarget &&
+            Cpu.M[DispatcherIdleCounter] == ((idleCounter + 1) & ArchitectureConstants.AddrMask))
         {
             // SIMH calls check_initial_setup only from sim_idle, never from
             // ordinary instructions; the panel/time request must not be
