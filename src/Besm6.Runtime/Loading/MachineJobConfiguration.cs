@@ -21,6 +21,8 @@ public sealed class MachineJobConfiguration
     public string MemoryConfiguration { get; set; } = "classical32k";
     /// <summary>Optional native OS family for a cold-boot configuration ("dubna" or "dispak").</summary>
     public string? NativeOs { get; set; }
+    /// <summary>Use the SIMH -25 boot plan (pult9-25/boot_dubna-25, DD drum 25).</summary>
+    public bool Drum25 { get; set; }
     public uint EntryAddress { get; set; } = 8;
     public uint ControlFlags { get; set; } = 0x403;
     public long InstructionLimit { get; set; } = 1_000_000;

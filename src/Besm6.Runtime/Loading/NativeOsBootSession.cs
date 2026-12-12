@@ -111,7 +111,7 @@ public sealed class NativeOsBootSession
         NativeOsBootOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        bool drum25 = options?.Drum25 ?? false;
+        bool drum25 = options?.Drum25 == true || configuration.Drum25;
         var machine = MachineCore.CreateNativeDubna128K();
         var boot = new NativeDubnaBoot(machine, drum25);
         ResolveDiscoveredMedia(configuration);
