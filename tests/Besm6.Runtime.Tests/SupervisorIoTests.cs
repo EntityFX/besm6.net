@@ -431,15 +431,14 @@ public sealed class SupervisorIoTests
         io.WriteDevice(28, new(0xA00));
         io.WriteDevice(124, new(0xC1));
         CollectionAssert.AreEqual(new byte[] { 65 }, output.ToArray());
-        Assert.IsFalse(io.PendingPeripheralInterrupt);
-        scheduler.AdvanceTo(20);
-        Assert.IsTrue(io.PendingPeripheralInterrupt);
         Assert.AreEqual(0UL, io.ExternalInterrupts);
+        scheduler.AdvanceTo(20);
+        Assert.AreEqual(SupervisorIoController.PeripheralInterrupt, io.ExternalInterrupts);
         io.WriteDevice(24, Word48.Zero);
-        Assert.IsFalse(io.PendingPeripheralInterrupt);
+        Assert.AreEqual(0UL, io.ExternalInterrupts);
         io.ReceiveConsole(0, 1);
         Assert.AreEqual(129UL, io.ReadDevice(2172).Value);
-        Assert.IsTrue(io.PendingPeripheralInterrupt);
+        Assert.AreEqual(SupervisorIoController.PeripheralInterrupt, io.ExternalInterrupts);
     }
 
     [TestMethod]

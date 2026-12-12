@@ -180,8 +180,6 @@ public sealed class MachineDeviceConfigurationTests
         public SupervisorIoController HardwareController => inner;
         public int Calls { get; private set; }
         public ulong PendingExternalInterrupts => inner.PendingExternalInterrupts;
-        public bool PendingPeripheralInterrupt => inner.PendingPeripheralInterrupt;
-        public void LatchPeripheralInterrupt() => inner.LatchPeripheralInterrupt();
         public Word48 ReadRegister(uint register) { Calls++; return inner.ReadRegister(register); }
         public void WriteRegister(uint register, Word48 value) { Calls++; inner.WriteRegister(register, value); }
         public Word48 ReadDevice(uint port) { Calls++; return inner.ReadDevice(port); }

@@ -10,8 +10,4 @@ public interface ISupervisorIo
     Word48 ReadDevice(uint address);
     void WriteDevice(uint address, Word48 value);
     ulong PendingExternalInterrupts { get; }
-    /// <summary>PRP request pending against its mask; a separate external source.</summary>
-    bool PendingPeripheralInterrupt { get; }
-    /// <summary>Latch GRP_SLAVE when the CPU accepts the external interrupt.</summary>
-    void LatchPeripheralInterrupt();
 }

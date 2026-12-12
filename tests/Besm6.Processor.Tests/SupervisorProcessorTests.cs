@@ -468,8 +468,6 @@ public sealed class SupervisorProcessorTests
     {
         public uint LastAddress { get; private set; }
         public ulong PendingExternalInterrupts => 0;
-        public bool PendingPeripheralInterrupt => false;
-        public void LatchPeripheralInterrupt() { }
         public Word48 ReadRegister(uint register) => throw new NotSupportedException();
         public void WriteRegister(uint register, Word48 value) => throw new NotSupportedException();
         public Word48 ReadDevice(uint address) { LastAddress = address; return new(0x123456); }
