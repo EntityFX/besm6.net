@@ -18,6 +18,23 @@ public sealed partial class SupervisorIoController
         set { if (value == 0) throw new ArgumentOutOfRangeException(nameof(value)); _esPrinterTicks = value; }
     }
 
+    private ulong _printerSlowStartTicks; // 0 disables the SIMH motor ramp-up unless the host sets it.
+    private ulong _printerFastStartTicks;
+
+    /// <summary>АЦПУ-128 motor ramp-up before the first sync pulse after reset or motor-off.</summary>
+    public ulong PrinterSlowStartTicks
+    {
+        get => _printerSlowStartTicks;
+        set { _printerSlowStartTicks = value; }
+    }
+
+    /// <summary>АЦПУ-128 ramp-up after ribbon-off (SIMH FAST_START).</summary>
+    public ulong PrinterFastStartTicks
+    {
+        get => _printerFastStartTicks;
+        set { _printerFastStartTicks = value; }
+    }
+
     // GRP bits: ГРП 18 (АЦПУ ЕС ready) and ГРП 11 (АЦПУ ЕС done by ДРП).
     public const ulong EsPrinterInterrupt = 1UL << 17;
     public const ulong EsPrinterSlowInterrupt = 1UL << 10;
@@ -48,6 +65,7 @@ public sealed partial class SupervisorIoController
         state.Es = es;
         state.Running = false;
         state.Character = state.Feed = state.Length = state.Overprints = 0;
+        state.Rampup = PrinterSlowStartTicks;
         Array.Clear(state.Strikes);
         ResetEsPrinterState(printer);
         _esDrp &= ~EsDrpMask(printer);
@@ -81,11 +99,23 @@ public sealed partial class SupervisorIoController
                 state.Running = true;
                 _ready &= ~(1U << (23 - printer));
                 state.Feed = 1;
-                if (state.Pending is null) state.Pending = ScheduleIo(IoEventKind.PrinterCharacter, PrinterPulseTicks, () => PulsePrinter(printer));
+                // SIMH printer_control case 4: the motor ramps up before the
+                // first sync pulse (100 ms cold, 1 ms after ribbon-off).
+                if (state.Pending is null)
+                    state.Pending = ScheduleIo(IoEventKind.PrinterCharacter,
+                        state.Rampup != 0 ? state.Rampup : PrinterPulseTicks, () => PulsePrinter(printer));
+                state.Rampup = 0;
                 break;
-            case 2: case 8: case 10:
+            case 2:
+                state.Rampup = PrinterFastStartTicks;
                 state.Running = false;
                 if (state.Pending is IoEventToken token) CancelIo(token);
+                state.Pending = null;
+                break;
+            case 8: case 10:
+                state.Rampup = PrinterSlowStartTicks;
+                state.Running = false;
+                if (state.Pending is IoEventToken tokenB) CancelIo(tokenB);
                 state.Pending = null;
                 break;
             default: throw Unsupported("printer control", command);
@@ -355,6 +385,7 @@ public sealed partial class SupervisorIoController
         public bool Running;
         public int Character;
         public int Feed;
+        public ulong Rampup;
         public int Length;
         public int Overprints;
         public byte[,] Strikes { get; } = new byte[128, 10];

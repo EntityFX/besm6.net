@@ -184,6 +184,12 @@ public sealed class NativeOsBootSession
             // controller defaults retire a line before the guest observes it.
             Machine.SupervisorIo!.PrinterPulseTicks = _options.PrinterPulseTicks;
             Machine.SupervisorIo.PrinterZeroTicks = _options.PrinterZeroTicks;
+            // SIMH printer_reset/control uses SLOW_START=100 ms for the first
+            // cold start and FAST_START=1 ms after ribbon-off. The native OS
+            // checks the printer readiness/sync state, so keep the reference's
+            // motor ramp-up instead of pulsing immediately.
+            Machine.SupervisorIo.PrinterSlowStartTicks = 1_000_000; // 100 ms at 10 MHz
+            Machine.SupervisorIo.PrinterFastStartTicks = 10_000;    // 1 ms at 10 MHz
             Boot.ConfigurePrinter(0);
         }
         if (_options.PrinterUnits > 1) Boot.ConfigurePrinter(1);
