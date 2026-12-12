@@ -1,4 +1,5 @@
 using Besm6.Processor.Execution;
+using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Supervisor;
@@ -59,14 +60,51 @@ internal sealed class FunctionalProcessorSimulation
         counter = 0;
         if (!EnableDubnaIdleSkip || Cpu.Profile != ProcessorProfile.Supervisor)
             return false;
-        if (Cpu.Supervisor is not { Mode: SupervisorMode.Extracode, ArithmeticStopBlocked: true } ||
-            Cpu.RightInstruction || Cpu.CActive)
+
+        // 1. Exact SIMH sim_idle path: RUU == 047, PC == 04440,
+        //    RK == 067704440 (VLM 04440(15) as a left half).
+        if (Cpu.Supervisor is { Mode: SupervisorMode.Extracode, ArithmeticStopBlocked: true } &&
+            !Cpu.RightInstruction && !Cpu.CActive &&
+            Cpu.K == DispatcherIdleAddress)
+        {
+            target = DispatcherIdleAddress;
+            counter = Cpu.M[DispatcherIdleCounter];
+            return true;
+        }
+
+        // 2. SIMH dubna_idle_loop shape path, gated by sim_idle_enab. It must
+        //    match the relinked dispatcher's finite delay exactly:
+        //      target:   xta COUNT, arx 0757
+        //      target+1: atx COUNT, aex MAXCOUNT
+        //      target+2: u1a target
+        //    with a2 == 0757, a1 == a3 and zero register fields.
+        if (Cpu.RightInstruction) return false;
+        uint pc = Cpu.K;
+        ulong word = ReadIdleWord(pc);
+        var branch = InstructionCodec.DecodeHalf((uint)(word >> 24));
+        if (branch.Opcode != Opcode.U1a) return false;
+        uint candidate = ArchitectureConstants.NormalizeAddress(
+            branch.Address + Cpu.M[branch.Register & 0xF]);
+        if (pc != ((candidate + 2) & ArchitectureConstants.AddrMask)) return false;
+        ulong w1 = ReadIdleWord(candidate);
+        ulong w2 = ReadIdleWord((candidate + 1) & ArchitectureConstants.AddrMask);
+        var a = InstructionCodec.DecodeHalf((uint)(w1 >> 24));
+        var b = InstructionCodec.DecodeHalf((uint)w1);
+        var c = InstructionCodec.DecodeHalf((uint)(w2 >> 24));
+        var d = InstructionCodec.DecodeHalf((uint)w2);
+        if (a.Opcode != Opcode.Xta || b.Opcode != Opcode.Arx ||
+            c.Opcode != Opcode.Atx || d.Opcode != Opcode.Aex)
             return false;
-        if (Cpu.K != DispatcherIdleAddress) return false;
-        target = DispatcherIdleAddress;
-        counter = Cpu.M[DispatcherIdleCounter];
+        if (b.Address != 0x1EF || a.Address != c.Address ||
+            (a.Register | b.Register | c.Register | d.Register) != 0)
+            return false;
+        target = candidate;
+        counter = 0;
         return true;
     }
+
+    /// <summary>Host/physical, non-faulting read used only by the idle-shape check.</summary>
+    private ulong ReadIdleWord(uint address) => Memory.Read(address).Value;
 
     /// <summary>Хук трассировки: вызывается после каждой инструкции. null = трассировка выключена.</summary>
     public Action<int, ulong>? StepTrace { get; set; }
@@ -154,8 +192,10 @@ internal sealed class FunctionalProcessorSimulation
         // event: this is the functional equivalent of SIMH sim_idle and keeps the
         // guest-visible time-of-day from counting the delay loop's instructions.
         // Any other loop, including the finite pre-planner delay, keeps its timing.
+        bool exactIdle = idleTarget == DispatcherIdleAddress;
         if (idleCandidate && !Cpu.RightInstruction && Cpu.K == idleTarget &&
-            Cpu.M[DispatcherIdleCounter] == ((idleCounter + 1) & ArchitectureConstants.AddrMask))
+            (!exactIdle ||
+             Cpu.M[DispatcherIdleCounter] == ((idleCounter + 1) & ArchitectureConstants.AddrMask)))
         {
             // SIMH calls check_initial_setup only from sim_idle, never from
             // ordinary instructions; the panel/time request must not be
