@@ -254,7 +254,10 @@ public sealed class NativeDubnaBoot
         io.ConfigureSerialTerminal(1);
         io.StartSerialClock(serialPeriodTicks);
         if (parallelConsole) io.ConfigureConsole(0);
-        io.StartTimer(timerPeriodTicks);
+        // SIMH fast_clk raises GRP_TIMER every period and GRP_SLOW_CLK every
+        // fourth tick. The OS uses the slow clock to service terminal I/O and
+        // the dispatcher/task scheduler samples it.
+        io.StartTimer(timerPeriodTicks, includeSlowClock: true);
     }
 
     /// <summary>Queue a 7-bit console line; the Consul takes one character at a time.</summary>
