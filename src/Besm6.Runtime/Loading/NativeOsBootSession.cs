@@ -172,6 +172,12 @@ public sealed class NativeOsBootSession
         Boot.PatchDiscChecksum();
         Boot.StartDispatcher();
         Boot.ConfigureConsole(_options.SerialPeriodTicks, _options.TimerPeriodTicks);
+        // SIMH disk_event/drum_event delay an exchange by 20 us. At the
+        // calibrated functional rate (32,000 ticks per 4 ms guest timer tick)
+        // that is 160 ticks; the 20-tick generic functional default completes
+        // the transfer 8x too early and raises CHAN3_DONE before the guest's
+        // A1P status snapshot.
+        Machine.SupervisorIo!.CompletionDelayTicks = 160;
         if (_options.PrinterUnits > 0)
         {
             // The DD's hammer/sync loop needs the reference paper timing; the
