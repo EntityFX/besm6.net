@@ -23,11 +23,11 @@ reset-fidelity `8e52379`), 2026-12-13. Обновлять при каждом з
 
 | статус | кол-во |
 |---|---:|
-| ✅ подтверждено/исправлено | 16 |
+| ✅ подтверждено/исправлено | 17 |
 | 🟡 частично | 7 |
 | ❌ опровергнуто (мертво) | 14 |
 | 🔎 открыто | 3 |
-| **всего гипотез** | **40** |
+| **всего гипотез** | **41** |
 
 ## Методология: SIMH недетерминирован под инструментацией
 
@@ -118,9 +118,9 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 - ❌ **drum-free срабатывает рано на `0o1000`**: опровергнуто — первый внешний interrupt байт‑идентичен (таймер; `GRP/MGRP/PC` совпадают). `0o1223` был сравнением SIMH **internal** vs C# **external**.
 - ✅ **attach-time `GRP/MGRP` через reset**: SIMH `cpu_reset` чистит `GRP=MGRP=0`, C# сохранял. Фикс `SupervisorIoController.Reset()` (чистит `_interrupts`/`ExternalInterruptMask`), вызван из `StartDispatcher`; тест `SupervisorIoResetTests` (`8e52379`). Нейтрален для карты (free-bit маскирован в обоих), но реальный fidelity‑баг.
 - 🟡 **`PRP` `0o1000` (C#) vs `0o1400` (SIMH)** = `CONS_CAN_PRINT[1]` (`0o400`): SIMH `tty_reset` ставит `PRP |= CONS_CAN_PRINT[0] | CONS_CAN_PRINT[1]` на обоих Consul‑каналах; C# `ConfigureConsole` ставил только бит настроенного канала. Фикс — assert обоих битов (`28efc35`), тест `SupervisorIoConsoleTests`, `MachineRegisterInspectionTests` РСП `0x200→0x300`. PRP теперь совпадает с SIMH (`0o1400` в обоих на CP36), но **карта без изменений** — CAN_PRINT[1] не потребляется card‑путём.
-- ✅ **drum command decode** (`TransferDrum`): zone/address/sector/count/page‑mode совпадают с SIMH → не здесь.
-- 🔎 **drum‑exchange parameter table `0o2116–0o2122`**: систематический сдвиг на **3 бита/3 юнита** (`0o2116` 14 vs 11, `0o2122` 124 vs 121, `0o2117/0o2120` bit 34 vs 37). «3» = ширина поля `DRUM_UNIT` (bits 7–9). Decode команды совпадает → корень **выше**: в drum **service‑слове** (`0o10–0o17`/`0o20–0o27`) или в OS zone‑вычислении.
-  - следующий шаг: инструментировать чтение service‑слов и zone‑вычисление, найти, где впервые появляется сдвиг на 3.
+- ✅ **drum command decode / service words / DMA** (`TransferDrum`, `TransferMedia`): zone/address/sector/count/page‑mode, service‑слова, порядок DMA — совпадают с SIMH; первые **2152 drum‑команды байт‑идентичны**. Drum‑путь faithful.
+- ✅ **drum‑exchange parameter table `0o2116–0o2122`** (закрыта как причина): «сдвиг на 3» — это `Stx/Sti` в **OS zone‑вычислении** (`0o1460/0o1461/0o1463`), идентичный guest‑код, но на **другой итерации цикла** (C# зона 14, SIMH 11). Не баг устройства.
+- 🔎 **phase/timing alignment at CP36**: срабатывание 37‑го `0o3311` приходится на **разную фазу** drum‑цикла при идентичных командах → байтовый diff на фиксированной точке сравнивает разные состояния. Определить: это исправимая разница планирования событий (drum completion/interrupt относительно цикла) или wall‑clock недетерминизм SIMH. Это ключевой вопрос для оставшегося расхождения.
 
 ## Мёртвые ветки (не переоткрывать)
 
@@ -138,6 +138,7 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 12. **точное значение** drum‑адреса `0o2106` (`0o17054`) как критерий — SIMH недетерминирован под инструментацией и стартует с разными значениями; сравнивать инварианты, не число.
 13. **instruction‑semantics баг в directory‑parse `0o1223–0o1450`** — арифметика (pack/unpack/highest‑bit/AND/XOR/OR/`iret`) совпадает с SIMH на фиксированном входе.
 14. **drum-free external срабатывает рано (`0o1000`)** — первый внешний interrupt байт‑идентичен (таймер, `GRP/MGRP/PC` совпадают); `0o1223` был сравнением SIMH internal vs C# external.
+15. **баг в drum command decode / service words / DMA** — `TransferDrum`/`TransferMedia` совпадают с SIMH; первые 2152 drum‑команды байт‑идентичны; «сдвиг на 3» — фаза OS‑цикла, не устройство.
 
 ## Как обновлять
 
