@@ -23,11 +23,11 @@ reset-fidelity `8e52379`), 2026-12-13. Обновлять при каждом з
 
 | статус | кол-во |
 |---|---:|
-| ✅ подтверждено/исправлено | 15 |
+| ✅ подтверждено/исправлено | 16 |
 | 🟡 частично | 7 |
 | ❌ опровергнуто (мертво) | 14 |
 | 🔎 открыто | 3 |
-| **всего гипотез** | **39** |
+| **всего гипотез** | **40** |
 
 ## Методология: SIMH недетерминирован под инструментацией
 
@@ -117,8 +117,10 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 - ✅ **directory‑parse loop `0o1223–0o1450`**: арифметика совпадает с SIMH на фиксированном входе — `apx/aux` (pack/unpack), `anx` (highest bit), `aax/aex/aox`, `iret` (ACC не меняет). «Расхождения» — артефакт fetch‑phase хука. Семантического бага нет.
 - ❌ **drum-free срабатывает рано на `0o1000`**: опровергнуто — первый внешний interrupt байт‑идентичен (таймер; `GRP/MGRP/PC` совпадают). `0o1223` был сравнением SIMH **internal** vs C# **external**.
 - ✅ **attach-time `GRP/MGRP` через reset**: SIMH `cpu_reset` чистит `GRP=MGRP=0`, C# сохранял. Фикс `SupervisorIoController.Reset()` (чистит `_interrupts`/`ExternalInterruptMask`), вызван из `StartDispatcher`; тест `SupervisorIoResetTests` (`8e52379`). Нейтрален для карты (free-bit маскирован в обоих), но реальный fidelity‑баг.
-- 🟡 **`PRP` `0o1000` (C#) vs `0o1400` (SIMH)** = `CONS_CAN_PRINT[1]` (`0o400`): SIMH `tty_reset` ставит `PRP |= CONS_CAN_PRINT[0] | CONS_CAN_PRINT[1]` на обоих Consul‑каналах; C# `ConfigureConsole` ставил только бит настроенного канала. Фикс — assert обоих битов (`28efc35`), тест `SupervisorIoConsoleTests`, `MachineRegisterInspectionTests` РСП `0x200→0x300`. PRP теперь совпадает с SIMH, но **карта без изменений** (`ОШ21-INITDISP`, 0 card‑control, `printerLines=0`) — CAN_PRINT[1] не потребляется card‑путём.
-  - следующий шаг: повторный index‑36 diff после фикса PRP; блокер карты всё ещё не изолирован.
+- 🟡 **`PRP` `0o1000` (C#) vs `0o1400` (SIMH)** = `CONS_CAN_PRINT[1]` (`0o400`): SIMH `tty_reset` ставит `PRP |= CONS_CAN_PRINT[0] | CONS_CAN_PRINT[1]` на обоих Consul‑каналах; C# `ConfigureConsole` ставил только бит настроенного канала. Фикс — assert обоих битов (`28efc35`), тест `SupervisorIoConsoleTests`, `MachineRegisterInspectionTests` РСП `0x200→0x300`. PRP теперь совпадает с SIMH (`0o1400` в обоих на CP36), но **карта без изменений** — CAN_PRINT[1] не потребляется card‑путём.
+- ✅ **drum command decode** (`TransferDrum`): zone/address/sector/count/page‑mode совпадают с SIMH → не здесь.
+- 🔎 **drum‑exchange parameter table `0o2116–0o2122`**: систематический сдвиг на **3 бита/3 юнита** (`0o2116` 14 vs 11, `0o2122` 124 vs 121, `0o2117/0o2120` bit 34 vs 37). «3» = ширина поля `DRUM_UNIT` (bits 7–9). Decode команды совпадает → корень **выше**: в drum **service‑слове** (`0o10–0o17`/`0o20–0o27`) или в OS zone‑вычислении.
+  - следующий шаг: инструментировать чтение service‑слов и zone‑вычисление, найти, где впервые появляется сдвиг на 3.
 
 ## Мёртвые ветки (не переоткрывать)
 
