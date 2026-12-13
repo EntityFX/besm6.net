@@ -268,6 +268,32 @@ Disk exchanges can be traced with `--trace-disk`; the boot reads unit 0
 configured images. Hosted/functional execution is unaffected and remains the
 path used for successful `.dub` execution.
 
+### Device support matrix (native Dubna)
+
+Status is **functional/modeled**, not bit-exact hardware. "Verified" means
+exercised by the native boot and/or the test suite and cross-checked with the
+SIMH reference. Snapshot: commit `4f4b115` (RMR 41–48 fix); the full card job is
+still blocked by the drum-interrupt mask bit 44.
+
+| Device | Status | Notes |
+|---|---|---|
+| Processor / ISA | ✅ verified | decode, A/Y/R/C, M0–M15, shifts, pack/unpack, branches, RMR 41–48 (`4f4b115`); 1633 tests, SIMH cross-check |
+| MMU | ✅ verified | RP/RZ, operand protection, BRZ/BAZ pseudo-LRU, translation |
+| Drum (DD/МБ) | ✅ verified | controllers 0/1, `-25` boot, MS 21/22, drum 25; boot reaches the planner |
+| Panel / pult | ✅ verified | TR1–TR7, program 9 ROM, page 0/1–7 rules, checksum patch |
+| Timer | ✅ verified | fast clock (250 Hz class) + slow clock; `.03` timestamp matches |
+| Disk (KMD) | 🟡 partial | reads/writes/headers work (catalog from disk 9/11); missing `011050` release-group, group field in unit select, `format`, no-selection status; tag-0 media handling differs |
+| Console / display (`tty25`, VIDI) | 🟡 partial | KOI-7/Consul encoding, `READY2`, `04034` done; **current blocker** is the display output descriptor / `PRP` handshake |
+| Printer (АЦПУ-128 / ЕС) | 🟡 partial | protocol, motor ramp, zero cycle, ES printer modelled; end-to-end listing not proven (job does not start); timing approximate |
+| Card reader (VU) | 🟡 partial | control/status, `04102`, sync/end, UPP encoding, unit test `CardReaderFeedsDeck…`; end-to-end not reached (no `033 0150`) |
+| Serial / multiplexer (TMGU/КАДОПАМ) | 🟡 partial | minimal model; bit clock orders of magnitude faster than the reference — latent risk |
+| Plotter (ПЛ / CalComp) | 🟡 partial | `Plotter`/parser exist; `002 035` plotter write throws |
+| Paper tape (ФС) | 🟡 unverified | `SupervisorIoController.PaperTape` implemented; not checked against the reference |
+| Card punch (ПК) | 🟡 unverified | `Puncher` implemented; not checked against the reference |
+| `002` register coverage | 🟡 partial | `010–017`, `M30/M31` throw; some ports are no-ops |
+| Magnetic tape (МГ) | ⛔ not native | not modelled on the native path (hosted `TapeMountService` only) |
+| DKS / OSA / CLC | ⛔ not modelled | no dedicated C# implementation |
+
 ## 5. Measured performance (Release, this host)
 
 CPU-bound tight loop, `tools/ModeBenchmark`:
