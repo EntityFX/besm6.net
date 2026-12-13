@@ -26,6 +26,9 @@ namespace Besm6.Processor.Cpu
 
         bool IFunctionalProcessorExecution.HasPreparedInstruction => HasPreparedInstruction;
         bool IFunctionalProcessorExecution.CanExecuteUnobservedBlock => CanExecuteUnobservedBlock;
+        Func<ulong, bool>? IFunctionalProcessorExecution.UnobservedBlockStop
+        { get => UnobservedBlockStop; set => UnobservedBlockStop = value; }
+        Func<ulong, bool>? IInstructionHost.UnobservedBlockStop => UnobservedBlockStop;
         bool IFunctionalProcessorExecution.ExecuteUnobservedBlock(int count, ref long completed, ref ulong tick) =>
             ExecuteUnobservedBlock(count, ref completed, ref tick);
         bool IPreparedProcessorExecution.HasPreparedInstruction => HasPreparedInstruction;

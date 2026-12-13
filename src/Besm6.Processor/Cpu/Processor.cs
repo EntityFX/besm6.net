@@ -283,6 +283,8 @@ namespace Besm6.Processor.Cpu
         // Host policy only: memory checks and guest watchpoint semantics remain active.
         internal bool MemoryWatchpointBatchingEnabled { get; set; }
 
+        internal Func<ulong, bool>? UnobservedBlockStop { get; set; }
+
         internal bool CanExecuteUnobservedBlock =>
             !_executor.HasPreparedInstruction &&
             _memoryAccess.IsPlainCoreMemory && TraceInstruction is null &&

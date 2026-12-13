@@ -50,6 +50,8 @@ public sealed class FunctionalExecutionPortTests
         { get => inner.PreparedExecutionOnly; set => inner.PreparedExecutionOnly = value; }
         public bool HasPreparedInstruction => inner.HasPreparedInstruction;
         public bool CanExecuteUnobservedBlock => inner.CanExecuteUnobservedBlock;
+        public Func<ulong, bool>? UnobservedBlockStop
+        { get => inner.UnobservedBlockStop; set => inner.UnobservedBlockStop = value; }
         public IProcessorInstructionAccounting? InstructionAccounting => inner.InstructionAccounting;
         public IProcessorInstructionAccounting BeginInstructionAccounting(ReadOnlySpan<int> cycles, int defaultCycles) =>
             inner.BeginInstructionAccounting(cycles, defaultCycles);

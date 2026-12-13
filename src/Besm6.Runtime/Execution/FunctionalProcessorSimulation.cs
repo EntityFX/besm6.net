@@ -245,6 +245,10 @@ internal sealed class FunctionalProcessorSimulation
     internal bool ExecuteBlock(int count, ref long instructionsExecuted, long cycleLimit = long.MaxValue)
     {
         EnsureExecutionAllowed();
+        var previousBlockStop = Cpu.UnobservedBlockStop;
+        Cpu.UnobservedBlockStop = tick => _scheduler.NextEventTick is ulong next && tick >= next;
+        try
+        {
         var accounting = Cpu.InstructionAccounting;
         if (accounting is not null) accounting.CycleLimit = cycleLimit;
         long end = instructionsExecuted + count;
@@ -273,6 +277,8 @@ internal sealed class FunctionalProcessorSimulation
             if (accounting?.AtCycleLimit == true) return false;
         }
         return false;
+        }
+        finally { Cpu.UnobservedBlockStop = previousBlockStop; }
     }
 
 }

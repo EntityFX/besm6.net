@@ -274,6 +274,7 @@ namespace Besm6.Core
                 tick++;
                 completed++;
                 if (outcome == InstructionOutcome.Stop) return true;
+                if (_processor.UnobservedBlockStop?.Invoke(tick) == true) return false;
                 if (accounting.AtCycleLimit) return false;
             }
             return false;

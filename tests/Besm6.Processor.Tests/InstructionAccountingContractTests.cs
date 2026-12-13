@@ -131,6 +131,7 @@ public sealed class InstructionAccountingContractTests
         public bool ExecutionProhibited => inner.ExecutionProhibited;
         public bool LastStepCompleted { get => inner.LastStepCompleted; set => inner.LastStepCompleted = value; }
         public Action<uint, bool, uint, uint>? TraceInstruction => inner.TraceInstruction;
+        public Func<ulong, bool>? UnobservedBlockStop => inner.UnobservedBlockStop;
         public IProcessorInstructionAccounting? InstructionAccounting => accounting;
         public void CanonPre(ulong word, uint rk, DecodedInstruction instruction) => inner.CanonPre(word, rk, instruction);
         public void CanonPost(uint k, bool right) => inner.CanonPost(k, right);

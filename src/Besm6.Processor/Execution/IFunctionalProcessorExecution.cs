@@ -7,5 +7,6 @@ internal interface IFunctionalProcessorExecution : IProcessor, IExecutionGuard, 
 {
     bool HasPreparedInstruction { get; }
     bool CanExecuteUnobservedBlock { get; }
+    Func<ulong, bool>? UnobservedBlockStop { get; set; }
     bool ExecuteUnobservedBlock(int count, ref long completed, ref ulong tick);
 }

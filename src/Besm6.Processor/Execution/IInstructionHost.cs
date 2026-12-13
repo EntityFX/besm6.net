@@ -11,6 +11,7 @@ internal interface IInstructionHost
     bool ExecutionProhibited { get; }
     bool LastStepCompleted { get; set; }
     Action<uint, bool, uint, uint>? TraceInstruction { get; }
+    Func<ulong, bool>? UnobservedBlockStop { get; }
     IProcessorInstructionAccounting? InstructionAccounting { get; }
     void CanonPre(ulong word, uint rk, DecodedInstruction instruction);
     void CanonPost(uint k, bool right);
