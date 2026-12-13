@@ -1,8 +1,8 @@
 # Native Dubna boot/card — дерево гипотез и статистика
 
-Рабочий леджер диагностики полной карты. Снимок: коммит `a15fe3a` (RMR `4f4b115`),
-2026-12-13. Обновлять при каждом закрытии/открытии ветки; мёртвые ветки **не
-переоткрывать** без новых данных.
+Рабочий леджер диагностики полной карты. Снимок: коммит `28efc35` (CAN_PRINT[1],
+reset-fidelity `8e52379`), 2026-12-13. Обновлять при каждом закрытии/открытии
+ветки; мёртвые ветки **не переоткрывать** без новых данных.
 
 ## Цель / приёмка
 
@@ -23,10 +23,10 @@
 
 | статус | кол-во |
 |---|---:|
-| ✅ подтверждено/исправлено | 14 |
+| ✅ подтверждено/исправлено | 15 |
 | 🟡 частично | 7 |
 | ❌ опровергнуто (мертво) | 14 |
-| 🔎 открыто | 4 |
+| 🔎 открыто | 3 |
 | **всего гипотез** | **39** |
 
 ## Методология: SIMH недетерминирован под инструментацией
@@ -116,9 +116,9 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 ### 7. Текущий фронт
 - ✅ **directory‑parse loop `0o1223–0o1450`**: арифметика совпадает с SIMH на фиксированном входе — `apx/aux` (pack/unpack), `anx` (highest bit), `aax/aex/aox`, `iret` (ACC не меняет). «Расхождения» — артефакт fetch‑phase хука. Семантического бага нет.
 - ❌ **drum-free срабатывает рано на `0o1000`**: опровергнуто — первый внешний interrupt байт‑идентичен (таймер; `GRP/MGRP/PC` совпадают). `0o1223` был сравнением SIMH **internal** vs C# **external**.
-- 🟡 **attach-time `GRP/MGRP` через reset**: реальное расхождение — SIMH `cpu_reset` чистит `GRP=MGRP=0`, C# сохраняет. Фикс корректен, но **нейтрален** для карты; откатан, кандидат на отдельный fidelity‑коммит.
-- 🔎 **`PRP` `0o1000` (C#) vs `0o1400` (SIMH)**: лишний бит `0o400` = `CONS_CAN_PRINT[1]`. SIMH держит CAN_PRINT[1], C# — нет.
-  - следующий шаг: трассировать set/clear `CONS_CAN_PRINT[1]` (console 1) в `SupervisorIoController.Console`, сравнить с `besm6_tty.c` `consul_print`/`consul_receive`, и проверить влияние на card path.
+- ✅ **attach-time `GRP/MGRP` через reset**: SIMH `cpu_reset` чистит `GRP=MGRP=0`, C# сохранял. Фикс `SupervisorIoController.Reset()` (чистит `_interrupts`/`ExternalInterruptMask`), вызван из `StartDispatcher`; тест `SupervisorIoResetTests` (`8e52379`). Нейтрален для карты (free-bit маскирован в обоих), но реальный fidelity‑баг.
+- 🟡 **`PRP` `0o1000` (C#) vs `0o1400` (SIMH)** = `CONS_CAN_PRINT[1]` (`0o400`): SIMH `tty_reset` ставит `PRP |= CONS_CAN_PRINT[0] | CONS_CAN_PRINT[1]` на обоих Consul‑каналах; C# `ConfigureConsole` ставил только бит настроенного канала. Фикс — assert обоих битов (`28efc35`), тест `SupervisorIoConsoleTests`, `MachineRegisterInspectionTests` РСП `0x200→0x300`. PRP теперь совпадает с SIMH, но **карта без изменений** (`ОШ21-INITDISP`, 0 card‑control, `printerLines=0`) — CAN_PRINT[1] не потребляется card‑путём.
+  - следующий шаг: повторный index‑36 diff после фикса PRP; блокер карты всё ещё не изолирован.
 
 ## Мёртвые ветки (не переоткрывать)
 
