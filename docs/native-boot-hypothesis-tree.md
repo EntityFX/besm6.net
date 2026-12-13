@@ -24,10 +24,10 @@ reset-fidelity `8e52379`), 2026-12-13. Обновлять при каждом з
 | статус | кол-во |
 |---|---:|
 | ✅ подтверждено/исправлено | 17 |
-| 🟡 частично | 7 |
-| ❌ опровергнуто (мертво) | 15 |
+| 🟡 частично | 8 |
+| ❌ опровергнуто (мертво) | 16 |
 | 🔎 открыто | 3 |
-| **всего гипотез** | **42** |
+| **всего гипотез** | **44** |
 
 ## Методология: SIMH недетерминирован под инструментацией
 
@@ -128,12 +128,9 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 - ✅ **drum command decode / service words / DMA** (`TransferDrum`, `TransferMedia`): zone/address/sector/count/page‑mode, service‑слова, порядок DMA — совпадают с SIMH; первые **2152 drum‑команды байт‑идентичны**. Drum‑путь faithful.
 - ✅ **drum‑exchange parameter table `0o2116–0o2122`** (закрыта как причина): «сдвиг на 3» — это `Stx/Sti` в **OS zone‑вычислении** (`0o1460/0o1461/0o1463`), идентичный guest‑код, но на **другой итерации цикла** (C# зона 14, SIMH 11). Не баг устройства.
 - ❌ **phase/timing alignment at CP36**: SIMH **недетерминирован run‑to‑run** (6 прогонов: A=`0o40000`/`0o20`/`0o40` при идентичных `GRP/MGRP/PRP/RZ`); drum‑completion привязан к wall‑clock (`sim_rtcn_calb`). **Byte‑exact alignment на `0o3311` — недействительный оракул**; «3‑битный сдвиг», `0o370`, A — phase artifacts. Ветка «drum‑exchange regs» закрыта как false lead.
-- 🔎 **dispatcher‑init abort `ОШ21-ИНИТДИСП`** → сведён к **supervisor operand resolution** (phase‑independent):
-  - emit `0o75732`, ветка `uza 75731` @ `0o75726 R` при `[0o70112]==0`;
-  - `[0o70112] = (Apx_result ^ [0o700]) & [0o701]`; PRN‑sync `[0o700]/[0o701]` совпадают с SIMH;
-  - `Apx_result` (`apx` @ `0o75720 R`): C# `2^41` vs SIMH `2^45`; входы A=`0x47070`, mask=`0x1C0000`, M10=1 **совпадают**; `Pack` — точный порт, `pack(0x47070,0x1C0000)=2^45`;
-  - вывод: **операнд ‑ не физическое `0o70043`**: `MemLoad(0o70043)` ≠ `ReadRaw=0x1C0000`.
-  - следующий шаг: `MappedMemoryBackend.Read`/`ResolveOperand` на `0o70043`: `AssignmentBlocked`, resolved physical, `PSW_MMAP_DISABLE`, RP/C → починить (вероятно RP‑трансляция применяется в direct‑mode).
+- 🔎 **dispatcher‑init abort `ОШ21-ИНИТДИСП`** — цикл `0o75720–0o75732` **instruction‑identical** с SIMH (A/operand/PRP совпадают построчно); `apx`=`2^45` в обоих (прежнее «2^41» — ошибка позиции бита: `0x200000000000`=2^45; `Pack` точен). Операнд `0o70043` резолвится в `0x1C0000` в обоих (SIMH через BRZ‑кэш, C# через direct‑physical) — **«operand resolution» закрыта как false lead**.
+  - ✅ **`PRP_MUX_DONE` (bit 5)** — реальное расхождение: SIMH ставит его через `mux_clear` (`увв 0153`; `if (!mux_tx_busy) PRP |= PRP_MUX_DONE`), C# не ставил → PRP `0o1400` vs `0o1440` у `0o75720`. Фикс `case 107` (`ClearMuxInterface`: `_peripheral &= ~(1<<6); _peripheral |= 1<<5`); PRP теперь `0o1440` в обоих. Также `case 98` (`увв 0142`: `PRP |= ACC`). **Карта без изменений** → 🟡.
+  - 🔎 **новый фронт**: `[0o1146]=0x47070` не обновляется (нет бита 19 / не →0) → цикл инициализации никогда не выходит (`uza 75731` всегда берётся). Расхождение **выше** цикла: устройство/прерывание, выставляющее `0o1146`, в C# не срабатывает.
 
 ## Мёртвые ветки (не переоткрывать)
 
@@ -153,6 +150,7 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 14. **drum-free external срабатывает рано (`0o1000`)** — первый внешний interrupt байт‑идентичен (таймер, `GRP/MGRP/PC` совпадают); `0o1223` был сравнением SIMH internal vs C# external.
 15. **баг в drum command decode / service words / DMA** — `TransferDrum`/`TransferMedia` совпадают с SIMH; первые 2152 drum‑команды байт‑идентичны; «сдвиг на 3» — фаза OS‑цикла, не устройство.
 16. **byte‑exact alignment на `0o3311` как оракул** — SIMH недетерминирован run‑to‑run (wall‑clock `sim_rtcn_calb`); фаза — шум. Сравнивать только инварианты и **phase‑independent** поведение.
+17. **supervisor operand resolution `0o70043` как причина `ОШ21`** — `apx`=`2^45` в обоих (прежнее «2^41» — ошибка позиции бита `0x200000000000`); операнд резолвится в `0x1C0000` в обоих (SIMH через BRZ‑кэш, C# direct‑physical при `AssBlk`). Реальное расхождение — `PRP_MUX_DONE` (см. фронт).
 
 ## Открытые ветки — таблица доказательств
 
@@ -161,7 +159,7 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 
 | ветка | статус | чем подтверждено | следующее измерение |
 |---|---|---|---|
-| dispatcher‑init abort `ОШ21-ИНИТДИСП` → supervisor operand resolution | 🔎 | narrowing: emit `0o75732`; `apx` operand `MemLoad(0o70043)` ≠ `ReadRaw=0x1C0000` (phase‑independent) | `Read`/`ResolveOperand`: `AssignmentBlocked`/`MMAP_DISABLE` на `0o70043` |
+| dispatcher‑init abort `ОШ21-ИНИТДИСП` → `[0o1146]` не обновляется | 🔎 | цикл `0o75720–0o75732` instruction‑identical; `apx`=2^45 оба; PRP_MUX_DONE исправлен (`case 107`) но карта без изменений | трассировать запись/чтение `0o1146` (device‑ready / прерывание, выставляющее бит 19) |
 | `iintr` one‑instruction guard | 🔎 | код‑сравнение (`cpu.c` ~1926/2079/2120) | тест границы приёма external после internal |
 | RZ group1 `0o377` vs `0o277` у fault | 🔎 | CP36 — но index‑36 объявлен phase artifact | **phase‑independent** перепроверка значения у `0o76530` |
 

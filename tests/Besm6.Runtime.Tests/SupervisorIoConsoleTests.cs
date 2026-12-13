@@ -16,4 +16,29 @@ public sealed class SupervisorIoConsoleTests
         Assert.AreEqual(0x200u, io.PeripheralInterrupts & 0x200u);
         Assert.AreEqual(0x100u, io.PeripheralInterrupts & 0x100u);
     }
+
+    [TestMethod]
+    public void MuxClearAssertsPrpMuxDoneAndClearsPrpMuxInput()
+    {
+        var io = new MachineCore(ProcessorProfile.Supervisor).SupervisorIo!;
+
+        // увв 0142: software set of PRP bits — establish a pending mux syllable.
+        io.WriteDevice(0x62, new(1U << 6)); // PRP_MUX_INPUT (bit 6)
+        Assert.AreNotEqual(0u, io.PeripheralInterrupts & (1U << 6));
+
+        // увв 0153: гашение аппаратуры сопряжения (SIMH mux_clear).
+        io.WriteDevice(0x6B, new(0));
+        Assert.AreEqual(0u, io.PeripheralInterrupts & (1U << 6));   // PRP_MUX_INPUT released
+        Assert.AreNotEqual(0u, io.PeripheralInterrupts & (1U << 5)); // PRP_MUX_DONE re-asserted
+    }
+
+    [TestMethod]
+    public void SoftwarePrpSetOrsCommandIntoPrp()
+    {
+        var io = new MachineCore(ProcessorProfile.Supervisor).SupervisorIo!;
+
+        // увв 0142: PRP |= ACC (low 24 bits).
+        io.WriteDevice(0x62, new(0x0F0F));
+        Assert.AreEqual(0x0F0Fu, io.PeripheralInterrupts & 0x0F0Fu);
+    }
 }

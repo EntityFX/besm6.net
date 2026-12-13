@@ -263,14 +263,9 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             case 28: _peripheralMask = command & 0xFFFFFF; NotifyInterrupts(); break; // 034
             case 56: case 57: ControlEsPrinter((int)port - 56, command & 0x1FFF); break; // 070/071: АЦПУ ЕС КУС
             case 96: _serialOut = command & 0xFFFFFF; break; // 0140 serial output bits
+            case 98: _peripheral |= command & 0xFFFFFF; NotifyInterrupts(); break; // 0142 software set of PRP bits
             case 103: break; // 0147 power supply control has no simulated observable effect
-            case 107:
-                // Selected SIMH adapter behavior, cmd_033 case 0153, revision 9e318d16:
-                // https://github.com/simh/simh/blob/9e318d16a203a3efae3420ea3f5700a8d7e3bec3/BESM6/besm6_cpu.c
-                // The named interface signal extinguishing has no observable effect
-                // there. Historical reset signals/timing are unresolved: do not
-                // invent a UART reset or discard active framing/input/clock events.
-                break;
+            case 107: ClearMuxInterface(); break; // 0153: гашение аппаратуры сопряжения (SIMH mux_clear)
             case 124: case 125: PrintConsole((int)port - 124, (byte)command); break;
             case 127:
                 _panelTableau = command & 0xFFFFFF;

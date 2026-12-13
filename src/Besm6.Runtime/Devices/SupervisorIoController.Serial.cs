@@ -10,6 +10,8 @@ public sealed partial class SupervisorIoController
     private readonly SerialLine[] _serialLines = Enumerable.Range(0, 24).Select(_ => new SerialLine()).ToArray();
     private uint _serialOut;
     private uint _serialIn;
+    private const uint MuxInput = 1U << 6; // PRP_MUX_INPUT: АС mux syllable in the receive register
+    private const uint MuxDone = 1U << 5;  // PRP_MUX_DONE: АС mux ready to send (a level)
 
     public void ConfigureSerialTerminal(int line, bool connected = true)
     {
@@ -119,6 +121,21 @@ public sealed partial class SupervisorIoController
     private static void ValidateSerialLine(int line)
     {
         if (line is < 1 or > 24) throw new ArgumentOutOfRangeException(nameof(line));
+    }
+
+    /// <summary>
+    /// SIMH mux_clear (увв 0153, ГЕНС1 КЦОТ): release the mux receive register
+    /// and re-assert PRP_MUX_DONE while the interface is idle. The C# serial
+    /// never models an in-flight mux syllable, so it is always ready to send,
+    /// exactly as SIMH's <c>if (!mux_tx_busy) PRP |= PRP_MUX_DONE</c>. With no
+    /// КАДОПАМ/ДКС the PRP bits keep their mux meaning (dks_dev is disabled),
+    /// so the SIMH early return does not apply.
+    /// </summary>
+    public void ClearMuxInterface()
+    {
+        _peripheral &= ~MuxInput;
+        _peripheral |= MuxDone;
+        NotifyInterrupts();
     }
 
     private sealed class SerialLine
