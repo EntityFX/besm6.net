@@ -137,6 +137,18 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
         _interruptChanged = externalInterruptChanged ?? throw new ArgumentNullException(nameof(externalInterruptChanged));
     }
 
+    /// <summary>
+    /// SIMH cpu_reset clears GRP and MGRP; the attach-time drum-free bit is
+    /// therefore dropped before the dispatcher starts and the OS re-asserts it
+    /// through the drum exchange. PRP/MPRP are device-driven and are not
+    /// cleared here, exactly as in cpu_reset.
+    /// </summary>
+    public void Reset()
+    {
+        _interrupts = 0;
+        ExternalInterruptMask = 0;
+    }
+
     public Word48 ReadRegister(uint register) => register is 31 or 159
         ? new(_interrupts) : throw Unsupported("register read", register);
 

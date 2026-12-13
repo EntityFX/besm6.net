@@ -235,6 +235,7 @@ public sealed class NativeDubnaBoot
     public void StartDispatcher()
     {
         _machine.Reset();
+        _machine.SupervisorIo!.Reset();
         _memory.ResetAssignmentAndProtection();
         LoadSwitches();
         Pult.SelectProgram(0);
