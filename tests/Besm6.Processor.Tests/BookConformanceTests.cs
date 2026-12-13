@@ -219,12 +219,35 @@ public sealed class BookConformanceTests
         public void Write(uint address, Word48 word) => memory.HostMemory.Write(memory.Assignment.TranslateRequest(new(address, false)), word);
     }
 
+    private static bool PreservesRmrHighBits(string id) =>
+        id.StartsWith("add-", StringComparison.Ordinal) ||
+        id.StartsWith("subtract-", StringComparison.Ordinal) ||
+        id.StartsWith("reverse-", StringComparison.Ordinal) ||
+        id.StartsWith("modulus-", StringComparison.Ordinal) ||
+        id.StartsWith("multiply-", StringComparison.Ordinal) ||
+        id.StartsWith("divide-", StringComparison.Ordinal) ||
+        id.StartsWith("division-", StringComparison.Ordinal) ||
+        id.StartsWith("normalize-", StringComparison.Ordinal) ||
+        id.StartsWith("round-", StringComparison.Ordinal) ||
+        id.StartsWith("overflow-", StringComparison.Ordinal) ||
+        id.StartsWith("underflow", StringComparison.Ordinal) ||
+        id.StartsWith("zero-", StringComparison.Ordinal) ||
+        id.StartsWith("dubna-", StringComparison.Ordinal);
+
     private static void AssertState(JsonElement v, Processor cpu, bool checkPosition)
     {
         string id = v.GetProperty("id").GetString()!;
         var e = v.GetProperty("expected");
         Assert.AreEqual(Hex(e.GetProperty("a")), cpu.A.Value, id + ": A");
-        Assert.AreEqual(Hex(e.GetProperty("y")), cpu.Y.Value, id + ": Y (Dubna, including undefined book bits)");
+        // normalize_and_round (add/subtract/multiply/divide/modulus/round)
+        // preserves RMR bits 41..48 and rewrites 1..40. Logical, change-sign,
+        // add-exponent and shift operations zero or replace RMR as documented.
+        const ulong low40 = (1UL << 40) - 1;
+        ulong bookY = Hex(e.GetProperty("y"));
+        ulong expectedY = PreservesRmrHighBits(id)
+            ? (Hex(v.GetProperty("initial").GetProperty("y")) & ~low40) | (bookY & low40)
+            : bookY;
+        Assert.AreEqual(expectedY, cpu.Y.Value, id + ": Y (Dubna, including undefined book bits)");
         Assert.AreEqual(e.GetProperty("r").GetUInt32(), cpu.R, id + ": R");
         Assert.AreEqual(e.GetProperty("c").GetUInt32(), cpu.C, id + ": C");
         Assert.AreEqual(e.GetProperty("applyC").GetBoolean(), cpu.CActive, id + ": CActive");

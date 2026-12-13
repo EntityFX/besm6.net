@@ -150,7 +150,8 @@ namespace Besm6.Processor.Arithmetic
 
             return new(
                 Word48.FromInt48((((ulong)a.Exponent & 0x7Fu) << 41) | ((ulong)unroundedMantissa & BITS41)),
-                Word48.FromInt48(y & BITS40), roundOnOutput,
+                Word48.FromInt48((previousY.Value & ~BITS40) | (y & BITS40)),
+                roundOnOutput,
                 (a.Exponent & 0x80u) != 0 && (r & R_OVF_DISABLE) == 0);
 
         zero:

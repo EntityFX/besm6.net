@@ -11,6 +11,8 @@ public sealed class ArithmeticResultPublicationTests
 {
     private const long Half = 1L << 39;
     private const ulong Exponent64 = 64UL << 41;
+    private const ulong Low40 = (1UL << 40) - 1;
+    private const ulong UpperY = ~Low40 & 0xFFFFFFFFFFFFUL;
 
     [TestMethod]
     public void OutputOverlayDoesNotChangeStoredMantissa()
@@ -43,6 +45,41 @@ public sealed class ArithmeticResultPublicationTests
         Assert.AreEqual(result.UnroundedA, result.A);
         Assert.AreEqual(0UL, result.Y.Value);
         Assert.IsFalse(result.RoundOnOutput);
+    }
+
+    [TestMethod]
+    public void NonZeroResultPreservesUpperYBits()
+    {
+        var previousY = new Word48(0xAB1234567890);
+        var result = NormalizationAndRounding.Evaluate(new(64, Half), 5, true, 0, previousY);
+        Assert.AreEqual(0xAB0000000005UL, result.Y.Value);
+    }
+
+    [TestMethod]
+    public void AddPreservesUpperYBits()
+    {
+        var previousY = new Word48(0xC31234567890);
+        var one = new Word48(Exponent64 | (ulong)Half);
+        var result = AdditiveOperations.EvaluateAdd(one, previousY, 0, one, false, false);
+        Assert.AreEqual(previousY.Value & UpperY, result.Y.Value & UpperY);
+    }
+
+    [TestMethod]
+    public void MultiplyPreservesUpperYBits()
+    {
+        var previousY = new Word48(0xD41234567890);
+        var one = new Word48(Exponent64 | (ulong)Half);
+        var result = MultiplicativeOperations.EvaluateMultiply(one, previousY, 0, one);
+        Assert.AreEqual(previousY.Value & UpperY, result.Y.Value & UpperY);
+    }
+
+    [TestMethod]
+    public void DividePreservesUpperYBits()
+    {
+        var previousY = new Word48(0xE51234567890);
+        var one = new Word48(Exponent64 | (ulong)Half);
+        var result = MultiplicativeOperations.EvaluateDivide(one, previousY, 0, one);
+        Assert.AreEqual(previousY.Value & UpperY, result.Y.Value & UpperY);
     }
 
     [TestMethod]

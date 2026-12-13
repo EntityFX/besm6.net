@@ -260,13 +260,13 @@ namespace Besm6.Tests
         }
 
         [TestMethod]
-        public void Add_NonZeroResult_OverwritesY()
+        public void Add_NonZeroResult_PreservesUpperYBits()
         {
-            // При ненулевом результате Y перезаписывается (mr & BITS40).
+            // normalize_and_round keeps RMR bits 41..48 and rewrites 1..40.
             _cpu.SetA(MakeReal(65, B39).Value);
             _cpu.SetY(1UL << 40);
             _cpu.Add(MakeReal(65, B39), false, false); // 1.0 + 1.0
-            Expect("1.0+1.0", MakeReal(66, B39), Word48.Zero);
+            Expect("1.0+1.0", MakeReal(66, B39), new Word48(1UL << 40));
         }
 
         // ─── Умножение ───────────────────────────────────────────────────────────────
