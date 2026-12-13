@@ -128,7 +128,12 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 - ✅ **drum command decode / service words / DMA** (`TransferDrum`, `TransferMedia`): zone/address/sector/count/page‑mode, service‑слова, порядок DMA — совпадают с SIMH; первые **2152 drum‑команды байт‑идентичны**. Drum‑путь faithful.
 - ✅ **drum‑exchange parameter table `0o2116–0o2122`** (закрыта как причина): «сдвиг на 3» — это `Stx/Sti` в **OS zone‑вычислении** (`0o1460/0o1461/0o1463`), идентичный guest‑код, но на **другой итерации цикла** (C# зона 14, SIMH 11). Не баг устройства.
 - ❌ **phase/timing alignment at CP36**: SIMH **недетерминирован run‑to‑run** (6 прогонов: A=`0o40000`/`0o20`/`0o40` при идентичных `GRP/MGRP/PRP/RZ`); drum‑completion привязан к wall‑clock (`sim_rtcn_calb`). **Byte‑exact alignment на `0o3311` — недействительный оракул**; «3‑битный сдвиг», `0o370`, A — phase artifacts. Ветка «drum‑exchange regs» закрыта как false lead.
-- 🔎 **dispatcher‑init abort `ОШ21-ИНИТДИСП`** (phase‑independent, deterministic): после A1P, до `01В`, **0 card‑control**. SIMH доходит до `Ш01:HELLO` при любой фазе, C# — `ОШ21` при любой. Следующий шаг: найти branch/условие после A1P, сравнить его входы (регистр / drum‑disk status word / memory flag) с SIMH‑прогоном, доходящим до HELLO, и починить продюсера.
+- 🔎 **dispatcher‑init abort `ОШ21-ИНИТДИСП`** → сведён к **supervisor operand resolution** (phase‑independent):
+  - emit `0o75732`, ветка `uza 75731` @ `0o75726 R` при `[0o70112]==0`;
+  - `[0o70112] = (Apx_result ^ [0o700]) & [0o701]`; PRN‑sync `[0o700]/[0o701]` совпадают с SIMH;
+  - `Apx_result` (`apx` @ `0o75720 R`): C# `2^41` vs SIMH `2^45`; входы A=`0x47070`, mask=`0x1C0000`, M10=1 **совпадают**; `Pack` — точный порт, `pack(0x47070,0x1C0000)=2^45`;
+  - вывод: **операнд ‑ не физическое `0o70043`**: `MemLoad(0o70043)` ≠ `ReadRaw=0x1C0000`.
+  - следующий шаг: `MappedMemoryBackend.Read`/`ResolveOperand` на `0o70043`: `AssignmentBlocked`, resolved physical, `PSW_MMAP_DISABLE`, RP/C → починить (вероятно RP‑трансляция применяется в direct‑mode).
 
 ## Мёртвые ветки (не переоткрывать)
 
@@ -156,7 +161,7 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 
 | ветка | статус | чем подтверждено | следующее измерение |
 |---|---|---|---|
-| dispatcher‑init abort `ОШ21-ИНИТДИСП` | 🔎 | детерминированный transcript после A1P, **0 card‑control**; phase‑independent | branch PC + вход условия (phase‑independent dump) vs SIMH‑прогон до HELLO |
+| dispatcher‑init abort `ОШ21-ИНИТДИСП` → supervisor operand resolution | 🔎 | narrowing: emit `0o75732`; `apx` operand `MemLoad(0o70043)` ≠ `ReadRaw=0x1C0000` (phase‑independent) | `Read`/`ResolveOperand`: `AssignmentBlocked`/`MMAP_DISABLE` на `0o70043` |
 | `iintr` one‑instruction guard | 🔎 | код‑сравнение (`cpu.c` ~1926/2079/2120) | тест границы приёма external после internal |
 | RZ group1 `0o377` vs `0o277` у fault | 🔎 | CP36 — но index‑36 объявлен phase artifact | **phase‑independent** перепроверка значения у `0o76530` |
 
