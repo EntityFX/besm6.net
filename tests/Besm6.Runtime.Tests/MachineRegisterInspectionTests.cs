@@ -76,7 +76,7 @@ public sealed class MachineRegisterInspectionTests
         var byName = machine.InspectRegisters().Registers.ToDictionary(register => register.Name);
 
         Assert.AreEqual((1UL << 20) | io.ExternalInterrupts, byName["РГПр"].Value);
-        Assert.AreEqual(0x200UL, byName["РСП"].Value);
+        Assert.AreEqual(0x300UL, byName["РСП"].Value); // CAN_PRINT[0] | CAN_PRINT[1]
         Assert.AreEqual(0x800UL, byName["РИ"].Value);
         Assert.AreEqual(0x200UL, byName["МСП"].Value);
         Assert.AreEqual(MachineRegisterAccess.ReadOnly, byName["РГПр"].Access);
