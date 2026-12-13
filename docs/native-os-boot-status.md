@@ -2,6 +2,9 @@
 
 Snapshot: 2026-12-13. This is a working handoff document; it may lag the current branch.
 
+See also: [`native-boot-hypothesis-tree.md`](native-boot-hypothesis-tree.md) — hypothesis tree,
+statistics, and the list of refuted (dead) branches. Do not re-open dead branches without new data.
+
 ## Goal / acceptance
 
 Cold-boot the native C# BESM-6 OS Dubna and run the card job end-to-end:
