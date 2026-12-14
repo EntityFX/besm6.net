@@ -4,6 +4,7 @@ using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.State;
 using Besm6.Architecture.Supervisor;
+using Besm6.Processor.Cpu;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Execution;
 using Besm6.Runtime.Profiling;
@@ -21,21 +22,29 @@ public sealed class SupervisorRunTests
     [DataRow(ExecutionSpeed.Max)]
     [DataRow(ExecutionSpeed.Original)]
     [Timeout(5000)]
-    public void FaultingVectorExhaustsHostAttemptLimitWithoutInventingInstructionsOrTicks(ExecutionSpeed speed)
+    public void ConsecutiveFaultsStopWithDoubleInterruptWithoutInventingInstructionsOrTicks(ExecutionSpeed speed)
     {
         var machine = new MachineCore(ProcessorProfile.Supervisor);
         machine.Cpu.Supervisor!.Status = new(ControlUnitFlags.None);
         machine.Cpu.Supervisor.Mode = SupervisorMode.Mathematical;
-        machine.Cpu.StartAt(8); // RP0 is closed; vector00500 is a numeric word, not commands.
+        machine.Cpu.StartAt(8); // RP0 is closed: instruction protection at 0010.
         int observed = 0;
         machine.Cpu.InstructionExecuted += _ => observed++;
-        var result = machine.RunInstructions(3, speed, true);
+        var result = machine.RunInstructions(1, speed, true);
         Assert.IsTrue(result.Outcome.LimitExceeded);
         Assert.AreEqual(0L, result.Outcome.Instructions);
         Assert.AreEqual(0UL, machine.Clock.Tick);
         Assert.AreEqual(0, observed);
         Assert.AreEqual(0L, result.Statistics!.CompletedInstructions);
         Assert.AreEqual(0L, result.Statistics.ModelCycles);
+        Assert.AreEqual(0x140u, machine.Cpu.K);
+        Assert.AreEqual(1UL << 13, machine.Cpu.Supervisor.InternalInterrupts);
+        // SIMH iintr: the handler's first fetch (default number-format zero)
+        // is an instruction-control fault before any instruction completes.
+        var stop = Assert.ThrowsExactly<ProcessorException>(() => machine.RunInstructions(1, speed, true));
+        Assert.AreEqual("Double interrupt", stop.Message);
+        Assert.AreEqual(0UL, machine.Clock.Tick);
+        Assert.AreEqual(0, observed);
         Assert.AreEqual(0x140u, machine.Cpu.K);
         Assert.AreEqual((1UL << 13) | (1UL << 14), machine.Cpu.Supervisor.InternalInterrupts);
     }
@@ -50,7 +59,7 @@ public sealed class SupervisorRunTests
         machine.MappedMemory!.PhysicalMemory.WriteRaw(100, new MemoryWord50(0));
         machine.Cpu.Supervisor!.Status = new(ControlUnitFlags.None);
         machine.Cpu.StartAt(8);
-        var result = machine.RunInstructions(3, speed, true);
+        var result = machine.RunInstructions(2, speed, true);
         Assert.IsTrue(result.Outcome.LimitExceeded);
         Assert.AreEqual(1L, result.Outcome.Instructions);
         Assert.AreEqual(1UL, machine.Clock.Tick);

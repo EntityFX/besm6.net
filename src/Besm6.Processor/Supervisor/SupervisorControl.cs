@@ -56,6 +56,8 @@ public sealed class SupervisorControl : ISupervisorControl
     public uint SavedFlags => _special[23];
     public bool IsSupervisor => Mode != SupervisorMode.Mathematical;
     public bool ArithmeticStopBlocked { get; private set; } = true;
+    private bool _internalInterruptGuard; // SIMH iintr: 1 until one instruction completes
+    public bool AcceptsExternalInterrupt => !_internalInterruptGuard;
     /// <summary>Host panel configuration, not a guest M17 flag (TO-8 §3.61).</summary>
     public bool PanelStopEnabled { get; set; } = true;
 
@@ -65,6 +67,7 @@ public sealed class SupervisorControl : ISupervisorControl
         Array.Clear(_special);
         InternalInterrupts = 0;
         ArithmeticStopBlocked = true;
+        _internalInterruptGuard = false;
         _instructionWatchActive = _operandWatchActive = false;
         _instructionWatchDelay = 0;
         // SIMH besm6_cpu.c reset: M[PSW] = MMAP|PROT|INTR_HALT|CHECK_HALT|INTR_DISABLE
@@ -160,6 +163,7 @@ public sealed class SupervisorControl : ISupervisorControl
 
     public void CompletedInstruction()
     {
+        _internalInterruptGuard = false; // SIMH iintr = 0 after cpu_one_inst
         if (_instructionWatchDelay > 0) _instructionWatchDelay--;
     }
 
@@ -224,7 +228,11 @@ public sealed class SupervisorControl : ISupervisorControl
             control ? ControlUnitFlags.StopOnControlInterrupt : ControlUnitFlags.StopOnInternalInterrupt;
         if (!operandProtection && (!arithmetic || !ArithmeticStopBlocked) && (Status.Flags & stop) != 0)
             throw new SupervisorHaltException(signal);
+        bool doubleInterrupt = _internalInterruptGuard;
+        _internalInterruptGuard = true;
         EnterInternal(signal, returnWord, savedFlags);
+        if (doubleInterrupt)
+            throw new ProcessorException("Double interrupt");
     }
 
     public void EnterInternal(ulong interruptFlags, uint returnWord, uint savedFlags)

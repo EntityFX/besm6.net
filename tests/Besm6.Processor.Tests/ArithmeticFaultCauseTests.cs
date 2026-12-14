@@ -1,8 +1,10 @@
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
+using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 using Besm6.Architecture.State;
 using Besm6.Architecture.Supervisor;
+using Besm6.Processor.Cpu;
 using Besm6.Processor.Memory;
 using Besm6.Processor.Supervisor;
 
@@ -87,12 +89,74 @@ public sealed class ArithmeticFaultCauseTests
     }
 
     [TestMethod]
-    [Ignore("known gap: SIMH stops the run with STOP_DOUBLE_INTR when a second " +
-            "internal interrupt is delivered in the same boundary loop (iintr > 1, " +
-            "besm6_cpu.c ~2075); C# has no iintr/double-interrupt guard")]
     public void SecondInternalInterruptInSameBoundaryStopsWithDoubleInterrupt()
     {
-        Assert.Fail("no iintr guard in the C# processor");
+        var (cpu, memory, supervisor) = Create();
+        // First fault: division by zero at 0010 (oct).
+        StoreInstruction(memory, (ulong)Half((uint)Opcode.ADivX, 1024) << 24);
+        memory.HostMemory.Write(2048, new(0UL));
+        cpu.SetA(0x889000000000UL);
+        cpu.SetR(0);
+        Assert.IsFalse(cpu.Step());
+        Assert.AreEqual(0x140u, cpu.K);
+
+        // Handler first instruction also faults before any instruction completes:
+        // SIMH iintr becomes 2 -> STOP_DOUBLE_INTR.
+        memory.HostMemory.Write(0x140, new((ulong)Half((uint)Opcode.ADivX, 1024) << 24));
+        memory.HostMemory.Write(1024, new(0UL));
+        var stop = Assert.ThrowsExactly<ProcessorException>(() => cpu.Step());
+        Assert.AreEqual("Double interrupt", stop.Message);
+        Assert.AreEqual(0x140u, cpu.K);
+        Assert.AreEqual((7UL << 20) | 8UL, supervisor.InternalInterrupts);
+    }
+
+    [TestMethod]
+    public void ExternalInterruptWaitsOneInstructionAfterInternalEntry()
+    {
+        var (cpu, memory, supervisor) = Create();
+        // First fault enters internal interrupt at 0140 (no external pending yet).
+        StoreInstruction(memory, (ulong)Half((uint)Opcode.ADivX, 1024) << 24);
+        memory.HostMemory.Write(2048, new(0UL));
+        cpu.SetA(0x889000000000UL);
+        cpu.SetR(0);
+        Assert.IsFalse(cpu.Step());
+        Assert.AreEqual(0x140u, cpu.K);
+
+        // Isolate the iintr guard: external interrupt enable is clear in this
+        // status (as if the handler had already released INTR_DISABLE) and an
+        // external request is pending before the first handler instruction.
+        supervisor.Status = new(ControlUnitFlags.None);
+        var io = new PendingIo();
+        supervisor.Io = io;
+        // Handler first instruction: branch to 0150 (direct physical in interrupt mode).
+        memory.PhysicalMemory.WriteRaw(0x140,
+            MemoryWord50.Form(new((ulong)Half((uint)Opcode.Uj, 0x150) << 24), false, false));
+        memory.PhysicalMemory.WriteRaw(0x150,
+            MemoryWord50.Form(new((ulong)Half((uint)Opcode.Uj, 0x170) << 24), false, false));
+        memory.PhysicalMemory.WriteRaw(0x141,
+            MemoryWord50.Form(new((ulong)Half((uint)Opcode.Uj, 0x160) << 24), false, false));
+
+        Assert.IsFalse(io.Latched, "external entry must not precede the internal handler instruction");
+        cpu.Step();
+        Assert.AreEqual(0x150u, cpu.K, "the internal handler instruction executes first");
+        Assert.IsFalse(io.Latched, "iintr blocks external acceptance until one instruction completes");
+        Assert.IsTrue(supervisor.AcceptsExternalInterrupt);
+
+        cpu.Step();
+        Assert.IsTrue(io.Latched, "after one completed instruction the pending external is accepted");
+        Assert.AreEqual(0x160u, cpu.K, "external vector 0141 executed before the old 0150");
+    }
+
+    private sealed class PendingIo : ISupervisorIo
+    {
+        public bool Latched { get; private set; }
+        public ulong PendingExternalInterrupts => 1;
+        public bool PendingPeripheralInterrupt => true;
+        public void LatchPeripheralInterrupt() => Latched = true;
+        public Word48 ReadRegister(uint register) => Word48.Zero;
+        public void WriteRegister(uint register, Word48 value) { }
+        public Word48 ReadDevice(uint address) => Word48.Zero;
+        public void WriteDevice(uint address, Word48 value) { }
     }
 
     [TestMethod]
