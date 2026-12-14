@@ -4,6 +4,35 @@
 reset-fidelity `8e52379`), 2026-12-13. Обновлять при каждом закрытии/открытии
 ветки; мёртвые ветки **не переоткрывать** без новых данных.
 
+## Статус: ✅ КАРТА ДОСТИГНУТА (2026-12-14, `2fff81a`)
+
+Полная нативная загрузка ОС Dubna в супервизорском режиме с нативным
+`SupervisorIoController` и карточной задачей работает на чистых медиа:
+
+```text
+ПЛАНИРОВЩИК
+А1Р
+01В
+Ш01:НЕLLО
+0400-КШ01-00.00.18-НЕLLО
+*NAME HELLO
+```
+
+- no-card: exit 0, Planner, plannerReached=true.
+- card (probe): 1221 card/vu-событий, printer 77 строк (`*NAME HELLO`).
+- card (CLI): exit 0, cardJobCompleted=true, листинг 88 строк (`*NAME HELLO`).
+- tests: Processor 1676 / Runtime 1565 / Web 60 / CLI 52, 0 failed, 0 skipped.
+
+Последние причины: `42dce75` `CONS_READY[0]/[1]` в `READY2`; `16a7854` tag-0 =
+non-command с читаемыми операндами (промежуточный `efe8449` делал payload disk9
+зоны 34 operand-invalid → ретрай/`МДСТОП30`); `2fff81a` ожидание job-end/листинга.
+Плюс закрытые known-gaps `ad2a3e1` GRP_RAM_CHECK, `3a011bf` iintr, `f1531c0`
+panel-exemption, `0e80df9` corr_stack, `db34625` AVOST, `efe8449`→`16a7854` tag-0,
+`4f4b115` RMR.
+
+Ниже — исторический леджер; «открытые» ветки на момент снимка `28efc35`
+закрыты/переклассифицированы в ходе финального этапа.
+
 ## Цель / приёмка
 
 - no-card: cold boot доходит до `ПЛАНИРОВЩИК`, exit 0;

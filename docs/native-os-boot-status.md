@@ -18,29 +18,23 @@ Cold-boot the native C# BESM-6 OS Dubna and run the card job end-to-end:
 
 ## Current status
 
-**Not achieved.** The clean reference SIMH completes the card listing, but the C# product path still fails.
+**Achieved** (verified 2026-12-14 at HEAD `2fff81a`, clean media, build 0/0).
 
-Current C# no-card trace:
+- no-card: `besm6 os examples/machines/native-dubna-card.json --no-card --drum25 --printer 2 --limit 140000000 --json`
+  → exit 0, `Planner`, `plannerReached=true`.
+- card (probe): `NativeBootProbe --config examples/machines/native-dubna-card.json --drum25 --run-card-job --trace-card`
+  → exit 0, 1221 card/vu events (`[card] control=01` → `00` + column/[vu] data), console tail:
+  `ПЛАНИРОВЩИК / А1Р / 01В / Ш01:НЕLLО / 0400-КШ01-00.00.18-НЕLLО`;
+  printer 77 lines (12 non-empty), last `*NAME HELLO`.
+- card (CLI): `besm6 os examples/machines/native-dubna-card.json --drum25 --printer 2 --printer-out listing.txt --limit 400000000 --json`
+  → exit 0, `cardJobCompleted=true`, listing 88 lines with `*NAME HELLO`.
+- tests: Processor 1676 / Runtime 1565 / Web 60 / CLI 52 — all passed, 0 skipped.
 
-```text
-W23
-!!!
-040489D
-04/04/89 Т=00.00.03
-Т
-Д00.00.03 Ж00.00.03
-→ stall at 0o747A, plannerReached=false
-```
-
-Current C# card trace:
-
-```text
-ПЛАНИРОВЩИК
-А1Р
-ОШ21-INIТDISР
-01В
-→ stop K=0x13C1, printer 0
-```
+Final-leg causes fixed: `42dce75` `CONS_READY[0]/[1]` in `READY2`; `16a7854` tag-0 parity
+class (non-command, operands readable — matching SIMH default `NOCACHE/NOCHECK`; the interim
+operand-invalid mapping caused the disk9 zone-34 retry / `МДСТОП30`); `2fff81a` card
+completion waits for the job-end marker and listing; plus RMR 41–48 (`4f4b115`), `iintr`,
+`corr_stack`, panel exemption, `GRP_RAM_CHECK`, `mux_clear`/PRP, reset `GRP/MGRP`, `CAN_PRINT`.
 
 ## Branch state
 
