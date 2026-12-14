@@ -39,6 +39,7 @@ public sealed class MramMemoryPort
 {
     private sealed class Request
     {
+        internal MramMemoryPort Owner = null!;
         internal MramRequestToken Token;
         internal uint Address;
         internal Action<object, ulong, MramTransfer> Completion = null!;
@@ -59,14 +60,40 @@ public sealed class MramMemoryPort
     private readonly MramReadTiming _banks;
     private readonly LinkedList<Request>[] _waiting = Enumerable.Range(0, 8).Select(_ => new LinkedList<Request>()).ToArray();
     private readonly HardwareEventToken[] _starts = new HardwareEventToken[8];
-    private readonly Dictionary<ulong, Request> _requests = new();
+    private Request[] _active = new Request[16];
+    private int _activeCount;
     private readonly Stack<Request> _spareRequests = new();
     private const int MaximumSpareRequests = 128;
     private ulong _nextId = 1;
     internal PhysicalMemory Storage => _memory;
     internal HardwareTimeline Timeline => _timeline;
     public MramPortConfiguration Configuration { get; }
-    public int PendingRequests => _requests.Count;
+    public int PendingRequests => _activeCount;
+
+    private void Track(Request request)
+    {
+        if (_activeCount == _active.Length) Array.Resize(ref _active, checked(_active.Length * 2));
+        _active[_activeCount++] = request;
+    }
+
+    private bool Untrack(Request request)
+    {
+        for (int i = 0; i < _activeCount; i++)
+        {
+            if (!ReferenceEquals(_active[i], request)) continue;
+            _active[i] = _active[--_activeCount];
+            _active[_activeCount] = null!;
+            return true;
+        }
+        return false;
+    }
+
+    private Request? Find(MramRequestToken token)
+    {
+        for (int i = 0; i < _activeCount; i++)
+            if (_active[i].Token.Id == token.Id) return _active[i];
+        return null;
+    }
     public HardwareInstant AvailableAt(uint address) => _banks.AvailableAt(address);
 
     public MramMemoryPort(PhysicalMemory memory, HardwareTimeline timeline, MramPortConfiguration configuration)
@@ -95,6 +122,8 @@ public sealed class MramMemoryPort
 
     internal MramRequestToken Read(uint address, Action<object, ulong, MramTransfer> completion,
         object context, ulong payload) => Enqueue(address, false, default, completion, context, payload);
+    internal MramRequestToken Write(uint address, MemoryWord50 word, Action<object, ulong, MramTransfer> completion,
+        object context, ulong payload = 0) => Enqueue(address, true, word, completion, context, payload);
 
     private MramRequestToken Enqueue(uint address, bool write, MemoryWord50 word,
         Action<object, ulong, MramTransfer> completion, object context, ulong payload)
@@ -109,13 +138,13 @@ public sealed class MramMemoryPort
         _ = checked(start + Configuration.BankCycle.Nanoseconds);
         ulong next = checked(_nextId + 1);
         var request = _spareRequests.TryPop(out var spare) ? spare : new Request();
-        request.Token = new(this, _nextId); request.Address = address; request.Write = write;
+        request.Owner = this; request.Token = new(this, _nextId); request.Address = address; request.Write = write;
         request.Word = word; request.Completion = completion;
         request.CompletionContext = context; request.CompletionPayload = payload;
         if (_waiting[bank].Count == 0)
             _starts[bank] = ScheduleStart(new(Math.Max(available.Nanoseconds, _timeline.Now.Nanoseconds)), bank);
         _waiting[bank].AddLast(request.Node); request.QueueNode = request.Node;
-        _requests.Add(_nextId, request);
+        Track(request);
         _nextId = next;
         return request.Token;
     }
@@ -125,8 +154,8 @@ public sealed class MramMemoryPort
 
     private void Release(Request request)
     {
-        // Calendar entries reference this port and a monotonically increasing ID,
-        // never a Request. Cancelled tombstones cannot address a reused object.
+        // Cancelled tombstones may still retain this Request until their unique
+        // event ID reaches the root; that ID is discarded without invoking it.
         request.Completion = null!; request.CompletionContext = null!; request.CompletionPayload = 0;
         request.ReturnEvent = default;
         request.Cycle = default; request.Ready = default;
@@ -144,18 +173,19 @@ public sealed class MramMemoryPort
             request.Word = _memory.ReadRaw(request.Address);
         var ready = request.Write ? cycle.Started + Configuration.WriteVisibility : cycle.DataReady;
         request.Cycle = cycle; request.Ready = ready;
-        request.ReturnEvent = _timeline.ScheduleAt(ready, static (context, id) =>
+        request.ReturnEvent = _timeline.ScheduleAt(ready, static (context, _) =>
         {
-            var port = (MramMemoryPort)context;
-            if (port._requests.TryGetValue(id, out var current)) port.Return(current);
-        }, this, request.Token.Id);
+            var current = (Request)context;
+            current.Owner.Return(current);
+        }, request);
         if (_waiting[bank].Count != 0)
             _starts[bank] = ScheduleStart(cycle.BankAvailable, bank);
     }
 
     private void Return(Request request)
     {
-        _requests.Remove(request.Token.Id); // The transfer is terminal even if its observer fails.
+        Untrack(request); // The transfer is terminal even if its observer fails.
+        request.ReturnEvent = default;
         try
         {
             if (request.Write) _memory.WriteRaw(request.Address, request.Word);
@@ -171,7 +201,7 @@ public sealed class MramMemoryPort
     /// <summary>Abort an external exchange without erasing an already accepted write cycle.</summary>
     internal bool CancelQueuedOrDetachAcceptedWrite(MramRequestToken token)
     {
-        if (!token.BelongsTo(this) || !_requests.TryGetValue(token.Id, out var request)) return false;
+        if (!token.BelongsTo(this) || Find(token) is not { } request) return false;
         if (request.Write && request.QueueNode is null)
         {
             request.Completion = static (_, _, _) => { };
@@ -183,7 +213,8 @@ public sealed class MramMemoryPort
 
     public bool Cancel(MramRequestToken token)
     {
-        if (!token.BelongsTo(this) || !_requests.Remove(token.Id, out var request)) return false;
+        if (!token.BelongsTo(this) || Find(token) is not { } request) return false;
+        Untrack(request);
         if (request.QueueNode is { } node)
         {
             int bank = (int)(request.Address & 7);

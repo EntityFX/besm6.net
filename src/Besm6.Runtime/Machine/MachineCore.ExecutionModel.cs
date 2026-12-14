@@ -125,6 +125,32 @@ public partial class MachineCore
         var wallLimit = wallClockLimitMs > 0 ? Stopwatch.StartNew() : null;
         try
         {
+            if (executionCheckpoint is null && wallLimit is null && pacer is null && !_simulation.EnableDubnaIdleSkip)
+            {
+                long attempts = 0;
+                while (instructionLimit == 0 || attempts < instructionLimit)
+                {
+                    ulong batchLimit = instructionLimit == 0 ? 1_000_000UL :
+                        (ulong)Math.Min(instructionLimit - attempts, 1_000_000_000L);
+                    var step = model.AdvanceAutomaticTo(new(ulong.MaxValue), batchLimit);
+                    completed += step.Completed;
+                    if (step.Boundary == HardwareRunBoundary.InstructionLimit)
+                    {
+                        attempts += checked((long)step.Completed);
+                        continue;
+                    }
+                    if (step.Boundary == HardwareRunBoundary.GuestFault)
+                    {
+                        attempts += checked((long)step.Completed) + 1;
+                        continue;
+                    }
+                    if (step.Boundary == HardwareRunBoundary.Stop)
+                    { outcome = LoadResult.Halt(Cpu.K, checked((long)completed)); break; }
+                    outcome = LoadResult.Failed($"Hardware execution boundary: {step.Boundary}.", Cpu.K, checked((long)completed));
+                    break;
+                }
+            }
+            else
             // Bound failed attempts independently, just as the functional supervisor runner does.
             for (long attempt = 0; instructionLimit == 0 || attempt < instructionLimit; attempt++)
             {

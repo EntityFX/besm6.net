@@ -1,3 +1,4 @@
+using Besm6.Runtime.Execution;
 using Besm6.Runtime.Timing.Calendar;
 
 namespace Besm6.Runtime.Timing;
@@ -33,13 +34,35 @@ public sealed partial class HardwareTimeline
     // of allocating a closure for each UU/AU (УУ/АУ) or MRAM (МОЗУ) signal.
     private readonly record struct ScheduledEvent(ulong Time, ulong Id, Action<object, ulong> Callback,
         object Context, ulong Payload);
-    private readonly HashSet<ulong> _pending = new();
+    // Active event IDs are few; a compact swap-remove list avoids hashing on
+    // every schedule/delivery. Cancelled IDs stay in a set because they can be
+    // far ahead of the queue root.
+    private ulong[] _active = new ulong[16];
+    private int _activeCount;
     private readonly HashSet<ulong> _cancelled = new();
     private ulong _nextId = 1;
     private bool _advancing;
     internal bool IsAdvancing => _advancing;
     internal bool AdvancementProhibited { get; set; }
     internal Action<bool>? AdvanceStateChanged { get; set; }
+    internal ProcessorExecutionOwnership? Ownership { get; set; }
+
+    private void Remember(ulong id)
+    {
+        if (_activeCount == _active.Length) Array.Resize(ref _active, checked(_active.Length * 2));
+        _active[_activeCount++] = id;
+    }
+
+    private bool Forget(ulong id)
+    {
+        for (int i = 0; i < _activeCount; i++)
+        {
+            if (_active[i] != id) continue;
+            _active[i] = _active[--_activeCount];
+            return true;
+        }
+        return false;
+    }
     public HardwareInstant Now { get; private set; }
     public HardwareInstant? NextEventTime { get; private set; }
 
@@ -67,7 +90,7 @@ public sealed partial class HardwareTimeline
         ulong id = _nextId;
         ulong nextId = checked(id + 1);
         _queue.Enqueue(new(time.Nanoseconds, id, callback, context, payload));
-        _pending.Add(id);
+        Remember(id);
         _nextId = nextId;
         if (NextEventTime is null || time.Nanoseconds < NextEventTime.Value.Nanoseconds)
             NextEventTime = time;
@@ -76,7 +99,7 @@ public sealed partial class HardwareTimeline
 
     public bool Cancel(HardwareEventToken token)
     {
-        if (!token.BelongsTo(this) || !_pending.Remove(token.Id)) return false;
+        if (!token.BelongsTo(this) || !Forget(token.Id)) return false;
         _cancelled.Add(token.Id);
         RefreshNextEvent();
         return true;
@@ -86,9 +109,7 @@ public sealed partial class HardwareTimeline
     {
         while (_queue.Count != 0)
         {
-            // Most events complete normally. An empty tombstone set avoids
-            // hashing the next live ID again after every delivered signal.
-            if (!_cancelled.Remove(_queue.RootId))
+            if (_cancelled.Count == 0 || !_cancelled.Remove(_queue.RootId))
             { NextEventTime = new(_queue.RootTime); return; }
             _queue.Dequeue();
         }
@@ -115,15 +136,32 @@ public sealed partial class HardwareTimeline
         if (_advancing) throw new InvalidOperationException("Nested hardware-time advancement is not allowed.");
         if (time.Nanoseconds < Now.Nanoseconds)
             throw new ArgumentOutOfRangeException(nameof(time), "Hardware time cannot move backward.");
+        if (boundary is not null)
+        {
+            // A boundary predicate runs inside the advancement guard so it cannot
+            // recursively advance the same calendar.
+            _advancing = true;
+            bool ready;
+            try { ready = boundary(); }
+            finally { _advancing = false; }
+            if (ready) return;
+        }
+        // A no-event advance still moves model time, but no callback can observe
+        // the advancement guard, so the execution/prohibition callbacks are skipped.
+        if (NextEventTime is not { } root || root.Nanoseconds > time.Nanoseconds)
+        {
+            Now = time;
+            return;
+        }
         _advancing = true;
         try
         {
-            AdvanceStateChanged?.Invoke(true);
-            if (boundary?.Invoke() == true) return;
+            if (Ownership is { } owner) owner.HardwareAdvancementChanged(true);
+            else AdvanceStateChanged?.Invoke(true);
             while (NextEventTime is { } next && next.Nanoseconds <= time.Nanoseconds)
             {
                 var ev = _queue.Dequeue();
-                _pending.Remove(ev.Id);
+                Forget(ev.Id);
                 RefreshNextEvent();
                 Now = next;
                 try { ev.Callback(ev.Context, ev.Payload); }
@@ -135,7 +173,8 @@ public sealed partial class HardwareTimeline
         finally
         {
             _advancing = false;
-            AdvanceStateChanged?.Invoke(false);
+            if (Ownership is { } owner) owner.HardwareAdvancementChanged(false);
+            else AdvanceStateChanged?.Invoke(false);
         }
     }
 }

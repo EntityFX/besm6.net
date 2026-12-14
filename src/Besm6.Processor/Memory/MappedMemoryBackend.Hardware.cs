@@ -5,7 +5,7 @@ using Besm6.Processor.Memory;
 namespace Besm6.Core;
 
 /// <summary>A captured admission; physical address and raw buffer word are frozen for this transfer.</summary>
-internal sealed record MappedReadAdmission(MappedMemoryBackend Owner, MemoryRequestAddress Request,
+internal readonly record struct MappedReadAdmission(MappedMemoryBackend Owner, MemoryRequestAddress Request,
     MemoryAccessKind Access, MemoryFaultSource Source, uint? PhysicalAddress,
     MemoryWord50? BufferedWord, ulong Epoch);
 internal sealed record MappedWriteAdmission(MappedMemoryBackend Owner, AddressedMemoryBufferEntry Entry,

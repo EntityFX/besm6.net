@@ -1,6 +1,9 @@
 using Besm6.Architecture.Machine;
+using Besm6.Processor.Cpu;
 using Besm6.Processor.Execution;
 using Besm6.Runtime.Modeling;
+using System.Runtime.CompilerServices;
+using CpuProcessor = Besm6.Processor.Cpu.Processor;
 
 namespace Besm6.Runtime.Execution;
 
@@ -13,11 +16,11 @@ namespace Besm6.Runtime.Execution;
 /// </summary>
 internal sealed class ProcessorExecutionOwnership
 {
-    private readonly IExecutionGuard _cpu;
+    private readonly CpuProcessor _cpu;
     private readonly FunctionalProcessorSimulation _simulation;
     private HardwareProcessorModel? _model;
 
-    internal ProcessorExecutionOwnership(IExecutionGuard cpu, FunctionalProcessorSimulation simulation)
+    internal ProcessorExecutionOwnership(CpuProcessor cpu, FunctionalProcessorSimulation simulation)
     {
         _cpu = cpu;
         _simulation = simulation;
@@ -31,8 +34,8 @@ internal sealed class ProcessorExecutionOwnership
         _model = model;
         // Lazy creation inside a functional callback must inherit its active guard.
         model.Timeline.AdvancementProhibited = _simulation.Scheduler.IsAdvancing;
-        model.Timeline.AdvanceStateChanged = HardwareAdvancementChanged;
-        model.ExecutionStateChanged = HardwareExecutionChanged;
+        model.Timeline.Ownership = this;
+        model.Ownership = this;
     }
 
     private void SimulationAdvancementChanged(bool active)
@@ -41,15 +44,18 @@ internal sealed class ProcessorExecutionOwnership
         if (_model is { } model) model.Timeline.AdvancementProhibited = active;
     }
 
-    private void HardwareAdvancementChanged(bool active)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void HardwareAdvancementChanged(bool active)
     {
         _cpu.ExecutionProhibited = active;
         ProhibitSimulation(active || _model!.IsDriving);
     }
 
-    private void HardwareExecutionChanged(bool active) =>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void HardwareExecutionChanged(bool active) =>
         ProhibitSimulation(active || _model!.Timeline.IsAdvancing);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ProhibitSimulation(bool active)
     {
         _simulation.Scheduler.AdvancementProhibited = active;

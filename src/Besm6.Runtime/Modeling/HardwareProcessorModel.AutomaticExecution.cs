@@ -10,7 +10,7 @@ internal sealed partial class HardwareProcessorModel
 {
     private HardwareExecutionConfiguration? _automaticConfiguration;
     private bool _automaticRunning, _automaticOwnsInstruction, _automaticStagesStarted;
-    private bool _automaticRetirementReady;
+    private bool _automaticRetirementReady, _automaticCompletionAtRetirement;
     private HardwareEventToken _automaticRetirementEvent;
 
     internal void ConfigureAutomaticExecution(HardwareExecutionConfiguration configuration)
@@ -106,11 +106,15 @@ internal sealed partial class HardwareProcessorModel
         if (!arithmetic && !_processor.CanBeginMemoryInstruction(in lease) &&
             !_processor.IsPreparedInstructionSuppressed(in lease) && !IsAutomaticRegisterOrControl(opcode) && !IsAutomaticSupervisorControl(opcode))
             throw new NotSupportedException($"{opcode} requires its hardware device/special-memory route before automatic execution.");
+        _automaticCompletionAtRetirement = false;
         _automaticRetirementEvent = Timeline.ScheduleAt(retirement, static (context, _) =>
         {
             var model = (HardwareProcessorModel)context;
             model._automaticRetirementEvent = default;
             model._automaticRetirementReady = true;
+            // Register/control commands complete at the same retirement instant;
+            // one event carries both permissions instead of two adjacent callbacks.
+            if (model._automaticCompletionAtRetirement) model._completionReady = true;
         }, this);
         if (arithmetic)
         {
@@ -128,7 +132,7 @@ internal sealed partial class HardwareProcessorModel
             else RequestBoundArithmeticOperand(instruction, command);
         }
         else if (_processor.CanBeginMemoryInstruction(in lease)) StartDataMemoryInstruction(instruction);
-        else ScheduleCompletionAt(instruction, retirement);
+        else _automaticCompletionAtRetirement = true;
         _automaticStagesStarted = true;
     }
 }

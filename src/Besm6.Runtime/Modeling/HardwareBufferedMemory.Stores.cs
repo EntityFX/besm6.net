@@ -21,12 +21,15 @@ internal sealed partial class HardwareBufferedMemory
     {
         ArgumentNullException.ThrowIfNull(completed);
         if (_store is not null) throw new InvalidOperationException("A buffered store is already waiting.");
-        ulong next = checked(_nextId + 1);
+        ulong id = _nextId;
+        _nextId = checked(id + 1);
         var admission = _backend.AdmitHardwareStore(address, word);
-        var pending = new Pending { Token = new(this, _nextId), Store = true };
+        var pending = new Pending { Token = new(this, id), Store = true, ReadOwner = this };
         var store = new Store { Pending = pending, Admission = admission, Completed = completed };
-        pending.LocalEvent = _timeline.Schedule(BufferHitLatency, () => ContinueStore(store));
-        _pending.Add(_nextId, pending); _nextId = next; _store = store;
+        Track(pending);
+        pending.LocalEvent = _timeline.Schedule(BufferHitLatency,
+            static (context, _) => ((Store)context).Pending.ReadOwner.ContinueStore((Store)context), store);
+        _store = store;
         return pending.Token;
     }
 
@@ -51,14 +54,15 @@ internal sealed partial class HardwareBufferedMemory
 
     private void CompleteStore(Store store)
     {
-        _pending.Remove(store.Pending.Token.Id); _store = null;
+        Untrack(store.Pending); _store = null;
         store.Completed();
     }
 
     private void ResumeWaitingStore()
     {
         if (_store is { WaitingPublication: false } store && store.Pending.LocalEvent == default)
-            store.Pending.LocalEvent = _timeline.Schedule(new HardwareDuration(0), () => ContinueStore(store));
+            store.Pending.LocalEvent = _timeline.Schedule(new HardwareDuration(0),
+                static (context, _) => ((Store)context).Pending.ReadOwner.ContinueStore((Store)context), store);
     }
 
     private void CancelWaitingStore(HardwareBufferedMemoryToken token)

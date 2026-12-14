@@ -101,7 +101,7 @@ public sealed class HardwareArithmeticPublicationTests
         var memory = new ObservedMemory(); var cpu = new Processor(memory);
         memory.Write(1, new(Assembler.Legacy.Assembler.Asm("a+x 10, stop")));
         memory.Write(8, One); cpu.SetA(One.Value);
-        var model = new HardwareProcessorModel(cpu.PreparedExecution);
+        var model = new HardwareProcessorModel(cpu);
         var clock = new SimulationClock();
         var transitions = new List<bool>();
         model.ExecutionStateChanged = active => { transitions.Add(active); clock.AdvancementProhibited = active; };

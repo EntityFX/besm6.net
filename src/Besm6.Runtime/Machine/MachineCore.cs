@@ -72,7 +72,7 @@ namespace Besm6.Runtime
             get
             {
                 if (_hardwareModel is not null) return _hardwareModel;
-                var model = new Modeling.HardwareProcessorModel(Cpu.PreparedExecution, MappedMemory?.PhysicalMemory, MappedMemory);
+                var model = new Modeling.HardwareProcessorModel(Cpu, MappedMemory?.PhysicalMemory, MappedMemory);
                 _executionOwnership.Attach(model);
                 return _hardwareModel = model;
             }
@@ -217,7 +217,7 @@ namespace Besm6.Runtime
 
             // B1: планировщик событий привязан к тем же модельным часам машины.
             _simulation = new(Cpu.FunctionalExecution, Memory);
-            _executionOwnership = new(Cpu.FunctionalExecution, _simulation);
+            _executionOwnership = new(Cpu, _simulation);
             if (Cpu.Supervisor is { } supervisor)
             {
                 SupervisorIo = new SupervisorIoController(MappedMemory!, _simulation.Scheduler, () => { });

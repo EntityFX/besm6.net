@@ -1,5 +1,7 @@
 using Besm6.Processor.Execution;
+using Besm6.Processor.Cpu;
 using Besm6.Architecture.Machine;
+using CpuProcessor = Besm6.Processor.Cpu.Processor;
 using Besm6.Processor.Memory;
 using Besm6.Runtime.Timing;
 using Besm6.Runtime.Timing.Arithmetic;
@@ -16,7 +18,7 @@ namespace Besm6.Runtime.Modeling;
 /// </summary>
 internal sealed partial class HardwareProcessorModel
 {
-    private readonly IPreparedProcessorExecution _processor;
+    private readonly CpuProcessor _processor;
     private ArithmeticUnitStages? _arithmeticUnitStages;
     private ArithmeticStageController? _arithmeticController;
     private ArithmeticInterruptionPort? _arithmeticInterruptions;
@@ -26,7 +28,7 @@ internal sealed partial class HardwareProcessorModel
     private readonly Action<HardwareBufferedRead> _fetchCompleted, _dataReadCompleted;
     private readonly Action _dataStoreCompleted;
 
-    internal HardwareProcessorModel(IPreparedProcessorExecution processor, PhysicalMemory? physicalMemory = null, MappedMemoryBackend? mappedMemory = null)
+    internal HardwareProcessorModel(CpuProcessor processor, PhysicalMemory? physicalMemory = null, MappedMemoryBackend? mappedMemory = null)
     {
         _processor = processor; _physicalMemory = physicalMemory; _mappedMemory = mappedMemory;
         _fetchBoundary = () => _timedFetchReply.HasValue || _cancellationRequested || !HasPendingInstruction;

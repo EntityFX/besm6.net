@@ -328,8 +328,22 @@ CPU-bound tight loop, `tools/ModeBenchmark`:
 | hosted | max | 50,000,000 | 1.85 | 27.0 | 100,000,000 | 10.0 | 5.4× |
 | native supervisor | max | 50,000,000 | 6.11 | 8.18 | 100,000,000 | 10.0 | 1.64× |
 | hosted | original | 20,000,000 | 4.01 | 4.99 | 40,000,000 | 4.0 | 1.00× |
-| supervisor+hardware | max | 1,000,000 | 2.08 | 0.48 | n/a (ns timeline) | 1.0 | 0.48× |
+| supervisor+hardware | max | 20,000,000 | 17.65 | 1.13 | n/a (ns timeline) | 20.0 | 1.13× |
 | supervisor+hardware | original | 1,000,000 | 2.00 | 0.50 | n/a (ns timeline) | 1.0 | 0.50× (`OriginalTempoMet=false`) |
+
+Hardware execution path optimization (PERF phase): on this host the same
+5,000,000-instruction `--mode hardware --speed max` run measured **0.71–0.76
+MIPS** before the change (commit `2bfb9c4`) and **1.05–1.09 MIPS** after; the
+20,000,000-instruction run measured **1.13 MIPS** (17.65 s) with
+`hardwareNanoseconds=20000001200`, zero Gen0 collections, and the same
+instruction-limit outcome/state. Optimizations are implementation-only:
+concrete hardware processor calls (no per-instruction interface dispatch),
+compact active-event/request lists instead of hot-path dictionaries/hash sets,
+no-event timeline fast path, cached delegate boundaries, single retirement
+completion event, and a batched automatic execution loop for unobserved max
+runs. Event ordering, explicit nanosecond timing, and device semantics are
+unchanged; hardware native OS boot/card and functional transcripts remain
+identical.
 
 Pre-change baseline (commit `5fe0207`, same tool/loop, Release): **27.7 MIPS**
 on the hosted max path. Current hosted max measured 25–27 MIPS across runs;

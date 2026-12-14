@@ -34,19 +34,38 @@ internal sealed partial class HardwareBufferedMemory
         internal bool Store;
         internal uint Address;
         internal HardwareBufferedMemory ReadOwner = null!;
-        internal MappedReadAdmission Admission = null!;
+        internal MappedReadAdmission Admission;
         internal Action<HardwareBufferedRead>? ReadCompleted;
     }
     private readonly MappedMemoryBackend _backend;
     private readonly HardwareTimeline _timeline;
     private readonly MramMemoryPort _port;
-    private readonly Dictionary<ulong, Pending> _pending = new();
+    private Pending[] _active = new Pending[16];
+    private int _activeCount;
     private readonly Stack<Pending> _spareReads = new();
     private ulong _nextId = 1;
     private Pending? _writeback;
     internal HardwareDuration BufferHitLatency { get; }
     internal event Action<HardwareBufferedMemoryToken>? RequestCancelled;
-    internal int PendingRequests => _pending.Count;
+    internal int PendingRequests => _activeCount;
+
+    private void Track(Pending pending)
+    {
+        if (_activeCount == _active.Length) Array.Resize(ref _active, checked(_active.Length * 2));
+        _active[_activeCount++] = pending;
+    }
+
+    private bool Untrack(Pending pending)
+    {
+        for (int i = 0; i < _activeCount; i++)
+        {
+            if (!ReferenceEquals(_active[i], pending)) continue;
+            _active[i] = _active[--_activeCount];
+            _active[_activeCount] = null!;
+            return true;
+        }
+        return false;
+    }
 
     internal HardwareBufferedMemory(MappedMemoryBackend backend, HardwareTimeline timeline,
         MramMemoryPort port, HardwareDuration hitLatency)
@@ -65,26 +84,42 @@ internal sealed partial class HardwareBufferedMemory
         Action<HardwareBufferedRead> completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
-        ulong next = checked(_nextId + 1);
+        ulong id = _nextId;
+        _nextId = checked(id + 1);
         var admission = _backend.AdmitHardwareRead(address, instruction, rightHalf);
         var pending = _spareReads.TryPop(out var spare) ? spare : new Pending { Token = default, ReadOwner = this };
-        pending.Token = new(this, _nextId); pending.Address = address;
+        pending.Token = new(this, id); pending.Address = address;
         pending.Admission = admission; pending.ReadCompleted = completed;
-        if (admission.BufferedWord is { } buffered)
+        Track(pending);
+        if (admission.BufferedWord is not null)
             pending.LocalEvent = _timeline.Schedule(BufferHitLatency, static (context, _) =>
             {
                 var current = (Pending)context;
-                current.ReadOwner.Receive(current.Token.Id, current.Admission.BufferedWord!.Value);
+                current.ReadOwner.ReceiveLocal(current);
             }, pending);
         else pending.MemoryToken = _port.Read(admission.PhysicalAddress!.Value,
-            static (context, id, transfer) => ((HardwareBufferedMemory)context).Receive(id, transfer.Word), this, pending.Token.Id);
-        _pending.Add(_nextId, pending); _nextId = next;
+            static (context, _, transfer) =>
+            {
+                var current = (Pending)context;
+                current.ReadOwner.ReceivePort(current, transfer.Word);
+            }, pending, 0);
         return pending.Token;
     }
 
-    private void Receive(ulong id, MemoryWord50 raw)
+    private void ReceiveLocal(Pending pending)
     {
-        if (!_pending.Remove(id, out var pending)) return;
+        if (!Untrack(pending)) return;
+        CompleteRead(pending, pending.Admission.BufferedWord!.Value);
+    }
+
+    private void ReceivePort(Pending pending, MemoryWord50 raw)
+    {
+        if (!Untrack(pending)) return;
+        CompleteRead(pending, raw);
+    }
+
+    private void CompleteRead(Pending pending, MemoryWord50 raw)
+    {
         try
         {
             Word48 word = raw.Data; MemoryControlException? failure = null;
@@ -98,7 +133,7 @@ internal sealed partial class HardwareBufferedMemory
 
     private void ReleaseRead(Pending pending, bool reusable = true)
     {
-        pending.Admission = null!; pending.ReadCompleted = null;
+        pending.Admission = default; pending.ReadCompleted = null;
         pending.MemoryToken = default; pending.LocalEvent = default;
         // A cancelled local event can still retain its context in a tombstone.
         // Such a request is never reused; completed events have left the queue.
@@ -111,22 +146,31 @@ internal sealed partial class HardwareBufferedMemory
         if (_writeback is not null) return false;
         var admission = _backend.CaptureOldestHardwareWrite();
         if (admission is null) return false;
-        ulong next = checked(_nextId + 1);
-        var pending = new Pending { Token = new(this, _nextId), Write = true };
-        pending.MemoryToken = _port.Write(admission.PhysicalAddress, admission.Entry.Word, _ =>
-        {
-            _pending.Remove(pending.Token.Id); _writeback = null;
-            bool removed = _backend.CompleteHardwareWrite(admission);
-            try { completed(removed); }
-            finally { ResumeWaitingStore(); }
-        });
-        _pending.Add(_nextId, pending); _nextId = next; _writeback = pending;
+        ulong id = _nextId;
+        _nextId = checked(id + 1);
+        var pending = new Pending { Token = new(this, id), Write = true, ReadOwner = this };
+        Track(pending);
+        pending.MemoryToken = _port.Write(admission.PhysicalAddress, admission.Entry.Word,
+            (context, _, _) =>
+            {
+                var write = (Pending)context;
+                write.ReadOwner.Untrack(write); write.ReadOwner._writeback = null;
+                bool removed = write.ReadOwner._backend.CompleteHardwareWrite(admission);
+                try { completed(removed); }
+                finally { write.ReadOwner.ResumeWaitingStore(); }
+            }, pending);
+        _writeback = pending;
         token = pending.Token; return true;
     }
 
     internal bool Cancel(HardwareBufferedMemoryToken token)
     {
-        if (!token.BelongsTo(this) || !_pending.Remove(token.Id, out var pending)) return false;
+        if (!token.BelongsTo(this)) return false;
+        Pending? pending = null;
+        for (int i = 0; i < _activeCount; i++)
+            if (_active[i].Token == token) { pending = _active[i]; break; }
+        if (pending is null) return false;
+        Untrack(pending);
         _timeline.Cancel(pending.LocalEvent); _port.Cancel(pending.MemoryToken);
         if (ReferenceEquals(_writeback, pending)) _writeback = null;
         CancelWaitingStore(token);
@@ -137,7 +181,10 @@ internal sealed partial class HardwareBufferedMemory
 
     private void Invalidate(bool writes)
     {
-        foreach (var pending in _pending.Values.ToArray())
+        for (int i = _activeCount - 1; i >= 0; i--)
+        {
+            var pending = _active[i];
             if (writes || (!pending.Write && !pending.Store)) Cancel(pending.Token);
+        }
     }
 }

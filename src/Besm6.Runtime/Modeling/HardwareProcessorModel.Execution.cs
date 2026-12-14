@@ -59,7 +59,14 @@ internal sealed partial class HardwareProcessorModel
     private bool _capturingOperand;
     private ulong _sequence;
     internal bool IsDriving { get; private set; }
-    internal Action<bool>? ExecutionStateChanged { get; set; }
+    private Action<bool>? _executionStateChanged;
+    internal Action<bool>? ExecutionStateChanged { get => _executionStateChanged; set => _executionStateChanged = value; }
+    internal Execution.ProcessorExecutionOwnership? Ownership { get; set; }
+    private void NotifyExecutionState(bool active)
+    {
+        if (_executionStateChanged is { } observer) observer(active);
+        else Ownership?.HardwareExecutionChanged(active);
+    }
     internal Action<HardwareInstructionOutcome>? InstructionCompleted { get; set; }
     internal ulong IssuedInstructions { get; private set; }
     internal ulong CompletedInstructions { get; private set; }
@@ -78,14 +85,14 @@ internal sealed partial class HardwareProcessorModel
     {
         EnsureDriverAllowed();
         IsDriving = true;
-        try { ExecutionStateChanged?.Invoke(true); }
+        try { NotifyExecutionState(true); }
         catch { IsDriving = false; throw; }
     }
 
     private void EndDriving()
     {
         IsDriving = false;
-        ExecutionStateChanged?.Invoke(false);
+        NotifyExecutionState(false);
     }
 
     internal HardwareInstructionHandle PrepareNextInstruction()
@@ -163,14 +170,14 @@ internal sealed partial class HardwareProcessorModel
         Timeline.AdvancementProhibited = true;
         try
         {
-            ExecutionStateChanged?.Invoke(true);
+            NotifyExecutionState(true);
             return _processor.CaptureArithmeticOperand(_pendingInstruction!.Value);
         }
         finally
         {
             Timeline.AdvancementProhibited = prohibited;
             _capturingOperand = false;
-            ExecutionStateChanged?.Invoke(IsDriving);
+            NotifyExecutionState(IsDriving);
         }
     }
 
@@ -315,7 +322,7 @@ internal sealed partial class HardwareProcessorModel
     private void ClearPendingInstruction()
     {
         _automaticOwnsInstruction = _automaticStagesStarted = false;
-        _automaticRetirementReady = false;
+        _automaticRetirementReady = _automaticCompletionAtRetirement = false;
         Timeline.Cancel(_automaticRetirementEvent);
         _automaticRetirementEvent = default;
         ClearDataMemory();
