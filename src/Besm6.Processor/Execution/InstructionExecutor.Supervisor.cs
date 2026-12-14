@@ -124,8 +124,10 @@ public sealed partial class InstructionExecutor
             return InstructionOutcome.Continue;
         }
         bool privileged = supervisor.Mode != SupervisorMode.Mathematical;
-        if (opcode == Opcode.Stop && !supervisor.PanelStopEnabled)
+        if (opcode == Opcode.Stop && !privileged)
         {
+            // SIMH cpu.c STOP: supervisor mode always halts; mathematical mode
+            // halts nothing and either no-ops under ПоК or vectors as Э63 (0o563).
             if ((supervisor.Status.Flags & ControlUnitFlags.StopOnControlInterrupt) == 0)
             {
                 supervisor.EnterExtracode(0x33, ea,
@@ -162,7 +164,9 @@ public sealed partial class InstructionExecutor
         {
             if (!privileged) throw new ProcessorException("Illegal instruction: unused command in mathematical mode");
             uint target = frame.Address & 15;
-            uint value = frame.Address & 0xFFF;
+            // SIMH cpu.c uses the decoded 15-bit address (Aex), including the
+            // short-format 070000..077777 extension, not only the low 12 bits.
+            uint value = frame.Address;
             if (opcode == Opcode.Op47) value += _state.M[target];
             _state.M[target] = ArchitectureConstants.NormalizeAddress(value);
             _state.M[0] = 0;

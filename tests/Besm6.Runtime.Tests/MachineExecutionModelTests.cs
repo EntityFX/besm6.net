@@ -3,6 +3,7 @@ using System.Text.Json;
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.Memory;
+using Besm6.Architecture.Numerics;
 using Besm6.Architecture.State;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Execution;
@@ -182,7 +183,9 @@ public sealed class MachineExecutionModelTests
         var machine = Machine(); machine.UseHardwareExecution(Timing()); var first = machine.RunInstructions(1);
         Assert.IsTrue(first.Outcome.LimitExceeded); Assert.AreEqual(1L, first.Outcome.Instructions);
         Assert.IsTrue(machine.RunInstructions(1).Outcome.Stopped);
-        var faults = Machine("mod 200, stop"); faults.UseHardwareExecution(Timing());
+        var faults = Machine("stop, stop");
+        faults.MappedMemory!.PhysicalMemory.WriteRaw(8, MemoryWord50.Form(Word48.Zero, true, false));
+        faults.UseHardwareExecution(Timing());
         var failure = faults.RunInstructions(1); Assert.IsTrue(failure.Outcome.LimitExceeded); Assert.AreEqual(0L, failure.Outcome.Instructions);
         Assert.AreEqual(0UL, faults.Clock.Tick);
     }

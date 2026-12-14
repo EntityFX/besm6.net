@@ -151,11 +151,26 @@ public sealed class SupervisorProcessorTests
     }
 
     [TestMethod]
-    public void RawRegisterAccessRejectsUnsupportedConfigurationInsteadOfFabricatingZero()
+    public void InvalidSpecialRegisterAddressesAreSimhNoOps()
     {
-        var (_, _, supervisor) = Create(0);
-        Assert.ThrowsExactly<NotSupportedException>(() => supervisor.ReadRegister(8));
-        Assert.ThrowsExactly<NotSupportedException>(() => supervisor.WriteRegister(8, new(123)));
+        var (cpu, _, supervisor) = Create(0);
+        cpu.SetA(0x123456);
+        foreach (uint address in new uint[] { 8, 9, 15, 0x18, 0x19, 0x1C, 0x1D, 0x7F })
+            Assert.AreEqual(cpu.A, supervisor.ReadRegister(address), $"0o{Convert.ToString(address, 8)}");
+        foreach (uint address in new uint[] { 8, 15, 0x1C, 0x1D, 0x1E, 0x20, 0x3F })
+            supervisor.WriteRegister(address, new(123));
+        Assert.AreEqual(0x123456UL, cpu.A.Value);
+    }
+
+    [TestMethod]
+    public void ModReadOfRawBrzIgnoresControlBitsLikeSimhMmuGetcache()
+    {
+        var (cpu, _, supervisor) = Create(Half((uint)Opcode.Mod, 0x80));
+        cpu.SetA(123);
+        cpu.Step();
+        Assert.IsTrue(cpu.LastStepCompleted);
+        Assert.AreEqual(0UL, cpu.A.Value); // Untouched BRZ raw word has invalid control parity.
+        Assert.AreEqual(0u, supervisor.InternalInterrupts);
     }
 
     [TestMethod]
@@ -254,22 +269,46 @@ public sealed class SupervisorProcessorTests
     }
 
     [TestMethod]
-    [DataRow(false, false)]
-    [DataRow(false, true)]
-    [DataRow(true, false)]
-    [DataRow(true, true)]
-    public void StopWithPanelDisabledUsesPokRegardlessOfSupervisorMode(bool mathematical, bool pok)
+    [DataRow(false, false, false)]
+    [DataRow(false, false, true)]
+    [DataRow(false, true, false)]
+    [DataRow(false, true, true)]
+    [DataRow(true, false, false)]
+    [DataRow(true, false, true)]
+    [DataRow(true, true, false)]
+    [DataRow(true, true, true)]
+    public void StopPolicyFollowsPrivilegeAndPokNotPanelSetting(bool mathematical, bool pok, bool panel)
     {
         var (cpu, memory, supervisor) = Create(Half((uint)Opcode.Stop, 123));
         if (mathematical) MakeMathematical(cpu, memory, supervisor);
         supervisor.Status = new((ControlUnitFlags)(pok ? 8 : 0));
-        supervisor.PanelStopEnabled = false;
+        supervisor.PanelStopEnabled = panel;
         cpu.SetA(456);
         cpu.SetY(789);
         cpu.SetR(0x23);
-        Assert.IsFalse(cpu.Step());
-        Assert.AreEqual(pok ? 8u : 0x173u, cpu.K);
-        Assert.AreEqual(pok, cpu.RightInstruction);
+        bool stopped = cpu.Step();
+        if (!mathematical)
+        {
+            Assert.IsTrue(stopped, "supervisor STOP always halts");
+            Assert.AreEqual(8u, cpu.K);
+            Assert.IsTrue(cpu.RightInstruction);
+            Assert.AreEqual(0u, cpu.GetM(14));
+        }
+        else if (pok)
+        {
+            Assert.IsFalse(stopped, "mathematical STOP with ПоК is a no-op");
+            Assert.AreEqual(8u, cpu.K);
+            Assert.IsTrue(cpu.RightInstruction);
+            Assert.AreEqual(0u, cpu.GetM(14));
+        }
+        else
+        {
+            Assert.IsFalse(stopped, "mathematical STOP without ПоК vectors as Э63");
+            Assert.AreEqual(0x173u, cpu.K);
+            Assert.IsFalse(cpu.RightInstruction);
+            Assert.AreEqual(9u, supervisor.ReadModifier(26));
+            Assert.AreEqual(123u, cpu.GetM(14));
+        }
         Assert.AreEqual(456UL, cpu.A.Value);
         Assert.AreEqual(789UL, cpu.Y.Value);
         Assert.AreEqual(0x23u, cpu.R);
@@ -443,6 +482,57 @@ public sealed class SupervisorProcessorTests
     }
 
     [TestMethod]
+    public void UnusedSupervisorIndexOpcodesUseFullFifteenBitAddressWithShortExtension()
+    {
+        const uint low = 0xABC;
+        uint half = Half((uint)Opcode.Op46, low) | (1u << 18);
+        var (cpu, _, _) = Create(half);
+        cpu.SetM(0xC, 0);
+        cpu.Step();
+        Assert.AreEqual(0x7ABCu, cpu.GetM(0xC));
+        Assert.AreEqual(0x7ABCu, cpu.EffectiveAddress);
+
+        uint half47 = Half((uint)Opcode.Op47, low) | (1u << 18);
+        var (cpu47, _, _) = Create(half47);
+        cpu47.SetM(0xC, 0x100);
+        cpu47.Step();
+        Assert.AreEqual(0x7BBCu, cpu47.GetM(0xC));
+        Assert.AreEqual(0x7ABCu, cpu47.EffectiveAddress);
+    }
+
+    [TestMethod]
+    public void Mod002RoutesMgrpAndTreatsPlotterAndInvalidRegistersAsNoOps()
+    {
+        var (cpuMgrp, _, supervisorMgrp) = Create(Half((uint)Opcode.Mod, 0x1E)); // octal 036 MGRP
+        var io = new TestIo();
+        supervisorMgrp.Io = io;
+        cpuMgrp.SetA(0x800);
+        cpuMgrp.Step();
+        Assert.AreEqual(30u, io.LastRegister);
+        Assert.AreEqual(0x800UL, io.LastRegisterValue);
+
+        uint[] noOpWrites = [0x08, 0x0F, 0x1C, 0x1D]; // octal 010..017, 034, 035 (plotter)
+        foreach (uint address in noOpWrites)
+        {
+            var (cpu, _, _) = Create(Half((uint)Opcode.Mod, address));
+            cpu.SetA(0x123456);
+            cpu.Step();
+            Assert.IsTrue(cpu.LastStepCompleted, $"write 0o{Convert.ToString(address, 8)}");
+            Assert.AreEqual(0x123456UL, cpu.A.Value);
+        }
+
+        uint[] noOpReads = [0x88, 0x98, 0x99, 0x9D]; // octal 0210, 0230 (M30), 0231 (M31), 0235
+        foreach (uint address in noOpReads)
+        {
+            var (cpu, _, _) = Create(Half((uint)Opcode.Mod, address));
+            cpu.SetA(0x123456);
+            cpu.Step();
+            Assert.IsTrue(cpu.LastStepCompleted, $"read 0o{Convert.ToString(address, 8)}");
+            Assert.AreEqual(0x123456UL, cpu.A.Value);
+        }
+    }
+
+    [TestMethod]
     public void GuestRawBrzPortKeepsItsPhysicalRegisterIdentityAndPendingAddress()
     {
         var (cpu, memory, _) = Create(Half((uint)Opcode.Atx, 100), Half((uint)Opcode.Atx, 101));
@@ -467,11 +557,13 @@ public sealed class SupervisorProcessorTests
     private sealed class TestIo : ISupervisorIo
     {
         public uint LastAddress { get; private set; }
+        public uint LastRegister { get; private set; }
+        public ulong LastRegisterValue { get; private set; }
         public ulong PendingExternalInterrupts => 0;
         public bool PendingPeripheralInterrupt => false;
         public void LatchPeripheralInterrupt() { }
-        public Word48 ReadRegister(uint register) => throw new NotSupportedException();
-        public void WriteRegister(uint register, Word48 value) => throw new NotSupportedException();
+        public Word48 ReadRegister(uint register) { LastRegister = register; return Word48.Zero; }
+        public void WriteRegister(uint register, Word48 value) { LastRegister = register; LastRegisterValue = value.Value; }
         public Word48 ReadDevice(uint address) { LastAddress = address; return new(0x123456); }
         public void WriteDevice(uint address, Word48 value) { LastAddress = address; Assert.AreEqual(0xABCDEFUL, value.Value); }
     }

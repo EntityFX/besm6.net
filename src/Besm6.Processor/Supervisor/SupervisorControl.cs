@@ -267,15 +267,13 @@ public sealed class SupervisorControl : ISupervisorControl
         RequireSupervisor();
         uint register = address & 0x7F;
         if (register < 8)
-        {
-            MemoryWord50 word = _memory.ReadOperandBufferRegister((int)register);
-            if (!word.HasValidOperandControl)
-                throw new MemoryControlException(register, MemoryAccessKind.OperandRead);
-            return word.Data;
-        }
+            // SIMH mmu_getcache returns BRZ[i] & BITS48 with no control check.
+            return _memory.ReadOperandBufferRegister((int)register).Data;
         if (register == 0x1F)
             return new(InternalInterrupts | (Io?.ReadRegister(register).Value ?? 0));
-        return RequireIo().ReadRegister(register);
+        // SIMH cmd_002 treats every other read selector as an invalid special
+        // register and leaves ACC unchanged (including 0230/0231).
+        return _state.A;
     }
 
     public void WriteRegister(uint address, Word48 value)
@@ -316,7 +314,14 @@ public sealed class SupervisorControl : ISupervisorControl
             Io?.WriteRegister(register, value);
             return;
         }
-        RequireIo().WriteRegister(register, value);
+        if (register == 0x1E)
+        {
+            // MGRP is owned by the peripheral controller (REG 036).
+            Io?.WriteRegister(register, value);
+            return;
+        }
+        // 035 (plotter output, no CLC attached), 010-017 and all other
+        // addresses not listed by SIMH cmd_002 are silent no-ops.
     }
 
     /// <summary>

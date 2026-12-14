@@ -53,6 +53,12 @@ internal sealed class HostedSupervisorBridge(MachineCore machine, ExtracodeHandl
         ulong payload = machine.Memory.Read(address).Value;
         var instruction = InstructionCodec.DecodeHalf((uint)(right ? payload : payload >> 24) & 0xFFFFFF);
         LastOpcode = instruction.Opcode;
+        var supervisor = machine.Cpu.Supervisor!;
+        // In a real mathematical-mode job, STOP follows SIMH CPU semantics
+        // (no-op with ПоК or Э63 vector without it). The hosted OS bridge treats
+        // that job-level STOP as the end of the hosted run after executing the
+        // instruction, matching the monitor service convention.
+        bool jobStop = instruction.Opcode == Opcode.Stop && supervisor.Mode == SupervisorMode.Mathematical;
         bool stopped;
         try { stopped = machine.Step(ref completed); }
         catch (SupervisorHaltException error) when (cpu.InterceptCount > 0 &&
@@ -67,7 +73,6 @@ internal sealed class HostedSupervisorBridge(MachineCore machine, ExtracodeHandl
         uint opcode = (uint)LastOpcode;
         if (cpu.LastStepCompleted && (opcode is >= 0x28 and <= 0x3F or 0x80 or 0x88))
         {
-            var supervisor = cpu.Supervisor!;
             if (supervisor.Mode != SupervisorMode.Extracode)
                 throw new InvalidOperationException("The supervisor CPU did not enter its extracode context.");
             var call = new ExtracodeCall((Extracode)opcode, cpu.GetM(14), instruction.Register, instruction.Address, right);
@@ -75,6 +80,6 @@ internal sealed class HostedSupervisorBridge(MachineCore machine, ExtracodeHandl
             if (!services.Handle(call)) throw new Processor.Cpu.ProcessorException($"Extracode {opcode} not implemented");
             cpu.R = (cpu.R & ~(uint)RFlags.Mode) | (uint)RFlags.Log;
         }
-        return stopped;
+        return stopped || jobStop;
     }
 }

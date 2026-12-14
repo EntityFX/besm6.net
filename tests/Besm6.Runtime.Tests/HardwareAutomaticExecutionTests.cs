@@ -245,13 +245,14 @@ public sealed class HardwareAutomaticExecutionTests
     }
 
     [TestMethod]
-    public void RegisterControlFaultMatchesSharedSupervisorInterruption()
+    public void RawBrzRegisterReadMatchesSharedSupervisorStep()
     {
         var expected = Machine("mod 200, stop"); var actual = Machine("mod 200, stop");
         expected.Cpu.Step(); actual.HardwareModel.ConfigureAutomaticExecution(Configuration());
         var result = actual.HardwareModel.AdvanceAutomaticTo(new(10000), 1);
-        Assert.AreEqual(HardwareRunBoundary.GuestFault, result.Boundary);
-        Assert.AreEqual(0UL, result.Completed); Assert.AreEqual(CpuState(expected), CpuState(actual));
+        Assert.AreEqual(HardwareRunBoundary.InstructionLimit, result.Boundary);
+        Assert.AreEqual(1UL, result.Completed); Assert.AreEqual(CpuState(expected), CpuState(actual));
+        Assert.AreEqual(0UL, actual.Cpu.A.Value);
         Assert.AreEqual(JsonSerializer.Serialize(expected.Cpu.Supervisor!.Snapshot()), JsonSerializer.Serialize(actual.Cpu.Supervisor!.Snapshot()));
     }
 
@@ -267,13 +268,17 @@ public sealed class HardwareAutomaticExecutionTests
             machine.MappedMemory.PhysicalMemory.WriteRaw(511 * 1024 + 8,
                 MemoryWord50.Form(new(Assembler.Legacy.Assembler.Asm("xta 20, stop")), false, false));
             machine.MappedMemory.PhysicalMemory.WriteRaw(511 * 1024 + 16, MemoryWord50.Form(new(12345), true, true));
+            // Mathematical STOP without ПоК vectors as Э63 (0o563 = 0x173).
+            machine.MappedMemory.PhysicalMemory.WriteRaw(0x173,
+                MemoryWord50.Form(new(Assembler.Legacy.Assembler.Asm("stop")), false, false));
             machine.Cpu.StartAt(8); return machine;
         }
-        var expected = Create(); var actual = Create(); expected.Cpu.Step(); expected.Cpu.Step();
+        var expected = Create(); var actual = Create();
+        expected.Cpu.Step(); expected.Cpu.Step(); expected.Cpu.Step();
         actual.HardwareModel.ConfigureAutomaticExecution(new(MemoryTiming with { Banking = MramBanking.LogicalLowThreeBits },
             new(100), new(100), Enum.GetValues<Opcode>().ToDictionary(opcode => opcode, _ => new HardwareDuration(300))));
         var result = actual.HardwareModel.AdvanceAutomaticTo(new(100000), 10);
-        Assert.AreEqual(HardwareRunBoundary.Stop, result.Boundary); Assert.AreEqual(2UL, result.Completed);
+        Assert.AreEqual(HardwareRunBoundary.Stop, result.Boundary); Assert.AreEqual(3UL, result.Completed);
         Assert.AreEqual(CpuState(expected), CpuState(actual)); Assert.AreEqual(12345UL, actual.Cpu.A.Value);
         Assert.AreEqual(0UL, actual.Clock.Tick);
     }
