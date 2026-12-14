@@ -1,5 +1,6 @@
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
+using Besm6.Architecture.Numerics;
 using Besm6.Architecture.State;
 using Besm6.Architecture.Supervisor;
 using Besm6.Processor.Memory;
@@ -92,5 +93,46 @@ public sealed class ArithmeticFaultCauseTests
     public void SecondInternalInterruptInSameBoundaryStopsWithDoubleInterrupt()
     {
         Assert.Fail("no iintr guard in the C# processor");
+    }
+
+    [TestMethod]
+    public void AvostDisabledEntersArithmeticInterruptDespiteHaltControls()
+    {
+        var (cpu, memory, supervisor) = Create();
+        // Reset state has RUU_AVOST_DISABLE set (ArithmeticStopBlocked == true):
+        // SIMH STOP_DIVZERO skips the stop ret when AVOST is disabled.
+        Assert.IsTrue(supervisor.ArithmeticStopBlocked);
+        supervisor.Status = new(ControlUnitFlags.StopOnInternalInterrupt |
+            ControlUnitFlags.StopOnControlInterrupt);
+        StoreInstruction(memory, (ulong)Half((uint)Opcode.ADivX, 1024) << 24);
+        memory.HostMemory.Write(2048, new(0UL));
+        cpu.SetA(0x889000000000UL);
+        cpu.SetR(0);
+
+        Assert.IsFalse(cpu.Step());
+        Assert.AreEqual(0x140u, cpu.K);
+        Assert.AreEqual((7UL << 20) | 8UL, supervisor.InternalInterrupts);
+    }
+
+    [TestMethod]
+    public void AvostEnabledWithHaltControlsStopsBeforeInterruptEntry()
+    {
+        var (cpu, memory, supervisor) = Create();
+        // 002 register 0100 bit 0 clear clears RUU_AVOST_DISABLE.
+        supervisor.Mode = SupervisorMode.Extracode;
+        supervisor.WriteRegister(0x40, Word48.Zero);
+        supervisor.Mode = SupervisorMode.Mathematical;
+        Assert.IsFalse(supervisor.ArithmeticStopBlocked);
+        supervisor.Status = new(ControlUnitFlags.StopOnInternalInterrupt);
+        StoreInstruction(memory, (ulong)Half((uint)Opcode.ADivX, 1024) << 24);
+        memory.HostMemory.Write(2048, new(0UL));
+        cpu.SetA(0x889000000000UL);
+        cpu.SetR(0);
+
+        var stop = Assert.ThrowsExactly<SupervisorHaltException>(() => cpu.Step());
+        Assert.AreEqual((7UL << 20) | 8UL, stop.Signal);
+        Assert.AreEqual(8u, cpu.K, "STOP_DIVZERO returns before op_int_1");
+        Assert.AreEqual(0UL, supervisor.InternalInterrupts,
+            "SIMH latches GRP cause only after the halt-control check");
     }
 }

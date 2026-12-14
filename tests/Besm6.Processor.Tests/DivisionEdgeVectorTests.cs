@@ -72,23 +72,8 @@ public sealed class DivisionEdgeVectorTests
 
         var error = Assert.ThrowsExactly<ProcessorException>(() => cpu.Step());
         Assert.AreEqual("Division by zero", error.Message);
-        // SIMH suppresses the exception while AVOST (RUU bit 5) is disabled;
-        // the C# processor mode flag has no AVOST counterpart yet.
-    }
-
-    [TestMethod]
-    [Ignore("known gap: SIMH suppresses division-by-zero/overflow entry when " +
-            "RUU_AVOST_DISABLE (0o40) is set (besm6_cpu.c STOP_DIVZERO/STOP_OVFL); " +
-            "C# raises ProcessorException and the supervisor path latches a cause")]
-    public void AvostDisabledSuppressesDivisionByZero()
-    {
-        var memory = new LinearMemory();
-        memory.Write(8, new(0x00E4000D8000UL));
-        memory.Write(1024, new(0UL));
-        var cpu = new Processor(memory);
-        cpu.StartAt(8);
-        cpu.SetA(0x889000000000UL);
-        cpu.SetR(6);
-        cpu.Step();
+        // The plain mathematical/Dubna processor has no supervisor interrupt
+        // vector; the supervisor AVOST/halt-control contract is covered in
+        // ArithmeticFaultCauseTests.
     }
 }
