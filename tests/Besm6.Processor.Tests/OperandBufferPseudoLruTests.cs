@@ -1,4 +1,6 @@
+using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
+using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 using Besm6.Architecture.Supervisor;
 using Besm6.Processor.Memory;
@@ -73,5 +75,40 @@ public sealed class OperandBufferPseudoLruTests
         for (uint page = 1; page <= 9; page++)
             Assert.AreEqual((ulong)page, memory.PhysicalMemory.ReadRaw(page * 1024).Data.Value);
         Assert.AreEqual(0, memory.PendingWriteCount);
+    }
+
+    private static ulong Instruction(Opcode opcode, uint address, byte register = 0) =>
+        (ulong)(((uint)register << 20) | ((uint)opcode << 12) | (address & 0xFFF)) << 24;
+
+    [TestMethod]
+    public void InstructionBufferReusesFourBrsSlotsInLruOrder()
+    {
+        var memory = new MappedMemoryBackend();
+        for (uint address = 100; address <= 104; address++)
+            memory.PhysicalMemory.WriteRaw(address,
+                MemoryWord50.Form(new(Instruction(Opcode.Vtm, address, 1)), false, false));
+        for (uint address = 100; address <= 103; address++)
+            memory.FetchInstruction(address, false);
+        CollectionAssert.AreEqual(new uint[] { 103, 102, 101, 100 },
+            memory.GetInstructionSnapshot().Select(entry => entry.Request.Address).ToArray());
+        memory.FetchInstruction(100, false); // hit promotes the oldest entry
+        memory.FetchInstruction(104, false); // miss evicts 101, not 100
+        CollectionAssert.AreEqual(new uint[] { 104, 100, 103, 102 },
+            memory.GetInstructionSnapshot().Select(entry => entry.Request.Address).ToArray());
+    }
+
+    [TestMethod]
+    public void InstructionBufferHitReturnsCachedWordUntilInvalidated()
+    {
+        var memory = new MappedMemoryBackend();
+        ulong first = Instruction(Opcode.Vtm, 11, 1);
+        ulong second = Instruction(Opcode.Vtm, 22, 1);
+        memory.PhysicalMemory.WriteRaw(200, MemoryWord50.Form(new(first), false, false));
+        Assert.AreEqual(first, memory.FetchInstruction(200, false).Value);
+        memory.PhysicalMemory.WriteRaw(200, MemoryWord50.Form(new(second), false, false));
+        Assert.AreEqual(first, memory.FetchInstruction(200, false).Value,
+            "BRS hit serves the cached instruction");
+        memory.ClearInstructionBuffer();
+        Assert.AreEqual(second, memory.FetchInstruction(200, false).Value);
     }
 }
