@@ -1,5 +1,6 @@
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
+using Besm6.Processor.Cpu;
 using Besm6.Processor.Memory;
 using Besm6.Runtime.Devices;
 using Besm6.Runtime.Execution;
@@ -49,19 +50,73 @@ public sealed class SupervisorIoTests
         Assert.AreEqual(29UL, io.ReadDevice(2060).Value);
     }
     [TestMethod]
-    public void UnknownSimhPollIsExplicitlyRestrictedToExperimentalConfiguration()
+    public void SimhEsStatusPollReturnsZeroForBothConfigurations()
     {
         var classical = Create();
-        Assert.ThrowsExactly<NotSupportedException>(() => classical.Io.ReadDevice(2125));
+        classical.Io.RaiseInterrupts(123);
+        var flags = classical.Io.ExternalInterrupts;
+        Assert.AreEqual(Word48.Zero, classical.Io.ReadDevice(2125)); // 04115 es_status, ES-5017 absent
+        Assert.AreEqual(flags, classical.Io.ExternalInterrupts);
+        Assert.AreEqual(0, classical.Io.CompletedTransfers);
+
         var memory = new MappedMemoryBackend(MemoryConfiguration.Simh512K);
         var scheduler = new EventScheduler();
         var io = new SupervisorIoController(memory, scheduler, () => { });
         io.RaiseInterrupts(123);
-        var flags = io.ExternalInterrupts;
         Assert.AreEqual(Word48.Zero, io.ReadDevice(2125));
         Assert.AreEqual(flags, io.ExternalInterrupts);
         Assert.AreEqual(0, io.CompletedTransfers);
-        Assert.ThrowsExactly<NotSupportedException>(() => io.ReadDevice(2126));
+        Assert.ThrowsExactly<NotSupportedException>(() => io.ReadDevice(2126)); // 04116 invalid I/O address
+    }
+
+    [TestMethod]
+    public void SimhCmd033ReadsReturnStatusInsteadOfHostExceptions()
+    {
+        var (_, _, io) = Create();
+        foreach (uint address in new uint[] { 2048, 2058, 2119, 2125, 2127, 2147, 2168, 2169, 2170, 2171 })
+            Assert.AreEqual(Word48.Zero, io.ReadDevice(address), $"0o{Convert.ToString(address, 8)}");
+        Assert.AreEqual(0x80000UL, io.ReadDevice(2155).Value); // 04153 clc_status: E20 not ready
+        for (uint address = 2160; address <= 2167; address++)
+            Assert.AreEqual(0xFFFFFUL, io.ReadDevice(address).Value, $"0o{Convert.ToString(address, 8)}");
+        for (uint address = 2176; address <= 2207; address++)
+            Assert.AreEqual(0UL, io.ReadDevice(address).Value, $"0o{Convert.ToString(address, 8)}");
+    }
+
+    [TestMethod]
+    public void SimhUnimplementedCmd033ReadsStopAsGuestFaults()
+    {
+        var (_, _, io) = Create();
+        uint[] unimplemented = [2054, 2055, 2144, 2145, 2146, 2148, 2149, 2150, 2151, 2153, 2154, 2157, 2158, 2159];
+        foreach (uint address in unimplemented)
+        {
+            var fault = Assert.ThrowsExactly<ProcessorException>(() => io.ReadDevice(address));
+            StringAssert.Contains(fault.Message, "Unimplemented");
+        }
+    }
+
+    [TestMethod]
+    public void SimhCmd033NoOpWritesDoNotThrowOrDisturbState()
+    {
+        var (_, scheduler, io) = Create();
+        io.RaiseInterrupts(0x123);
+        var beforeReady2 = io.ReadDevice(2114);
+        var beforePrp = io.ReadDevice(2076);
+        uint[] noOpPorts =
+        [
+            97, 99, 108, 109, 112, 113, 114, 115, 116, 117, 118, 119,
+            120, 121, 122, 123, 126,
+            .. Enumerable.Range(128, 32).Select(value => (uint)value),
+            .. Enumerable.Range(2176, 32).Select(value => (uint)value)
+        ];
+        foreach (uint port in noOpPorts)
+            io.WriteDevice(port, new(0xABCDEF));
+        scheduler.AdvanceTo(1000);
+        Assert.AreEqual(0x123UL, io.ExternalInterrupts);
+        Assert.AreEqual(0U, io.PeripheralInterrupts);
+        Assert.AreEqual(0, io.CompletedTransfers);
+        Assert.AreEqual(beforeReady2, io.ReadDevice(2114));
+        Assert.AreEqual(beforePrp, io.ReadDevice(2076));
+        Assert.AreEqual(0UL, io.PendingExternalInterrupts);
     }
     [TestMethod]
     public void MsDrumsFromDiskUseFourPreblocksAndPreserveCatalogZones()
@@ -631,7 +686,7 @@ public sealed class SupervisorIoTests
         Assert.AreEqual(0xC0000UL, io.ReadDevice(2073).Value);
         Assert.AreEqual(0xFFFFFFUL, io.ReadDevice(2115).Value);
         Assert.ThrowsExactly<NotSupportedException>(() => io.ReadDevice(2049));
-        Assert.ThrowsExactly<NotSupportedException>(() => io.ReadDevice(2125));
+        Assert.AreEqual(Word48.Zero, io.ReadDevice(2125)); // 04115 es_status, ES-5017 absent
         Assert.ThrowsExactly<NotSupportedException>(() => io.WriteDevice(5, Word48.Zero));
         io.ConfigureSerialTerminal(1);
         io.WriteDevice(107, Word48.Zero); // Explicit selected-SIMH functional adapter behavior.

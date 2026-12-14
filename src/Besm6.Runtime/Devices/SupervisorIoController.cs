@@ -1,5 +1,6 @@
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
+using Besm6.Processor.Cpu;
 using Besm6.Processor.Memory;
 using Besm6.Runtime.Devices;
 using Besm6.Runtime.Execution;
@@ -218,12 +219,14 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
 
     public Word48 ReadDevice(uint address)
     {
-        uint port = address & 0x87F; // Aex & 04177
+        uint port = address & 0x8FF; // Aex & 04377
         return port switch
         {
+            2048 => new(0), // 04000: ОС Дубна poll after ДРМ write, SIMH ACC=0
             2051 or 2052 => new(_channels[port - 2051].Status), // 04003/04004
-            2072 => new(_peripheral & 0xFFF000), // 04030
+            2058 => new(0), // 04012: es_count, ES-5017 not attached
             2060 or 2061 => new(_paperReaders[port - 2060].Register), // 04014/04015 FS byte
+            2072 => new(_peripheral & 0xFFF000), // 04030
             2073 => new(_ready), // 04031: mixed positive FS/negative printer readiness
             2076 => new((_peripheral & 0xFFF) | 0x1F), // 04034: SIMH forced low bits 0..4
             2077 => new(_diskErrors | _drumErrors), // 04035
@@ -232,21 +235,27 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             2112 => new(_serialIn), // 04100: multiplexed serial input bits
             2114 => ReadReady2(), // 04102: card reader / punch READY2
             2115 or 2116 or 2117 or 2118 => new(0xFFFFFF), // 04103..04106: tape drives not ready
+            2119 => new(0), // 04107: ML write-control status, SIMH ACC=0
+            2125 => new(0), // 04115: es_status, ES-5017 not attached
+            2127 => new(0), // 04117: es_errors, ES-5017 not attached
+            2147 => new(0), // 04143: mux_read, no mux syllable pending
             2152 => ReadVuRegister(0), // 04150: card reader 1 data
+            2155 => new(1UL << 19), // 04153: clc_status, plotter absent -> E20 not ready
             2156 => ReadVuRegister(1), // 04154: card reader 2 data
-            // Pinned SIMH cmd033 returns zero for this explicitly unknown poll.
-            // This compatibility response belongs only to the experimental adapter;
-            // it is not a specification of a historical hardware register.
-            2125 when _memory.PhysicalMemory.Configuration == MemoryConfiguration.Simh512K => Word48.Zero,
+            2160 or 2161 or 2162 or 2163 or 2164 or 2165 or 2166 or 2167 => new(0xFFFFF), // 04160..04167 pi_read idle
+            2168 or 2169 or 2170 or 2171 => new(0), // 04170..04173 paper-tape check code, no gate -> 0
+            >= 2176 and <= 2207 => new(0), // 04200..04237: OSA read, disabled/absent
             2172 or 2173 => ReadConsoleInput((int)(port - 2172)), // 04174/04175
             2175 => ReadPanelTableau(), // 04177: display panel tableau
+            2054 or 2055 => throw UnimplementedDevice(address), // 04006/04007: SIMH STOP_UNIMPLEMENTED
+            >= 2144 and <= 2159 => throw UnimplementedDevice(address), // 04140..04157: SIMH STOP_UNIMPLEMENTED (unhandled cases above)
             _ => throw Unsupported("device read", address)
         };
     }
 
     public void WriteDevice(uint address, Word48 value)
     {
-        uint port = address & 0x87F;
+        uint port = address & 0x8FF; // Aex & 04377
         uint command = (uint)value.Value;
         switch (port)
         {
@@ -271,12 +280,25 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
                 _panelTableau = command & 0xFFFFFF;
                 PanelTableau?.Invoke(true, _panelTableau);
                 break; // 0177 display panel tableau
+            case 97: break; // 0141: mg_format, no tape formatter attached
+            case 99: break; // 0143: mux_send, no mux line attached (nothing observable to schedule)
+            case 108: case 109: break; // 0154/0155: pi_control, punch output absent
+            case 112: case 113: case 114: case 115:
+            case 116: case 117: case 118: case 119: break; // 0160..0167: pi_write, punch output absent
+            case 120: case 121: break; // 0170/0171: pl_control, punched tape output absent
+            case 122: case 123: break; // 0172/0173: potential plotter output, debug only in SIMH
+            case 126: break; // 0176: tmgu_input_ack, no TMGU byte pending
             default:
                 if (port is >= 32 and <= 47) { StrikePrinter(port >= 40 ? 1 : 0, (int)(port & 7), command & 65535); break; }
                 if (port is >= 64 and <= 95) break; // Disconnected tape motor controls, as SIMH
+                if (port is >= 128 and <= 159) break; // 0200..0237: OSA write, disabled/absent
+                if (port is >= 2176 and <= 2207) break; // 04200..04237: OSA register write is not reachable via EXT read path
                 throw Unsupported("device write", address);
         }
     }
+
+    private static ProcessorException UnimplementedDevice(uint address) =>
+        new($"Unimplemented supervisor device address: octal {Convert.ToString(address, 8)}.");
 
     private Word48 ReadPanelTableau()
     {
