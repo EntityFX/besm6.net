@@ -73,12 +73,11 @@ public sealed partial class SupervisorIoController
             ulong tag = value >> 48;
             if (tag is not (1 or 2) && !(allowZeroParityClass && tag == 0))
                 throw new ArgumentException($"Unsupported SIMH parity class at word {i}.", nameof(bytes));
-            // SIMH parity class bits: bit1 = left-control inversion, bit0 = 1 ^ right-inversion
-            // (mmu_store writes SET_PARITY(val, RUU ^ PARITY_INSN)). Class 0 therefore is
-            // left-valid/right-invalid with even whole-word parity, distinct from class 1.
-            bool invertLeft = (tag & 2) != 0;
-            bool invertRight = (tag & 1) == 0;
-            words[i] = MemoryWord50.Form(new(value), invertLeft, invertRight);
+            // SIMH semantic parity classes: only class 1 is an instruction word
+            // (IS_INSN); SIMH runs with NOCHECK by default, so class 0/2 words
+            // remain readable operands while failing instruction control.
+            bool commandClass = tag == 1;
+            words[i] = MemoryWord50.Form(new(value), !commandClass, !commandClass);
         }
         AttachDisk(unit, words, readOnly);
     }
@@ -139,9 +138,11 @@ public sealed partial class SupervisorIoController
             ulong tag = value >> 48;
             if (tag is not (1 or 2) && !(allowZeroParityClass && tag == 0))
                 throw new ArgumentException($"Unsupported SIMH parity class at word {i}.", nameof(bytes));
-            bool invertLeft = (tag & 2) != 0;
-            bool invertRight = (tag & 1) == 0;
-            words[i] = MemoryWord50.Form(new(value), invertLeft, invertRight);
+            // SIMH semantic parity classes: only class 1 is an instruction word
+            // (IS_INSN); SIMH runs with NOCHECK by default, so class 0/2 words
+            // remain readable operands while failing instruction control.
+            bool commandClass = tag == 1;
+            words[i] = MemoryWord50.Form(new(value), !commandClass, !commandClass);
         }
         AttachDrum(controller, words, readOnly);
     }

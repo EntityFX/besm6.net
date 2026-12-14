@@ -86,12 +86,12 @@ public sealed class DmaBypassMediaTagTests
         var one = io.SnapshotDisk(1)[17];
         // Class 0 and class 1 stay distinct for the same 48-bit payload.
         Assert.AreNotEqual(one.RawValue, zero.RawValue);
-        // SIMH tag 0: not IS_INSN/IS_NUMBER. Decoded from the tag bits it is
-        // left-instruction-valid / right-instruction-invalid with even parity
-        // (operand control invalid).
-        Assert.IsFalse(zero.HasValidOperandControl);
+        // SIMH tag 0 is not IS_INSN (fails instruction control on both halves);
+        // SIMH runs with NOCHECK by default, so its payload stays readable as an
+        // operand instead of being folded into the tag-1 command class.
+        Assert.IsTrue(zero.HasValidOperandControl);
+        Assert.IsFalse(zero.HasValidInstructionControl(false));
         Assert.IsFalse(zero.HasValidInstructionControl(true));
-        Assert.IsTrue(zero.HasValidInstructionControl(false));
         // SIMH tag 1: command class, both halves instruction-valid and operand-valid.
         Assert.IsTrue(one.HasValidOperandControl);
         Assert.IsTrue(one.HasValidInstructionControl(false));
