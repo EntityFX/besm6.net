@@ -6,10 +6,12 @@ public sealed class ExampleCatalog
 {
     private readonly Dictionary<string, string> _files = new(StringComparer.Ordinal);
     public IReadOnlyList<ExampleEntry> Entries { get; }
+    public string Root { get; }
 
     public ExampleCatalog(string? root = null)
     {
         root = Path.GetFullPath(root ?? Path.Combine(AppContext.BaseDirectory, "examples"));
+        Root = root;
         var entries = new List<ExampleEntry>();
         if (Directory.Exists(root))
             foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)

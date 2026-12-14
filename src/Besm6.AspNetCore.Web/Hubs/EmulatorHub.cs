@@ -38,7 +38,7 @@ public sealed class EmulatorHub(SessionRegistry sessions, ExampleCatalog example
     public async Task LoadExample(string id)
     {
         if (!examples.TryGetPath(id, out string path)) throw new HubException("Example not found.");
-        await StoreJobAsync(await File.ReadAllBytesAsync(path), id, Path.GetExtension(path) == ".json");
+        await StoreJobAsync(await File.ReadAllBytesAsync(path), id, Path.GetExtension(path) == ".json", path);
     }
 
     public async Task UploadText(string text)
@@ -49,13 +49,15 @@ public sealed class EmulatorHub(SessionRegistry sessions, ExampleCatalog example
         await StoreJobAsync(System.Text.Encoding.UTF8.GetBytes(text), json ? "editor.json" : "editor.dub", json);
     }
 
-    private async Task StoreJobAsync(byte[] content, string name, bool json)
+    private async Task StoreJobAsync(byte[] content, string name, bool json, string? examplePath = null)
     {
+        var session = sessions.Get(Context.ConnectionId);
+        if (json && examplePath is not null)
+            content = await WebExampleAssets.StageAsync(content, examplePath, examples.Root, session.Directory);
         ResolvedWebJob job;
         try { job = WebJobPreset.Resolve(content, json, examples); }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or ArgumentException)
         { throw new HubException("Invalid JSON configuration: " + ex.Message); }
-        var session = sessions.Get(Context.ConnectionId);
         await File.WriteAllBytesAsync(Path.Combine(session.Directory, "job.dub"), job.Content);
         await Clients.Caller.SendAsync("jobOptions", job.Options);
         await Clients.Caller.SendAsync("uploaded", name);

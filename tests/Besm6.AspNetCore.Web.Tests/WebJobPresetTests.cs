@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Besm6.AspNetCore.Web.Hosting;
 
 namespace Besm6.AspNetCore.Web.Tests;
@@ -94,5 +95,34 @@ public sealed class WebJobPresetTests
         var job = WebJobPreset.Resolve(json, true, new ExampleCatalog());
         CollectionAssert.AreEqual(json, job.Content);
         Assert.AreEqual("os-boot", job.Options.MachineModel);
+    }
+
+    [TestMethod]
+    public async Task BundledExampleMediaInsideExamplesRootIsStagedForSession()
+    {
+        var catalog = new ExampleCatalog();
+        Assert.IsTrue(catalog.TryGetPath("machines/native-dubna-card.json", out string example));
+        byte[] original = await File.ReadAllBytesAsync(example);
+        string session = Path.Combine(Path.GetTempPath(), "besm6-web-stage", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(session);
+        try
+        {
+            byte[] staged = await WebExampleAssets.StageAsync(original, example, catalog.Root, session);
+            using var document = JsonDocument.Parse(staged);
+            var media = document.RootElement.GetProperty("devices").GetProperty("media")
+                .EnumerateArray().Select(entry => entry.Clone()).ToArray();
+            var card = media.Single(entry => entry.GetProperty("kind").GetString() == "card");
+            string stagedFile = card.GetProperty("file").GetString()!;
+            StringAssert.StartsWith(stagedFile, "media-");
+            Assert.IsTrue(File.Exists(Path.Combine(session, stagedFile)));
+            Assert.AreEqual(
+                await File.ReadAllTextAsync(Path.Combine(catalog.Root, "decks", "hello.dub")),
+                await File.ReadAllTextAsync(Path.Combine(session, stagedFile)));
+            // OS media outside the examples tree keep their existing basename resolution.
+            Assert.AreEqual("../../../os-dubna/BUILD/data/base/dubdrum2.bin",
+                media.First(entry => entry.GetProperty("role").GetString() == "dd-drum0")
+                    .GetProperty("file").GetString());
+        }
+        finally { Directory.Delete(session, recursive: true); }
     }
 }

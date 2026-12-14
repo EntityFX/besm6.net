@@ -137,7 +137,12 @@ public sealed partial class WorkerSession
             ExecutionBoundary(token);
         });
         FlushPrinter();
-        return result;
+        if (result.ErrorMessage is not null || session.Phase == NativeOsBootPhase.Failed)
+            return result;
+        // RunOperator returns the last bounded chunk result, not the phase
+        // outcome. Report host success from the resolved operator phase.
+        bool success = session.PlannerReached && (!session.RunCardJob || session.CardJobCompleted);
+        return success ? LoadResult.Halt(_machine!.Cpu.K, session.Instructions) : result;
     }
 
     private LoadResult RunHardwareLoaded()
