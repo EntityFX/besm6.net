@@ -56,6 +56,9 @@ public sealed class NativeOsBootOptions
     /// <summary>The guest can spend tens of millions of instructions between the
     /// "T" command and the planner prompt; this bound only prevents a hang.</summary>
     public long PlannerTimeoutInstructions { get; init; } = 500_000_000;
+    /// <summary>After the card order the job runs about 18 guest seconds and the
+    /// buffered listing follows; this bound only prevents a hang.</summary>
+    public long CardJobTimeoutInstructions { get; init; } = 300_000_000;
     public int IdleChunkLimit { get; init; } = 50;
     /// <summary>Force or suppress the card-job phase; null runs it when a deck is attached.</summary>
     public bool? RunCardJob { get; init; }
@@ -303,7 +306,7 @@ public sealed class NativeOsBootSession
                 CardJobCompleted = true;
                 Phase = NativeOsBootPhase.Completed;
                 return true;
-            case 5 when total - sentAt > _options.ResponseTimeoutInstructions * 4:
+            case 5 when total - sentAt > _options.CardJobTimeoutInstructions:
                 Phase = NativeOsBootPhase.Completed;
                 return true;
         }
@@ -314,12 +317,13 @@ public sealed class NativeOsBootSession
     {
         if (PrinterLines.Count != _printerLinesSeen)
         {
+            for (int i = _printerLinesSeen; i < PrinterLines.Count; i++)
+                _printerHello |= PrinterLines[i].Contains("HELLO", StringComparison.Ordinal);
             _printerLinesSeen = PrinterLines.Count;
-            _printerHello |= PrinterLines.Any(line => line.Contains("HELLO", StringComparison.Ordinal));
         }
-        return _printerHello ||
-               console.Contains("КШ01", StringComparison.Ordinal) ||
-               console.Contains("Ш01:", StringComparison.Ordinal);
+        // The job-end console line (0400-КШ01-...) precedes the buffered listing;
+        // wait for listing content as well, not just task start.
+        return _printerHello && console.Contains("КШ01", StringComparison.Ordinal);
     }
 
     /// <summary>Decode only new console bytes. The operator state machine runs after
