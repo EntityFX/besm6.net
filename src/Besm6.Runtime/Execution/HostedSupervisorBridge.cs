@@ -55,11 +55,14 @@ internal sealed class HostedSupervisorBridge(MachineCore machine, ExtracodeHandl
         LastOpcode = instruction.Opcode;
         bool stopped;
         try { stopped = machine.Step(ref completed); }
-        catch (SupervisorHaltException error) when (cpu.InterceptCount > 0 && error.Signal is (7UL << 20) or (3UL << 20))
+        catch (SupervisorHaltException error) when (cpu.InterceptCount > 0 &&
+            (error.Signal & ~0x8UL) is (7UL << 20) or (3UL << 20))
         {
             // Preserve the hosted runtime's explicit arithmetic-intercept contract;
             // memory/protection/illegal-instruction stops are never converted.
-            throw new Processor.Cpu.ProcessorException(error.Signal == (7UL << 20) ? "Division by zero" : "Arithmetic overflow");
+            // Signal carries GRP_RAM_CHECK (bit 4) with the arithmetic cause bits.
+            throw new Processor.Cpu.ProcessorException((error.Signal & ~0x8UL) == (7UL << 20)
+                ? "Division by zero" : "Arithmetic overflow");
         }
         uint opcode = (uint)LastOpcode;
         if (cpu.LastStepCompleted && (opcode is >= 0x28 and <= 0x3F or 0x80 or 0x88))

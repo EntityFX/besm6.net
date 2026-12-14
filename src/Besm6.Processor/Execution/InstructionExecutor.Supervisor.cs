@@ -86,8 +86,10 @@ public sealed partial class InstructionExecutor
             }
             case ProcessorException failure:
             {
-                ulong signal = failure.Message == "Division by zero" ? 7UL << 20 :
-                    failure.Message == "Arithmetic overflow" ? 3UL << 20 : 1UL << 12;
+                // SIMH STOP_OVFL/STOP_DIVZERO: GRP_OVERFLOW|GRP_RAM_CHECK and
+                // GRP_DIVZERO|GRP_RAM_CHECK (GRP bit 4 is shared by both causes).
+                ulong signal = failure.Message == "Division by zero" ? (7UL << 20) | 0x8UL :
+                    failure.Message == "Arithmetic overflow" ? (3UL << 20) | 0x8UL : 1UL << 12;
                 return new(signal, right ? ArchitectureConstants.NormalizeAddress(start + 1) : start,
                     right ? 0u : 0x100u);
             }

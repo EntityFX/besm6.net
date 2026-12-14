@@ -10,9 +10,8 @@ using Processor = global::Besm6.Processor.Cpu.Processor;
 
 /// <summary>
 /// Arithmetic fault delivery: the cause bits C# latches into the internal
-/// interrupt register for overflow and division by zero.
-/// SIMH additionally sets GRP_RAM_CHECK (GRP bit 4) in both cases; that is
-/// covered by an explicit known-gap test below, not silently asserted away.
+/// interrupt register for overflow and division by zero, matching SIMH
+/// GRP_OVERFLOW|GRP_RAM_CHECK / GRP_DIVZERO|GRP_RAM_CHECK.
 /// </summary>
 [TestClass]
 [TestCategory("Supervisor")]
@@ -53,11 +52,9 @@ public sealed class ArithmeticFaultCauseTests
 
         Assert.IsFalse(cpu.Step());
         Assert.AreEqual(0x140u, cpu.K, "internal interrupt vector");
-        // SIMH GRP_DIVZERO|GRP_RAM_CHECK = 0o34000000; bits 21..23 plus bit 4.
-        Assert.AreEqual(7UL << 20, supervisor.InternalInterrupts,
-            "C# latches GRP_DIVZERO (0o34000000) without GRP_RAM_CHECK");
-        Assert.AreEqual(0UL, supervisor.InternalInterrupts & 0x8UL,
-            "C# does not model GRP_RAM_CHECK (bit 4) yet");
+        // SIMH GRP_DIVZERO|GRP_RAM_CHECK = 0o34000010 (bits 21..23 plus bit 4).
+        Assert.AreEqual((7UL << 20) | 8UL, supervisor.InternalInterrupts,
+            "division by zero latches GRP_DIVZERO and GRP_RAM_CHECK");
     }
 
     [TestMethod]
@@ -72,17 +69,12 @@ public sealed class ArithmeticFaultCauseTests
 
         Assert.IsFalse(cpu.Step());
         Assert.AreEqual(0x140u, cpu.K, "internal interrupt vector");
-        // SIMH GRP_OVERFLOW|GRP_RAM_CHECK = 0o14000000; bits 20..21 plus bit 4.
-        Assert.AreEqual(3UL << 20, supervisor.InternalInterrupts,
-            "C# latches GRP_OVERFLOW (0o14000000) without GRP_RAM_CHECK");
-        Assert.AreEqual(0UL, supervisor.InternalInterrupts & 0x8UL,
-            "C# does not model GRP_RAM_CHECK (bit 4) yet");
+        // SIMH GRP_OVERFLOW|GRP_RAM_CHECK = 0o14000010 (bits 20..21 plus bit 4).
+        Assert.AreEqual((3UL << 20) | 8UL, supervisor.InternalInterrupts,
+            "overflow latches GRP_OVERFLOW and GRP_RAM_CHECK");
     }
 
     [TestMethod]
-    [Ignore("known gap: SIMH sets GRP_RAM_CHECK (GRP bit 4, 0o10) together with " +
-            "GRP_OVERFLOW/GRP_DIVZERO in besm6_cpu.c:2060/2068; C# latches only the " +
-            "cause bits 3<<20 / 7<<20 into the internal interrupt register")]
     public void ArithmeticFaultRaisesRamCheckBit()
     {
         var (cpu, memory, supervisor) = Create();
