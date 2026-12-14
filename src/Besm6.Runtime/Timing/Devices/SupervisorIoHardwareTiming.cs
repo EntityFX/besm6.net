@@ -17,6 +17,7 @@ public sealed class SupervisorIoHardwareTiming
     public HardwareDuration PrinterSlowStart { get; }
     public HardwareDuration PrinterFastStart { get; }
     public HardwareDuration ConsoleTyping { get; }
+    public HardwareDuration CardColumn { get; }
     public HardwareDuration TimerPeriod { get; }
     public HardwareDuration SerialPeriod { get; }
     public HardwareDuration DmaIssueInterval { get; }
@@ -28,22 +29,26 @@ public sealed class SupervisorIoHardwareTiming
         HardwareDuration paperFeed, HardwareDuration printerCharacter, HardwareDuration printerZero,
         HardwareDuration timerPeriod, HardwareDuration serialPeriod, HardwareDuration dmaIssueInterval,
         HardwareDuration? printerSlowStart = null, HardwareDuration? printerFastStart = null,
-        HardwareDuration? consoleTyping = null, HardwareDuration? cardPunch = null,
-        HardwareDuration? paperPunch = null, HardwareDuration? plotter = null)
+        HardwareDuration? consoleTyping = null, HardwareDuration? cardColumn = null,
+        HardwareDuration? cardPunch = null, HardwareDuration? paperPunch = null,
+        HardwareDuration? plotter = null)
     {
         var slowStart = printerSlowStart ?? printerCharacter;
         var fastStart = printerFastStart ?? printerCharacter;
         var typing = consoleTyping ?? consoleReply;
+        var column = cardColumn ?? paperFeed;
         var punchCard = cardPunch ?? exchangeReady;
         var punchTape = paperPunch ?? exchangeReady;
         var pen = plotter ?? exchangeReady;
         foreach (var duration in new[] { exchangeReady, consoleReply, paperFeed, printerCharacter,
-            printerZero, slowStart, fastStart, typing, timerPeriod, serialPeriod, punchCard, punchTape, pen })
+            printerZero, slowStart, fastStart, typing, column, timerPeriod, serialPeriod,
+            punchCard, punchTape, pen })
             if (duration.Nanoseconds == 0) throw new ArgumentException("Device periods must be positive.");
         ExchangeReady = exchangeReady; ConsoleReply = consoleReply; PaperFeed = paperFeed;
         PrinterCharacter = printerCharacter; PrinterZero = printerZero;
         PrinterSlowStart = slowStart; PrinterFastStart = fastStart; ConsoleTyping = typing;
-        TimerPeriod = timerPeriod; SerialPeriod = serialPeriod; DmaIssueInterval = dmaIssueInterval;
-        CardPunch = punchCard; PaperPunch = punchTape; Plotter = pen;
+        CardColumn = column; TimerPeriod = timerPeriod; SerialPeriod = serialPeriod;
+        DmaIssueInterval = dmaIssueInterval; CardPunch = punchCard;
+        PaperPunch = punchTape; Plotter = pen;
     }
 }

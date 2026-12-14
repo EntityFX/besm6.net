@@ -170,9 +170,11 @@ public sealed class MachineDeviceTimingConfiguration
     public ulong PrinterSlowStartNs { get; set; }
     public ulong PrinterFastStartNs { get; set; }
     public ulong ConsoleTypingNs { get; set; }
+    public ulong CardColumnNs { get; set; }
     internal SupervisorIoHardwareTiming Create() => new(new(ExchangeReadyNs), new(ConsoleReplyNs), new(PaperFeedNs),
         new(PrinterCharacterNs), new(PrinterZeroNs), new(TimerPeriodNs), new(SerialPeriodNs), new(DmaIssueIntervalNs),
         PrinterSlowStartNs == 0 ? null : new(PrinterSlowStartNs),
         PrinterFastStartNs == 0 ? null : new(PrinterFastStartNs),
-        ConsoleTypingNs == 0 ? null : new(ConsoleTypingNs));
+        ConsoleTypingNs == 0 ? null : new(ConsoleTypingNs),
+        CardColumnNs == 0 ? null : new(CardColumnNs));
 }

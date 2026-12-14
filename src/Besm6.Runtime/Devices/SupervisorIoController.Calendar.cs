@@ -100,7 +100,7 @@ public sealed partial class SupervisorIoController
             IoEventKind.PrinterFastStart => timing.PrinterFastStart,
             IoEventKind.Timer => timing.TimerPeriod,
             IoEventKind.Serial => timing.SerialPeriod,
-            IoEventKind.Card => timing.PaperFeed,
+            IoEventKind.Card => timing.CardColumn,
             IoEventKind.CardPunch => timing.CardPunch,
             IoEventKind.PaperPunch => timing.PaperPunch,
             IoEventKind.Plotter => timing.Plotter,

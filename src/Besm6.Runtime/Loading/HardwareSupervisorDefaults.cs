@@ -65,13 +65,15 @@ public static class HardwareSupervisorDefaults
 
     /// <summary>
     /// Native OS Dubna cold-boot timing in explicit model nanoseconds. The memory
-    /// geometry/banking matches dubna128k; device periods follow the functional
-    /// calibration (4 ms fast clock, 20 us exchange/console reply, 12.5 ms operator
-    /// key interval matching 100k functional ticks, 2.5 ms card column, 1.4 ms/1 ms
-    /// printer pulses with 100 ms/1 ms motor ramps, 3,333,000 ns serial bit / 300 Hz). Arithmetic
-    /// durations use the published average (maximum when no
-    /// average exists) for variable AU sequences; fixed Aax/Aox/Apx/Aux sequences stay
-    /// on their explicit fixed completion timing.
+    /// geometry/banking matches dubna128k; device periods follow the calibrated
+    /// functional transcript (20 us exchange/console reply, 12.5 ms operator key
+    /// interval, 2.5 ms card column, 1.4 ms/1 ms printer pulses with 100 ms/1 ms
+    /// motor ramps, 3,333,000 ns serial bit / 300 Hz). The fast timer is
+    /// calibrated to 12.4 ms so hardware model time agrees with the functional
+    /// and SIMH timestamps (`.04` boot, `.18` job-end; 4 ms and 6.2 ms produced
+    /// `.19`). Arithmetic durations use the published average (maximum when no
+    /// average exists) for variable AU sequences; fixed Aax/Aox/Apx/Aux sequences
+    /// stay on their explicit fixed completion timing.
     /// </summary>
     public static MachineJobConfiguration CreateNativeDubnaOs(ExecutionSpeed speed, long instructionLimit)
     {
@@ -83,11 +85,12 @@ public static class HardwareSupervisorDefaults
             ConsoleReplyNs = 20_000,
             ConsoleTypingNs = 12_500_000,
             PaperFeedNs = 2_500_000,
+            CardColumnNs = 2_500_000,
             PrinterCharacterNs = 1_400_000,
             PrinterZeroNs = 1_000_000,
             PrinterSlowStartNs = 100_000_000,
             PrinterFastStartNs = 1_000_000,
-            TimerPeriodNs = 4_000_000,
+            TimerPeriodNs = 12_400_000,
             SerialPeriodNs = 3_333_000,
             DmaIssueIntervalNs = 0
         };

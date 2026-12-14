@@ -166,6 +166,9 @@ register/memory/status/doorbell model and selectable opcode 032 path (EXT32 on
 by default). Serial/VIDI bit framing is sampled per tick with SIMH 300 Hz
 model-time cadence: 3,333 µs/bit (`1000*MSEC/300`), calibrated to 26,664
 functional ticks (`32,000 ticks / 4 ms`) and 3,333,000 ns in hardware timing.
+Hardware native OS timing calibrates the fast timer to 12,400,000 ns so the
+boot/job timestamps match functional and SIMH (`.04` boot, `.18` job-end;
+4 ms and 6.2 ms produced `.19`).
 
 **Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
 are serialized rather than overlapped; no P&R timing; SIMH idle tty ticks
@@ -308,7 +311,7 @@ conformance). Processor 1723 / Runtime 1586 / Web 66 / CLI 55 tests, 0 skipped.
 | MMU | ✅ verified | RP/RZ, operand protection, BRZ/BAZ pseudo-LRU, translation |
 | Drum (DD/МБ) | ✅ verified | controllers 0/1, `-25` boot, MS 21/22, drum 25; no-card Planner and card job verified |
 | Panel / pult | ✅ verified | TR1–TR7, program 9 ROM, page 0/1–7 rules, checksum patch |
-| Timer | ✅ verified | fast clock (250 Hz class) + slow clock; `.03`/`.18` timestamps match functional owner |
+| Timer | ✅ verified | fast clock + slow clock; functional `.03`/`.18`, hardware timer calibrated to 12.4 ms for `.04` boot / `.18` job-end timestamps |
 | Disk (KMD) | ✅ functional | reads/writes/headers; command-time DMA; group select `ctlr*32+group*8+unit`, `011050` release-group, `format`, `dev=-1`/no-selection status (`7941431`); tag-0 parity class distinct (`16a7854`) |
 | Console / display (`tty25`, VIDI) | ✅ functional | KOI-7/Consul, `READY2` (`CONS_READY[0]/[1]`, `42dce75`), `04034`, `PRP`; verified end-to-end on the card path; 300 Hz bit-serial serial cadence |
 | Printer (АЦПУ-128 / ЕС) | ✅ functional | AЦПУ-128 protocol, motor ramp, zero cycle; end-to-end listing verified (77 entries, `*NAME HELLO`); ES-7032/7033 KUS/state/ДРП/ДРМ/128-char auto-print/reset conformance tests |

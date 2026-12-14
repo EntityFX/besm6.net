@@ -63,8 +63,9 @@ public sealed class NativeOsHardwareExecutionTests
         Assert.AreEqual("logicalLowThreeBits", job.Timing!.Banking);
         var devices = job.Timing.Devices!;
         Assert.AreEqual(20_000UL, devices.ExchangeReadyNs);
-        Assert.AreEqual(4_000_000UL, devices.TimerPeriodNs);
+        Assert.AreEqual(12_400_000UL, devices.TimerPeriodNs);
         Assert.AreEqual(2_500_000UL, devices.PaperFeedNs);
+        Assert.AreEqual(2_500_000UL, devices.CardColumnNs);
         Assert.AreEqual(1_400_000UL, devices.PrinterCharacterNs);
         Assert.AreEqual(1_000_000UL, devices.PrinterZeroNs);
         Assert.AreEqual(100_000_000UL, devices.PrinterSlowStartNs);

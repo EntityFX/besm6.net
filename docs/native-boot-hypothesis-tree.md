@@ -60,11 +60,13 @@ panel-exemption, `0e80df9` corr_stack, `db34625` AVOST, `efe8449`→`16a7854` ta
 - Проверено на ветке фаз 4–5: Processor 1723 / Runtime 1586 / Web 66 / CLI 55,
   0 skipped; functional no-card exit 0 Planner; functional card exit 0
   (`Ш01:HELLO`, `0400-КШ01-00.00.18-НЕLLО`, 77 printer entries, `*NAME HELLO`);
-  hardware no-card/card exit 0 (timestamp `.19` до калибровки фазы 3, 77
-  entries, `*NAME HELLO`); ModeBenchmark hardware max 1.08 MIPS; Web worker
-  e2e `supervisor-hardware`/`native` success (19,967,382 инструкций).
-- 🟡 **Фаза 3** (hardware timestamp `.19`→`.18`) остаётся отдельной веткой/
-  рабочей копией; на момент этого снимка не входит в независимый коммит фаз 4–5.
+  hardware no-card/card exit 0 (timestamp `.04`/`.18`, 77 entries,
+  `*NAME HELLO`); ModeBenchmark hardware max 1.08 MIPS; Web worker e2e
+  `supervisor-hardware`/`native` success (19,957,385 инструкций).
+- ✅ **Фаза 3**: hardware timestamp `.19`→`.18` закрыт калибровкой таймера
+  native hardware (`TimerPeriodNs = 12,400,000`, 4/6.2 ms давали `.19`,
+  8 ms `.19`, 12.4–20 ms `.18`; serial bit `3,333,000 ns`, card column
+  `2,500,000 ns`). Functional хвост `.04`/`.18` не изменился.
 
 Ниже — исторический леджер; «открытые» ветки на момент снимка `28efc35`
 закрыты/переклассифицированы в ходе финального этапа.
