@@ -121,7 +121,7 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 - ✅ RMR 41–48 по опкодам (`4f4b115`) → `[0o70160]`/`Uza` совпали с SIMH.
 - 🟡 `GRP_RAM_CHECK` (бит 4) при overflow/divzero — не этот fault.
 - 🟡 user-mode `STOP` policy.
-- ❌ SPSW right-half / M17 correction (P8): откатано — тесты и карта без изменений.
+- ✅ SPSW right-half / M17 (P8): отчёт сравнения ошибался — SIMH для right-half operand fault сохраняет SPSW `0x300` (`RIGHT|NEXT_RK`), IRET `start+1`, возврат в правую половину; left-half → `0x200`/left. C# совпадает (исходник `besm6_cpu.c` + эмпирика); `corr_stack` M17 исправлен `0e80df9`.
 - 🔎 `iintr` one-instruction guard после internal — реальный пробел, не доказан как блокер.
 
 ### 4. MMU / RP / RZ
@@ -189,7 +189,7 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 8. drum free-bit timing — не причина.
 9. консольный ввод (байты) — идентичен.
 10. период `CONS_READY` — ломает A1P/01В в разные стороны.
-11. SPSW right-half/M17 (P8) — откат, без эффекта.
+11. «SPSW right-half должен быть `0x200`» (P8) — ошибка отчёта сравнения: SIMH сохраняет `0x300` для right-half (`0x200` для left-half); C# корректен.
 12. **точное значение** drum‑адреса `0o2106` (`0o17054`) как критерий — SIMH недетерминирован под инструментацией и стартует с разными значениями; сравнивать инварианты, не число.
 13. **instruction‑semantics баг в directory‑parse `0o1223–0o1450`** — арифметика (pack/unpack/highest‑bit/AND/XOR/OR/`iret`) совпадает с SIMH на фиксированном входе.
 14. **drum-free external срабатывает рано (`0o1000`)** — первый внешний interrupt байт‑идентичен (таймер, `GRP/MGRP/PC` совпадают); `0o1223` был сравнением SIMH internal vs C# external.

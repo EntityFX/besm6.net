@@ -316,7 +316,7 @@ Status is functional/modeled, SIMH-cross-checked and/or tested; not bit-exact ir
 | AVOST disable / halt-control contract | ✅ fixed | `db34625`; div-zero/overflow suppressed when `RUU_AVOST_DISABLE` |
 | Control transfers / branches (`Uj/Vjm/Vzm/V1m/Uza/U1a/Ij/Stop`) | ✅ verified | |
 | Stack `Sti/Its/Stx`, M17 | ✅ verified | `0e80df9`; `corr_stack` applied at supervisor fault |
-| External / internal / extracode entry-return, PSW/SPSW | ✅ mostly / 🟡 edges | `iintr` guard (`3a011bf`); user-mode `STOP` policy per SIMH (`98d720c`); still 🟡 right-half operand-fault SPSW `0x300` vs `0x200` (test added in `7941431` asserts current `0x300`; product fix not applied) |
+| External / internal / extracode entry-return, PSW/SPSW | ✅ verified | `iintr` guard (`3a011bf`); user-mode `STOP` policy per SIMH (`98d720c`); right-half operand fault SPSW `0x300` + IRET `start+1` right-half resume, left-half `0x200` + left resume — matches SIMH (source + empirical; comparison-report P8 note was wrong) |
 | RP/RZ encoding, `033 020..027/030..033` | ✅ verified | first 305 RP writes byte-identical; decode matches SIMH |
 | BRZ/BAZ pseudo-LRU | ✅ verified | ported from SIMH |
 | Operand protection | ✅ fixed | `f1531c0`; panel exemption now requires `Supervisor && MMAP_DISABLE && addr<010` |
