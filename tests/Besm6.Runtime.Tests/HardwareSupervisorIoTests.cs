@@ -48,15 +48,24 @@ public sealed class HardwareSupervisorIoTests
         var image = Image(); uint command = (page ? 0x60000U : 0x20000U) | (systemOnly ? 0x100000U : 0) | 1U << 12;
         foreach (var machine in new[] { expected, actual })
         {
-            machine.SupervisorIo!.AttachDisk(channel * 8, image);
+            machine.SupervisorIo!.AttachDisk(channel * 32, image);
             Request(machine.SupervisorIo, command, 1, half, channel);
         }
         expected.Scheduler.AdvanceTo(20);
-        actual.HardwareTimeline.AdvanceTo(new(20000));
+        // The transfer is issued at the command, but burst words still need MRAM
+        // cycles; ready waits for both the transfer and the 20-usec exchange event.
+        actual.HardwareTimeline.AdvanceTo(new(19999));
         Assert.AreEqual(0, actual.SupervisorIo!.CompletedTransfers);
         Assert.AreEqual(0UL, actual.SupervisorIo.ExternalInterrupts & (channel == 0 ? SupervisorIoController.Channel3Free : SupervisorIoController.Channel4Free));
+        actual.HardwareTimeline.AdvanceTo(new(20000));
+        // Service-only transfers finish within the first MRAM cycle, so the exchange
+        // event is the only remaining gate; payload bursts still need their cycles.
+        ulong readyMask = channel == 0 ? SupervisorIoController.Channel3Free : SupervisorIoController.Channel4Free;
+        Assert.AreEqual(systemOnly ? 1 : 0, actual.SupervisorIo.CompletedTransfers);
+        Assert.AreEqual(systemOnly ? readyMask : 0UL, actual.SupervisorIo.ExternalInterrupts & readyMask);
         actual.HardwareTimeline.AdvanceTo(new(2000000));
         Assert.AreEqual(1, actual.SupervisorIo.CompletedTransfers);
+        Assert.AreNotEqual(0UL, actual.SupervisorIo.ExternalInterrupts & (channel == 0 ? SupervisorIoController.Channel3Free : SupervisorIoController.Channel4Free));
         for (uint address = 0; address < ArchitectureConstants.WordCount; address++)
             Assert.AreEqual(expected.MappedMemory!.PhysicalMemory.ReadRaw(address), actual.MappedMemory!.PhysicalMemory.ReadRaw(address));
         Assert.AreEqual(expected.SupervisorIo!.ExternalInterrupts, actual.SupervisorIo.ExternalInterrupts);
@@ -91,7 +100,7 @@ public sealed class HardwareSupervisorIoTests
         var oldWord = new MemoryWord50(123); var newWord = new MemoryWord50(456);
         machine.MappedMemory!.PhysicalMemory.WriteRaw(1024, oldWord);
         Request(io, 0x40000 | 1U << 12, 1);
-        machine.HardwareTimeline.ScheduleAt(new(22400), () => machine.MappedMemory.PhysicalMemory.WriteRaw(1024, newWord));
+        machine.HardwareTimeline.ScheduleAt(new(2400), () => machine.MappedMemory.PhysicalMemory.WriteRaw(1024, newWord));
         machine.HardwareTimeline.AdvanceTo(new(2000000));
         Assert.AreEqual(sampling == MramReadSampling.AtCycleStart ? oldWord : newWord, io.SnapshotDisk(0)[1040]);
         Assert.AreEqual(1, io.CompletedTransfers);
@@ -103,9 +112,9 @@ public sealed class HardwareSupervisorIoTests
         var actual = Machine(); var expected = new MachineCore(ProcessorProfile.Supervisor);
         foreach (var machine in new[] { expected, actual })
         { machine.SupervisorIo!.AttachDisk(0, Image()); machine.SupervisorIo.WriteDevice(19, new(7)); }
-        expected.Scheduler.AdvanceTo(20); actual.HardwareTimeline.AdvanceTo(new(21499));
+        expected.Scheduler.AdvanceTo(20); actual.HardwareTimeline.AdvanceTo(new(19999));
         Assert.AreEqual(0, actual.SupervisorIo!.CompletedHeaderReads);
-        actual.HardwareTimeline.AdvanceTo(new(21500)); Assert.AreEqual(1, actual.SupervisorIo.CompletedHeaderReads);
+        actual.HardwareTimeline.AdvanceTo(new(20000)); Assert.AreEqual(1, actual.SupervisorIo.CompletedHeaderReads);
         for (uint address = 24; address < 28; address++) Assert.AreEqual(expected.MappedMemory!.PhysicalMemory.ReadRaw(address), actual.MappedMemory!.PhysicalMemory.ReadRaw(address));
     }
 
@@ -154,8 +163,8 @@ public sealed class HardwareSupervisorIoTests
         machine.SupervisorIo!.AttachDisk(0, Image()); Request(machine.SupervisorIo, 0x160000 | 1U << 12);
         MramTransfer? cpuRead = null;
         machine.HardwareTimeline.ScheduleAt(new(20500), () => port.Read(16, reply => cpuRead = reply)); // Same bank as first service word24.
-        machine.HardwareTimeline.AdvanceTo(new(22900));
-        Assert.AreEqual(new HardwareInstant(22000), cpuRead!.Value.Started); Assert.AreEqual(0, machine.SupervisorIo.CompletedTransfers);
+        machine.HardwareTimeline.AdvanceTo(new(21500));
+        Assert.AreEqual(new HardwareInstant(20500), cpuRead!.Value.Started); Assert.AreEqual(0, machine.SupervisorIo.CompletedTransfers);
         machine.HardwareTimeline.AdvanceTo(new(50000)); Assert.AreEqual(1, machine.SupervisorIo.CompletedTransfers);
     }
 

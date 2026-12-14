@@ -33,32 +33,35 @@ public sealed class SupervisorExecutionTests
     }
 
     [TestMethod]
-    public void DmaBecomesVisibleAfterCompletedInstructionDiagnosticsBeforeNextInstruction()
+    public void DmaBecomesVisibleAtCommandWhileCompletionEventWaitsForItsTick()
     {
         var machine = Create();
         ScheduleDma(machine);
+        Assert.AreEqual(987UL, machine.MappedMemory!.PhysicalMemory.ReadRaw(768).Data.Value,
+            "SIMH DMA writes MRAM at the command");
+        Assert.AreEqual(0, machine.SupervisorIo!.CompletedTransfers);
         int callbacks = 0;
         machine.Cpu.InstructionExecuted = _ =>
         {
             if (callbacks++ == 0)
             {
                 Assert.AreEqual(0UL, machine.Clock.Tick);
-                Assert.AreEqual(123UL, machine.MappedMemory!.PhysicalMemory.ReadRaw(768).Data.Value);
+                Assert.AreEqual(987UL, machine.MappedMemory!.PhysicalMemory.ReadRaw(768).Data.Value);
             }
         };
         machine.StepTrace = (_, _) =>
         {
             if (machine.Clock.Tick == 1)
-                Assert.AreEqual(123UL, machine.MappedMemory!.PhysicalMemory.ReadRaw(768).Data.Value);
+                Assert.AreEqual(987UL, machine.MappedMemory!.PhysicalMemory.ReadRaw(768).Data.Value);
         };
         Assert.IsFalse(machine.Step());
-        Assert.AreEqual(123UL, machine.Cpu.A.Value);
+        Assert.AreEqual(987UL, machine.Cpu.A.Value);
         Assert.AreEqual(1UL, machine.Clock.Tick);
-        Assert.AreEqual(987UL, machine.MappedMemory!.PhysicalMemory.ReadRaw(768).Data.Value);
+        Assert.AreEqual(1, machine.SupervisorIo.CompletedTransfers);
         Assert.IsFalse(machine.Step());
         Assert.AreEqual(987UL, machine.Cpu.A.Value);
         Assert.AreEqual(2, callbacks);
-        Assert.AreEqual(1, machine.SupervisorIo!.CompletedTransfers);
+        Assert.AreEqual(1, machine.SupervisorIo.CompletedTransfers);
     }
 
     [TestMethod]
@@ -102,8 +105,10 @@ public sealed class SupervisorExecutionTests
     public void CpuFaultDoesNotAdvanceTicksOrDeliverFutureDma()
     {
         var machine = Create();
-        machine.MappedMemory!.PhysicalMemory.WriteRaw(768, MemoryWord50.Form(new(123), false, true));
         ScheduleDma(machine);
+        // Command-time data is already visible, but make the fetched command fail
+        // so the delayed ready event cannot be delivered before the fault is taken.
+        machine.MappedMemory!.PhysicalMemory.WriteRaw(1024, MemoryWord50.Form(Word48.Zero, true, false));
         int completed = 0;
         machine.Cpu.InstructionExecuted = _ => completed++;
         Assert.ThrowsExactly<SupervisorHaltException>(() => machine.Step());

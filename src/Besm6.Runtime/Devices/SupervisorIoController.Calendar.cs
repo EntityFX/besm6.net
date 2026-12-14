@@ -19,7 +19,8 @@ public sealed partial class SupervisorIoController
 
     private bool HasScheduledIo => _timer.HasValue || _serialClock.HasValue ||
         _drumPending.Any(token => token.HasValue) || _consolePending.Any(token => token.HasValue) ||
-        _channels.Any(channel => channel.Pending.HasValue) || _paperReaders.Any(reader => reader.Pending.HasValue) ||
+        _channels.Any(channel => channel.Pending.HasValue) || _diskReleasePending.Any(token => token.HasValue) ||
+        _paperReaders.Any(reader => reader.Pending.HasValue) ||
         _vuReaders.Any(reader => reader.Pending.HasValue) || _consoleTyping.Any(token => token.HasValue) ||
         _printers.Any(printer => printer.Pending.HasValue);
 

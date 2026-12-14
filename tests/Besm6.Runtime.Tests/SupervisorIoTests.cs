@@ -203,10 +203,15 @@ public sealed class SupervisorIoTests
         io.AttachDisk(0, image);
         io.WriteRegister(30, new(SupervisorIoController.Channel3Free));
         Request(io, 0x60000 | (3U << 12), 1);
-        Assert.AreEqual(0UL, memory.PhysicalMemory.ReadRaw(3072).Data.Value);
+        // SIMH disk_read moves media into MRAM at the command; the ready/GRP
+        // completion is what waits for the 20-usec event.
+        Assert.AreEqual(image[1040].Data.Value, memory.PhysicalMemory.ReadRaw(3072).Data.Value);
+        Assert.AreEqual(image[1032].Data.Value, memory.PhysicalMemory.ReadRaw(24).Data.Value);
         Assert.AreEqual(0UL, io.PendingExternalInterrupts);
+        Assert.AreEqual(0, io.CompletedTransfers);
         scheduler.AdvanceTo(19);
         Assert.AreEqual(0, io.CompletedTransfers);
+        Assert.AreEqual(0UL, io.PendingExternalInterrupts);
         scheduler.AdvanceTo(20);
         for (int i = 0; i < 1024; i++) Assert.AreEqual(image[1040 + i], memory.PhysicalMemory.ReadRaw((uint)(3072 + i)));
         for (int i = 0; i < 8; i++) Assert.AreEqual(image[1032 + i], memory.PhysicalMemory.ReadRaw((uint)(24 + i)));
@@ -215,11 +220,44 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
+    public void DmaDataAndServiceWordsAreVisibleAtCommandWhileReadyWaitsForCompletion()
+    {
+        var (memory, scheduler, io) = Create();
+        var disk = Image();
+        var drum = Image(256);
+        io.AttachDisk(32, disk);
+        io.AttachDrum(1, drum);
+        io.WriteRegister(30, new(SupervisorIoController.Channel4Free));
+        Request(io, 0x60000 | (2U << 12), 1, 0, 1);
+        Assert.AreEqual(disk[1040].Data.Value, memory.PhysicalMemory.ReadRaw(2048).Data.Value,
+            "disk payload is visible at command time");
+        Assert.AreEqual(disk[1032].Data.Value, memory.PhysicalMemory.ReadRaw(32).Data.Value,
+            "disk service words at 0o40 are visible at command time");
+        Assert.AreEqual(0, io.CompletedTransfers);
+        Assert.AreEqual(0UL, io.PendingExternalInterrupts);
+        scheduler.AdvanceTo(20);
+        Assert.AreEqual(1, io.CompletedTransfers);
+        Assert.AreEqual(SupervisorIoController.Channel4Free, io.PendingExternalInterrupts);
+
+        // Drum controller 1 service words live at 0o20 and data follows at once.
+        io.WriteDevice(2, new(0x20000UL | (2U << 12) | 0x800 | ((2U << 2) | 1U)));
+        Assert.AreEqual(drum[2 * SupervisorIoController.ZoneWords + 8 + 256 + 0].Data.Value,
+            memory.PhysicalMemory.ReadRaw(2560).Data.Value, "drum payload is visible at command time");
+        Assert.AreEqual(drum[2 * SupervisorIoController.ZoneWords + 1 * 2 + 1].Data.Value,
+            memory.PhysicalMemory.ReadRaw(19).Data.Value, "drum service words at 0o20 are visible at command time");
+        Assert.AreEqual(0, io.CompletedDrumTransfers);
+        Assert.AreEqual(0UL, io.ExternalInterrupts & SupervisorIoController.Drum2Free);
+        scheduler.AdvanceTo(40);
+        Assert.AreEqual(1, io.CompletedDrumTransfers);
+        Assert.AreEqual(SupervisorIoController.Drum2Free, io.ExternalInterrupts & SupervisorIoController.Drum2Free);
+    }
+
+    [TestMethod]
     public void TrackDmaSelectsSecondHalfAndSecondChannel()
     {
         var (memory, scheduler, io) = Create();
         var image = Image();
-        io.AttachDisk(8, image);
+        io.AttachDisk(32, image);
         Request(io, 0x20000 | (2U << 12) | 0x800, 1, 1, 1);
         scheduler.AdvanceTo(20);
         for (int i = 0; i < 512; i++) Assert.AreEqual(image[1552 + i], memory.PhysicalMemory.ReadRaw((uint)(2560 + i)));
@@ -364,8 +402,10 @@ public sealed class SupervisorIoTests
         io.WriteDevice(19, new(1024)); // Literal octal02000: selection strobe with empty mask.
         Assert.AreEqual(SupervisorIoController.TimerInterrupt, io.ExternalInterrupts);
         Assert.AreEqual(0UL, io.ReadDevice(2077).Value);
-        io.WriteDevice(19, new(9)); // Status query after deselection is not an attached unit.
-        Assert.AreEqual(0UL, io.ReadDevice(2051).Value);
+        io.WriteDevice(19, new(9)); // Low status with dev=-1 returns SIMH ~0.
+        Assert.AreEqual(0xFFFFFFFFUL, io.ReadDevice(2051).Value);
+        io.WriteDevice(19, new(25)); // High status with dev=-1 leaves the latched low word.
+        Assert.AreEqual(0xFFFFFFFFUL, io.ReadDevice(2051).Value);
         Request(io, 0x60000 | (1U << 12), 0);
         Assert.AreEqual(16UL, io.ReadDevice(2077).Value);
         scheduler.AdvanceTo(20);
@@ -376,6 +416,72 @@ public sealed class SupervisorIoTests
         scheduler.AdvanceTo(40);
         Assert.AreEqual(1, io.CompletedTransfers);
         Assert.AreEqual(image[8], memory.PhysicalMemory.ReadRaw(1024));
+    }
+
+    [TestMethod]
+    public void KmdGroupSelectUsesControllerGroupUnitNumberingAndReleaseSchedulesReady()
+    {
+        var (memory, scheduler, io) = Create();
+        var image = Image();
+        io.AttachDisk(8, image); // Controller 0, group 1, unit 0.
+        int? selectedController = null, selectedUnit = null;
+        io.DiskUnitSelected += (controller, unit) => { selectedController = controller; selectedUnit = unit; };
+
+        // Literal 0o1401 selects group 1, deselects the current unit and raises GRP.
+        io.RaiseInterrupts(SupervisorIoController.TimerInterrupt);
+        io.WriteDevice(19, new(0x301));
+        Assert.AreEqual(SupervisorIoController.TimerInterrupt | SupervisorIoController.Channel3Free,
+            io.ExternalInterrupts);
+
+        // Literal 0o2001 selects KMD unit bit 0: controller*32 + group*8 + 0 = 8.
+        io.WriteDevice(19, new(0x401));
+        Assert.AreEqual(0, selectedController);
+        Assert.AreEqual(8, selectedUnit);
+        Request(io, 0x60000 | (1U << 12), 0);
+        scheduler.AdvanceTo(20);
+        Assert.AreEqual(1, io.CompletedTransfers);
+        Assert.AreEqual(image[8], memory.PhysicalMemory.ReadRaw(1024));
+
+        // Literal 0o11050 resets group/unit, clears GRP immediately and re-raises
+        // it from SIMH's scheduled disk_event 20 ticks later.
+        io.RaiseInterrupts(SupervisorIoController.TimerInterrupt);
+        io.WriteDevice(19, new(0x1228));
+        Assert.AreEqual(SupervisorIoController.TimerInterrupt, io.ExternalInterrupts);
+        io.WriteDevice(19, new(9));
+        Assert.AreEqual(0xFFFFFFFFUL, io.ReadDevice(2051).Value);
+        io.WriteDevice(19, new(25));
+        Assert.AreEqual(0xFFFFFFFFUL, io.ReadDevice(2051).Value);
+        scheduler.AdvanceTo(39);
+        Assert.AreEqual(SupervisorIoController.TimerInterrupt, io.ExternalInterrupts);
+        scheduler.AdvanceTo(40);
+        Assert.AreEqual(SupervisorIoController.TimerInterrupt | SupervisorIoController.Channel3Free,
+            io.ExternalInterrupts);
+    }
+
+    [TestMethod]
+    public void KmdFormatStrobeSkipsWriteAndNextKusClearsIt()
+    {
+        var (memory, scheduler, io) = Create();
+        var image = Image();
+        io.AttachDisk(0, image, readOnly: false);
+        var original = image[1040];
+        var payload = memory.PhysicalMemory.ReadRaw(1024);
+        Assert.AreNotEqual(original, payload);
+        io.WriteDevice(3, new(0x40000 | (1U << 12))); // Write KUS, 20 ticks to complete.
+        io.WriteDevice(19, new(5)); // Literal 0o005 sets format=1.
+        io.WriteDevice(19, new(0x800 | (1U << 1))); // Address strobe zone 1 half 0.
+        Assert.AreEqual(0, io.CompletedTransfers);
+        scheduler.AdvanceTo(20);
+        Assert.AreEqual(1, io.CompletedTransfers);
+        Assert.AreEqual(original, io.SnapshotDisk(0)[1040], "format strobe must not write data");
+        Assert.AreEqual(SupervisorIoController.Channel3Free, io.ExternalInterrupts);
+
+        // A new KUS word clears format; the same write now transfers normally.
+        io.WriteDevice(3, new(0x40000 | (1U << 12)));
+        io.WriteDevice(19, new(0x800 | (1U << 1)));
+        scheduler.AdvanceTo(40);
+        Assert.AreEqual(2, io.CompletedTransfers);
+        Assert.AreEqual(payload, io.SnapshotDisk(0)[1040]);
     }
 
     [TestMethod]

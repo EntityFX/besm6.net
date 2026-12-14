@@ -151,6 +151,35 @@ public sealed class SupervisorProcessorTests
     }
 
     [TestMethod]
+    public void RightHalfOperandProtectionIRetResumesRightHalfAtStartPlusOne()
+    {
+        uint load = Half((uint)Opcode.Xta, 2053);
+        uint left = Half((uint)Opcode.Vtm, 0, 1);
+        var (cpu, memory, supervisor) = Create(0);
+        memory.Assignment.SetPhysicalPage(1, 8);
+        memory.Assignment.SetPhysicalPage(2, 9);
+        memory.HostMemory.Write(8192, new(((ulong)left << 24) | load));
+        memory.HostMemory.Write(8193, new((ulong)Half((uint)Opcode.Vtm, 77, 1)));
+        memory.Assignment.OperandProtectionMask = 4;
+        supervisor.Status = new(ControlUnitFlags.None);
+        supervisor.Mode = SupervisorMode.Mathematical;
+        cpu.StartAt(1024);
+        cpu.Step(); // Execute the left half of 1024.
+        Assert.IsTrue(cpu.RightInstruction);
+        Assert.IsFalse(cpu.Step()); // Right operand page 2 is protected.
+        Assert.AreEqual(0x300u, supervisor.SavedFlags);
+        Assert.AreEqual(1025u, supervisor.ReadModifier(27));
+        Assert.AreEqual(0x140u, cpu.K);
+
+        memory.HostMemory.Write(0x140, new((ulong)Half((uint)Opcode.Ij, 0, 3) << 24));
+        cpu.Step(); // IRET through M33.
+        Assert.AreEqual(1025u, cpu.K);
+        Assert.IsTrue(cpu.RightInstruction);
+        Assert.IsFalse(cpu.Step());
+        Assert.AreEqual(77u, cpu.GetM(1), "right half of start+1 executes after return");
+    }
+
+    [TestMethod]
     public void InvalidSpecialRegisterAddressesAreSimhNoOps()
     {
         var (cpu, _, supervisor) = Create(0);

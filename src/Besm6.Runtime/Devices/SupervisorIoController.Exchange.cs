@@ -7,10 +7,11 @@ namespace Besm6.Runtime;
 
 public sealed partial class SupervisorIoController
 {
-    private readonly DiskImage?[] _disks = new DiskImage?[16];
+    private readonly DiskImage?[] _disks = new DiskImage?[64];
     private readonly DiskImage?[] _drums = new DiskImage?[2];
     private readonly IoEventToken?[] _drumPending = new IoEventToken?[2];
-    private readonly Channel[] _channels = [new() { Unit = 0 }, new() { Unit = 8 }];
+    private readonly IoEventToken?[] _diskReleasePending = new IoEventToken?[2];
+    private readonly Channel[] _channels = [new() { Unit = 0 }, new() { Unit = 32 }];
     private uint _diskErrors;
     private uint _drumErrors;
     private readonly Execution.ModelLatencyTracker _latency = new();
@@ -50,7 +51,7 @@ public sealed partial class SupervisorIoController
     public void AttachDisk(int unit, ReadOnlySpan<MemoryWord50> words, bool readOnly = true)
     {
         ValidateUnit(unit);
-        if (_channels[unit / 8].Pending is not null) throw new InvalidOperationException("Cannot replace a disk during an exchange.");
+        if (_channels[unit / 32].Pending is not null) throw new InvalidOperationException("Cannot replace a disk during an exchange.");
         if (words.Length == 0 || words.Length % ZoneWords != 0)
             throw new ArgumentException("A disk image consists of zones of eight service words and 1024 data words.", nameof(words));
         _disks[unit] = new(words.ToArray(), readOnly);
@@ -173,6 +174,7 @@ public sealed partial class SupervisorIoController
             throw new ArgumentOutOfRangeException(nameof(command), "The selected memory configuration cannot address this DMA range.");
         channel.Command = command;
         channel.Memory = address;
+        channel.Format = false; // SIMH disk_io clears the format flag on every KUS word.
         _diskErrors &= ~FailureMask(index);
         _interrupts &= ~ReadyMask(index);
         DiskCommand?.Invoke(index, command);
@@ -198,12 +200,38 @@ public sealed partial class SupervisorIoController
                 channel.Unit = -1;
                 return;
             }
-            channel.Unit = index * 8 + BitOperations.Log2(mask);
+            // SIMH unit numbering is controller*32 + group*8 + selected bit.
+            channel.Unit = index * 32 + channel.Group * 8 + BitOperations.Log2(mask);
             DiskUnitSelected?.Invoke(index, channel.Unit);
             if (SelectedDisk(channel) is null) _diskErrors |= FailureMask(index);
             RaiseInterrupts(ReadyMask(index));
         }
-        else if ((command & 0x100) != 0) RaiseInterrupts(ReadyMask(index));
+        else if ((command & 0x100) != 0)
+        {
+            // SIMH BBIT(9) group selection: 0o1400..0o1403 also latches the
+            // group and deselects the current unit; any value raises GRP.
+            if ((command & 0x3FC) == 0x300)
+            {
+                channel.Group = (int)(command & 3);
+                channel.Unit = -1;
+            }
+            RaiseInterrupts(ReadyMask(index));
+        }
+        else if (command == 0x1228)
+        {
+            // SIMH disk_ctl 0o11050 releases the selected group, deselects the
+            // unit, clears GRP and schedules the 20-usec disk_event that re-raises it.
+            channel.Group = 0;
+            channel.Unit = -1;
+            _interrupts &= ~ReadyMask(index);
+            if (_diskReleasePending[index] is IoEventToken previous) CancelIo(previous);
+            _diskReleasePending[index] = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
+            {
+                _diskReleasePending[index] = null;
+                RaiseInterrupts(ReadyMask(index));
+            });
+            NotifyInterrupts();
+        }
         else
         {
             switch (command & 63)
@@ -214,9 +242,17 @@ public sealed partial class SupervisorIoController
                     break;
                 case 0: case 1: case 2: case 3: case 4: case 35: case 36: case 40:
                     break; // Initialization, positioning and read/write direction strobes; actual transfer on address strobe.
+                case 5: channel.Format = true; break; // SIMH case 005: format strobe for the next write.
                 case 8: channel.Status = 0; break;
-                case 9: channel.Status = SelectedDisk(channel) is null ? 0 : GoodStatus & 4095; break;
-                case 25: channel.Status = SelectedDisk(channel) is null ? 0 : GoodStatus >> 12; break;
+                case 9:
+                    channel.Status = channel.Unit < 0 ? ~0u :
+                        SelectedDisk(channel) is null ? 0 : GoodStatus & 4095;
+                    break;
+                case 25:
+                    if (channel.Unit < 0) break; // SIMH leaves status unchanged without a selection.
+                    channel.Status = SelectedDisk(channel) is { } disk ?
+                        (GoodStatus >> 12) | (disk.ReadOnly ? 0x80u : 0u) : 0x200u;
+                    break;
                 case 7: case 39: ReadTrackHeader(index); break;
                 default: throw Unsupported("disk control", command);
             }
@@ -250,20 +286,46 @@ public sealed partial class SupervisorIoController
         int dataOffset = zone * ZoneWords + 8 + (page ? 0 : half * 512);
         uint serviceAddress = (uint)(index == 0 ? 24 : 32) + (uint)(page ? 0 : half * 4);
         _interrupts &= ~ReadyMask(index);
-        // Snapshot the request, but read memory/data when the exchange completes.
         ulong start = _scheduler.Now;
-        channel.Pending = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
+        bool transferDone = false, delayDone = false, finished = false;
+        void Finish()
         {
-            TransferMedia(read, image.Words, serviceOffset, serviceCount, serviceAddress,
-                dataOffset, read && serviceOnly ? 0 : count, address, () =>
-            {
+            if (finished) return;
+            finished = true;
             channel.Pending = null;
             CompletedTransfers++;
             _latency.Record("disk", _scheduler.Now - start);
             DiskCompleted?.Invoke(index, channel.Unit, address);
             RaiseInterrupts(ReadyMask(index));
-            }, () => channel.Pending = null);
-        });
+        }
+        void Abort()
+        {
+            if (finished) return;
+            finished = true;
+            channel.Pending = null;
+        }
+        // SIMH disk_read/disk_write transfer media<->MRAM at the command; only
+        // the ready/GRP completion is delayed by sim_activate(20usec). The
+        // format strobe (disk_format without debug) performs no media/memory transfer.
+        if (!read && channel.Format)
+        {
+            transferDone = true;
+        }
+        else
+        {
+            TransferMedia(read, image.Words, serviceOffset, serviceCount, serviceAddress,
+                dataOffset, read && serviceOnly ? 0 : count, address, () =>
+                {
+                    transferDone = true;
+                    if (delayDone) Finish();
+                }, Abort);
+        }
+        if (!finished)
+            channel.Pending = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
+            {
+                delayDone = true;
+                if (transferDone) Finish();
+            });
         NotifyInterrupts();
     }
 
@@ -299,16 +361,33 @@ public sealed partial class SupervisorIoController
         _diskErrors &= ~FailureMask(index);
         _interrupts &= ~ReadyMask(index);
         ulong headerStart = _scheduler.Now;
-        channel.Pending = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
+        bool transferDone = false, delayDone = false, finished = false;
+        void Finish()
         {
-            TransferMedia(true, words, 0, 4, serviceAddress, 0, 0, 0, () =>
+            if (finished) return;
+            finished = true;
+            channel.Pending = null;
+            CompletedHeaderReads++;
+            _latency.Record("disk-header", _scheduler.Now - headerStart);
+            RaiseInterrupts(ReadyMask(index));
+        }
+        void Abort()
+        {
+            if (finished) return;
+            finished = true;
+            channel.Pending = null;
+        }
+        TransferMedia(true, words, 0, 4, serviceAddress, 0, 0, 0, () =>
+        {
+            transferDone = true;
+            if (delayDone) Finish();
+        }, Abort);
+        if (!finished)
+            channel.Pending = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
             {
-                channel.Pending = null;
-                CompletedHeaderReads++;
-                _latency.Record("disk-header", _scheduler.Now - headerStart);
-                RaiseInterrupts(ReadyMask(index));
-            }, () => channel.Pending = null);
-        });
+                delayDone = true;
+                if (transferDone) Finish();
+            });
         NotifyInterrupts();
     }
 
@@ -375,23 +454,40 @@ public sealed partial class SupervisorIoController
         _drumErrors &= ~failure;
         _interrupts &= ~ready;
         ulong start = _scheduler.Now;
-        _drumPending[controller] = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
+        bool transferDone = false, delayDone = false, finished = false;
+        void Finish()
         {
-            TransferMedia(read, image, serviceOffset, serviceCount, serviceAddress,
-                dataOffset, read && serviceOnly ? 0 : checked((int)count), address, () =>
-            {
+            if (finished) return;
+            finished = true;
             _drumPending[controller] = null;
             CompletedDrumTransfers++;
             _latency.Record(controller == 0 ? "drum1" : "drum2", _scheduler.Now - start);
             DrumCompleted?.Invoke(controller, zone, address);
             RaiseInterrupts(ready);
-            }, () => _drumPending[controller] = null);
-        });
+        }
+        void Abort()
+        {
+            if (finished) return;
+            finished = true;
+            _drumPending[controller] = null;
+        }
+        TransferMedia(read, image, serviceOffset, serviceCount, serviceAddress,
+            dataOffset, read && serviceOnly ? 0 : checked((int)count), address, () =>
+            {
+                transferDone = true;
+                if (delayDone) Finish();
+            }, Abort);
+        if (!finished)
+            _drumPending[controller] = ScheduleIo(IoEventKind.Exchange, CompletionDelayTicks, () =>
+            {
+                delayDone = true;
+                if (transferDone) Finish();
+            });
         NotifyInterrupts();
     }
     private static void ValidateUnit(int unit)
     {
-        if (unit is < 0 or > 15) throw new ArgumentOutOfRangeException(nameof(unit));
+        if (unit is < 0 or > 63) throw new ArgumentOutOfRangeException(nameof(unit));
     }
     private sealed record DiskImage(MemoryWord50[] Words, bool ReadOnly);
     private sealed class Channel
@@ -399,6 +495,8 @@ public sealed partial class SupervisorIoController
         public uint Command;
         public uint Memory;
         public int Unit;
+        public int Group;
+        public bool Format;
         public int Zone;
         public int Half;
         public uint Status;

@@ -37,8 +37,8 @@ public sealed class ExtracodeLatencyTests
         // half merely to issue the exchange.
         WriteWord(machine, 0x178, Asm("*33 2, ntr 0"));
         WriteWord(machine, 0x179, Asm("ij (2), stop"));
-        WriteWord(machine, 0x1002, new Word48(0x000000060280UL)); // 0140 1200
-        machine.Cpu.A = new Word48(0x000000060280UL);
+        WriteWord(machine, 0x1002, new Word48(0x000000062280UL)); // 0140 1200
+        machine.Cpu.A = new Word48(0x000000062280UL);
         machine.Cpu.StartAt(0x200);
 
         Assert.IsNull(machine.Cpu.ExtracodeDispatch, "Guest routing must not install a host dispatcher.");
