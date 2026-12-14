@@ -14,19 +14,28 @@ public sealed class SupervisorIoHardwareTiming
     public HardwareDuration PaperFeed { get; }
     public HardwareDuration PrinterCharacter { get; }
     public HardwareDuration PrinterZero { get; }
+    public HardwareDuration PrinterSlowStart { get; }
+    public HardwareDuration PrinterFastStart { get; }
+    public HardwareDuration ConsoleTyping { get; }
     public HardwareDuration TimerPeriod { get; }
     public HardwareDuration SerialPeriod { get; }
     public HardwareDuration DmaIssueInterval { get; }
 
     public SupervisorIoHardwareTiming(HardwareDuration exchangeReady, HardwareDuration consoleReply,
         HardwareDuration paperFeed, HardwareDuration printerCharacter, HardwareDuration printerZero,
-        HardwareDuration timerPeriod, HardwareDuration serialPeriod, HardwareDuration dmaIssueInterval)
+        HardwareDuration timerPeriod, HardwareDuration serialPeriod, HardwareDuration dmaIssueInterval,
+        HardwareDuration? printerSlowStart = null, HardwareDuration? printerFastStart = null,
+        HardwareDuration? consoleTyping = null)
     {
+        var slowStart = printerSlowStart ?? printerCharacter;
+        var fastStart = printerFastStart ?? printerCharacter;
+        var typing = consoleTyping ?? consoleReply;
         foreach (var duration in new[] { exchangeReady, consoleReply, paperFeed, printerCharacter,
-            printerZero, timerPeriod, serialPeriod })
+            printerZero, slowStart, fastStart, typing, timerPeriod, serialPeriod })
             if (duration.Nanoseconds == 0) throw new ArgumentException("Device periods must be positive.");
         ExchangeReady = exchangeReady; ConsoleReply = consoleReply; PaperFeed = paperFeed;
-        PrinterCharacter = printerCharacter; PrinterZero = printerZero; TimerPeriod = timerPeriod;
-        SerialPeriod = serialPeriod; DmaIssueInterval = dmaIssueInterval;
+        PrinterCharacter = printerCharacter; PrinterZero = printerZero;
+        PrinterSlowStart = slowStart; PrinterFastStart = fastStart; ConsoleTyping = typing;
+        TimerPeriod = timerPeriod; SerialPeriod = serialPeriod; DmaIssueInterval = dmaIssueInterval;
     }
 }

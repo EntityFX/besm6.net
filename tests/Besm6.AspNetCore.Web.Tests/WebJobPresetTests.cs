@@ -86,15 +86,33 @@ public sealed class WebJobPresetTests
     }
 
     [TestMethod]
-    [DataRow("dubna")]
-    [DataRow("dispak")]
-    public void MachineImageWithNativeOsSelectsTheColdBootModel(string nativeOs)
+    [DataRow("dubna", "functional")]
+    [DataRow("dispak", "functional")]
+    [DataRow("dubna", "hardware")]
+    public void MachineImageWithNativeOsSelectsTheColdBootModel(string nativeOs, string execution)
     {
         byte[] json = Encoding.UTF8.GetBytes(
-            "{\"executionModel\":\"functional\",\"nativeOs\":\"" + nativeOs + "\"}");
+            "{\"executionModel\":\"" + execution + "\",\"nativeOs\":\"" + nativeOs + "\"}");
         var job = WebJobPreset.Resolve(json, true, new ExampleCatalog());
         CollectionAssert.AreEqual(json, job.Content);
         Assert.AreEqual("os-boot", job.Options.MachineModel);
+    }
+
+    [TestMethod]
+    public void NativeOsWorkerResolvesSelectedExecutionModel()
+    {
+        Assert.AreEqual(Besm6.Runtime.Machine.MachineExecutionModel.Hardware,
+            Besm6.AspNetCore.Web.Worker.WorkerSession.ResolveNativeOsExecutionModel("supervisor-hardware",
+                new Besm6.Runtime.Loading.MachineJobConfiguration { ExecutionModel = "functional" }));
+        Assert.AreEqual(Besm6.Runtime.Machine.MachineExecutionModel.Hardware,
+            Besm6.AspNetCore.Web.Worker.WorkerSession.ResolveNativeOsExecutionModel("native",
+                new Besm6.Runtime.Loading.MachineJobConfiguration { ExecutionModel = "functional" }));
+        Assert.AreEqual(Besm6.Runtime.Machine.MachineExecutionModel.Hardware,
+            Besm6.AspNetCore.Web.Worker.WorkerSession.ResolveNativeOsExecutionModel("os-boot",
+                new Besm6.Runtime.Loading.MachineJobConfiguration { ExecutionModel = "hardware" }));
+        Assert.AreEqual(Besm6.Runtime.Machine.MachineExecutionModel.Functional,
+            Besm6.AspNetCore.Web.Worker.WorkerSession.ResolveNativeOsExecutionModel("os-boot",
+                new Besm6.Runtime.Loading.MachineJobConfiguration { ExecutionModel = "functional" }));
     }
 
     [TestMethod]

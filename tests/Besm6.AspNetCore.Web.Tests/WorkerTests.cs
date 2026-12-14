@@ -73,6 +73,24 @@ public sealed class WorkerTests
     private const string TwoInstructions = "*assem\natx 1234\nstop\n*end file\n";
 
     [TestMethod]
+    [DataRow("native", "functional")]
+    [DataRow("supervisor-hardware", "functional")]
+    [DataRow("os-boot", "hardware")]
+    public async Task NativeOsWorkerSelectsHardwareExecutionOwner(string model, string configModel)
+    {
+        string job = "{\"executionModel\":\"" + configModel + "\",\"nativeOs\":\"dubna\"," +
+            "\"drum25\":false,\"memoryConfiguration\":\"dubna128k\",\"entryAddress\":512," +
+            "\"controlFlags\":1027,\"instructionLimit\":0,\"memoryWords\":[],\"devices\":{\"media\":[]}}";
+        await using var f = new Fixture(); await f.StartAsync(job);
+        await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
+            "full", MachineModel: model, InstructionLimit: 1));
+        await f.UntilAsync("completed");
+        await f.Host.SendAsync(new WorkerCommand("snapshot"));
+        var state = Fixture.Data(await f.UntilAsync("machineRegisters"));
+        Assert.AreEqual("Hardware", state.GetProperty("executionModel").GetString());
+    }
+
+    [TestMethod]
     public async Task HardwareRunsDubAndCanRestartInDubna()
     {
         await using var f = new Fixture(); await f.StartAsync(TwoInstructions);

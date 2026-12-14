@@ -211,6 +211,37 @@ public sealed class HardwareDataMemoryTests
     }
 
     [TestMethod]
+    public void FullCleanPersistentCacheReplacesOldestAndCompletesNinthStore()
+    {
+        var machine = new MachineCore(ProcessorProfile.Supervisor); var memory = machine.MappedMemory!;
+        var model = machine.HardwareModel; var buffers = model.CreateBufferedMemory(Configuration, new(100));
+        for (uint i = 0; i < 8; i++)
+        {
+            bool stored = false;
+            buffers.StoreOperand(16 + i, new((ulong)i), () => stored = true);
+            for (int step = 0; !stored && step < 60; step++)
+                model.Timeline.AdvanceTo(model.Timeline.NextEventTime!.Value);
+            Assert.IsTrue(stored);
+        }
+        while (memory.PendingWriteCount > 0)
+        {
+            bool? published = null;
+            Assert.IsTrue(buffers.TryPublishOldest(value => published = value, out _));
+            for (int step = 0; published is null && step < 60; step++)
+                model.Timeline.AdvanceTo(model.Timeline.NextEventTime!.Value);
+            Assert.IsNotNull(published);
+        }
+        Assert.AreEqual(0, memory.PendingWriteCount);
+        Assert.AreEqual(8, memory.GetOperandSnapshot().Length);
+        bool accepted = false;
+        buffers.StoreOperand(32, new(777), () => accepted = true);
+        for (int step = 0; !accepted && step < 30; step++)
+            model.Timeline.AdvanceTo(model.Timeline.NextEventTime!.Value);
+        Assert.IsTrue(accepted);
+        Assert.AreEqual(777UL, memory.Read(32).Value);
+    }
+
+    [TestMethod]
     [DataRow(false)] [DataRow(true)]
     public void InstructionBufferClearPreservesStoreButAssignmentChangeCancelsIt(bool assignment)
     {

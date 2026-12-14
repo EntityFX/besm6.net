@@ -83,6 +83,8 @@ public sealed class NativeDubnaBoot
 
     public MachineCore Machine => _machine;
     public Pult Pult { get; }
+    /// <summary>Pacing selection used by all Prepare/boot runs on this machine.</summary>
+    public ExecutionSpeed Speed { get; set; } = ExecutionSpeed.Max;
     public IReadOnlyList<byte> SerialBytes => _serialOutput;
     public IReadOnlyList<byte> ConsoleBytes => _consoleOutput;
     public IReadOnlyList<string> PrinterLines => _printerLines;
@@ -253,12 +255,21 @@ public sealed class NativeDubnaBoot
     {
         var io = _machine.SupervisorIo!;
         io.ConfigureSerialTerminal(1);
-        io.StartSerialClock(serialPeriodTicks);
         if (parallelConsole) io.ConfigureConsole(0);
         // SIMH fast_clk raises GRP_TIMER every period and GRP_SLOW_CLK every
         // fourth tick. The OS uses the slow clock to service terminal I/O and
-        // the dispatcher/task scheduler samples it.
-        io.StartTimer(timerPeriodTicks, includeSlowClock: true);
+        // the dispatcher/task scheduler samples it. Hardware timing uses the
+        // explicit nanosecond periods selected by the machine configuration.
+        if (io.UsesHardwareTiming)
+        {
+            io.StartHardwareSerialClock();
+            io.StartHardwareTimer(includeSlowClock: true);
+        }
+        else
+        {
+            io.StartSerialClock(serialPeriodTicks);
+            io.StartTimer(timerPeriodTicks, includeSlowClock: true);
+        }
     }
 
     /// <summary>Queue a 7-bit console line; the Consul takes one character at a time.</summary>
@@ -294,7 +305,7 @@ public sealed class NativeDubnaBoot
     {
         try
         {
-            return _machine.RunInstructions(instructionLimit, ExecutionSpeed.Max, collectStatistics: false,
+            return _machine.RunInstructions(instructionLimit, Speed, collectStatistics: false,
                 executionCheckpoint: checkpoint).Outcome;
         }
         catch (ProcessorException error)

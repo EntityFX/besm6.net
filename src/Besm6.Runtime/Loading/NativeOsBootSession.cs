@@ -48,6 +48,8 @@ public sealed class NativeOsBootOptions
     public ulong PrinterPulseTicks { get; init; } = 1_400;
     public ulong PrinterZeroTicks { get; init; } = 1_000;
     public ExecutionSpeed Speed { get; init; } = ExecutionSpeed.Max;
+    /// <summary>Functional execution remains the default; Hardware selects HardwareProcessorModel.</summary>
+    public MachineExecutionModel ExecutionModel { get; init; } = MachineExecutionModel.Functional;
     /// <summary>Instruction budget for the operator phase; 0 uses <see cref="DefaultInstructionBudget"/>.</summary>
     public long InstructionBudget { get; init; }
     public long ChunkInstructions { get; init; } = 10_000;
@@ -115,8 +117,19 @@ public sealed class NativeOsBootSession
     {
         ArgumentNullException.ThrowIfNull(configuration);
         bool drum25 = options?.Drum25 == true || configuration.Drum25;
+        var executionModel = options?.ExecutionModel ?? MachineExecutionModel.Functional;
         var machine = MachineCore.CreateNativeDubna128K();
-        var boot = new NativeDubnaBoot(machine, drum25);
+        if (executionModel == MachineExecutionModel.Hardware)
+        {
+            var speed = options?.Speed ?? configuration.ParseSpeed();
+            long limit = options?.InstructionBudget > 0 ? options.InstructionBudget : configuration.InstructionLimit;
+            var hardware = HardwareSupervisorDefaults.CreateNativeDubnaOs(speed, limit);
+            machine.UseHardwareExecution(hardware.Timing!.Create());
+        }
+        var boot = new NativeDubnaBoot(machine, drum25)
+        {
+            Speed = options?.Speed ?? configuration.ParseSpeed()
+        };
         ResolveDiscoveredMedia(configuration);
         boot.AttachMedia(configuration);
         bool card = configuration.Devices?.Media.Any(entry =>

@@ -66,6 +66,7 @@ public sealed partial class SupervisorIoController
         state.Running = false;
         state.Character = state.Feed = state.Length = state.Overprints = 0;
         state.Rampup = PrinterSlowStartTicks;
+        state.RampupSlow = true;
         Array.Clear(state.Strikes);
         ResetEsPrinterState(printer);
         _esDrp &= ~EsDrpMask(printer);
@@ -102,18 +103,24 @@ public sealed partial class SupervisorIoController
                 // SIMH printer_control case 4: the motor ramps up before the
                 // first sync pulse (100 ms cold, 1 ms after ribbon-off).
                 if (state.Pending is null)
-                    state.Pending = ScheduleIo(IoEventKind.PrinterCharacter,
+                {
+                    IoEventKind kind = state.Rampup == 0 ? IoEventKind.PrinterCharacter :
+                        state.RampupSlow ? IoEventKind.PrinterSlowStart : IoEventKind.PrinterFastStart;
+                    state.Pending = ScheduleIo(kind,
                         state.Rampup != 0 ? state.Rampup : PrinterPulseTicks, () => PulsePrinter(printer));
+                }
                 state.Rampup = 0;
                 break;
             case 2:
                 state.Rampup = PrinterFastStartTicks;
+                state.RampupSlow = false;
                 state.Running = false;
                 if (state.Pending is IoEventToken token) CancelIo(token);
                 state.Pending = null;
                 break;
             case 8: case 10:
                 state.Rampup = PrinterSlowStartTicks;
+                state.RampupSlow = true;
                 state.Running = false;
                 if (state.Pending is IoEventToken tokenB) CancelIo(tokenB);
                 state.Pending = null;
@@ -386,6 +393,7 @@ public sealed partial class SupervisorIoController
         public int Character;
         public int Feed;
         public ulong Rampup;
+        public bool RampupSlow;
         public int Length;
         public int Overprints;
         public byte[,] Strikes { get; } = new byte[128, 10];

@@ -7,6 +7,8 @@ using Besm6.Runtime.Loading;
 using Besm6.Runtime.Machine;
 using Besm6.Runtime.Modeling;
 using Besm6.Runtime.Timing;
+using Besm6.Architecture.Isa;
+using Besm6.Architecture.Supervisor;
 
 namespace Besm6.Runtime;
 
@@ -61,6 +63,38 @@ public partial class MachineCore
         ExecutionModel = MachineExecutionModel.Functional;
     }
 
+    private const uint DispatcherIdleAddress = 0x920;
+
+    private bool IsHardwareDubnaIdleReturn(Opcode opcode, in HardwareInstructionHandle executed)
+    {
+        if (!_simulation.EnableDubnaIdleSkip || Cpu.Profile != ProcessorProfile.Supervisor)
+            return false;
+        if (Cpu.RightInstruction) return false;
+        if (opcode == Opcode.Vlm && !Cpu.CActive &&
+            Cpu.Supervisor is { Mode: SupervisorMode.Extracode, ArithmeticStopBlocked: true } &&
+            Cpu.K == DispatcherIdleAddress)
+            return true;
+        if (opcode != Opcode.U1a || executed.RightHalf) return false;
+        uint target = Cpu.K;
+        if (executed.Address != ((target + 2) & ArchitectureConstants.AddrMask)) return false;
+        ulong w0 = Memory.Read(target).Value;
+        ulong w1 = Memory.Read((target + 1) & ArchitectureConstants.AddrMask).Value;
+        ulong w2 = Memory.Read((target + 2) & ArchitectureConstants.AddrMask).Value;
+        var a = InstructionCodec.DecodeHalf((uint)(w0 >> 24));
+        var b = InstructionCodec.DecodeHalf((uint)w0);
+        var c = InstructionCodec.DecodeHalf((uint)(w1 >> 24));
+        var d = InstructionCodec.DecodeHalf((uint)w1);
+        var branch = InstructionCodec.DecodeHalf((uint)(w2 >> 24));
+        if (a.Opcode != Opcode.Xta || b.Opcode != Opcode.Arx ||
+            c.Opcode != Opcode.Atx || d.Opcode != Opcode.Aex ||
+            branch.Opcode != Opcode.U1a)
+            return false;
+        if (b.Address != 0x1EF || a.Address != c.Address ||
+            (a.Register | b.Register | c.Register | d.Register) != 0)
+            return false;
+        return ArchitectureConstants.NormalizeAddress(branch.Address + Cpu.M[branch.Register & 0xF]) == target;
+    }
+
     private HardwareRunOutcome HardwareStep()
     {
         if (Cpu.ExecutionProhibited || _publicHardwareRunning)
@@ -98,6 +132,16 @@ public partial class MachineCore
                 if (wallLimit is not null && wallLimit.ElapsedMilliseconds >= wallClockLimitMs) break;
                 var step = model.AdvanceAutomaticTo(new(ulong.MaxValue), 1);
                 completed += step.Completed;
+                if (step.Completed > 0 && step.Instruction is { Instruction: { Instruction: { } decoded } handle } &&
+                    IsHardwareDubnaIdleReturn(decoded.Opcode, handle))
+                {
+                    // SIMH set cpu idle=2: at the exact Dubna dispatcher idle loop or
+                    // guarded pre-planner shape loop, wait directly for the next
+                    // hardware calendar event instead of spinning instruction by instruction.
+                    SupervisorIo?.CheckInitialSetup();
+                    if (model.Timeline.NextEventTime is { } next && next.Nanoseconds > model.Timeline.Now.Nanoseconds)
+                        model.Timeline.AdvanceTo(next);
+                }
                 if (pacer is not null)
                 {
                     ulong elapsed = model.Timeline.Now.Nanoseconds - started;

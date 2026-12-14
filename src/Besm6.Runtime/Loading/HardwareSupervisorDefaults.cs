@@ -2,6 +2,7 @@ using System.Globalization;
 using Besm6.Architecture.Isa;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Profiling;
+using Besm6.Runtime.Timing.Specifications;
 
 namespace Besm6.Runtime.Loading;
 
@@ -61,4 +62,51 @@ public static class HardwareSupervisorDefaults
 
     private static ulong Cycles(Opcode opcode) =>
         (ulong)Besm6Timing.CyclesOf(opcode) * Besm6Timing.NanosecondsPerCycle;
+
+    /// <summary>
+    /// Native OS Dubna cold-boot timing in explicit model nanoseconds. The memory
+    /// geometry/banking matches dubna128k; device periods follow the functional
+    /// calibration (4 ms fast clock, 20 us exchange/console reply, 12.5 ms operator
+    /// key interval matching 100k functional ticks, 2.5 ms card column, 1.4 ms/1 ms
+    /// printer pulses with 100 ms/1 ms motor ramps, 800 ns serial bit). Arithmetic
+    /// durations use the published average (maximum when no
+    /// average exists) for variable AU sequences; fixed Aax/Aox/Apx/Aux sequences stay
+    /// on their explicit fixed completion timing.
+    /// </summary>
+    public static MachineJobConfiguration CreateNativeDubnaOs(ExecutionSpeed speed, long instructionLimit)
+    {
+        var configuration = Create(speed, instructionLimit, "dubna128k");
+        configuration.NativeOs = "dubna";
+        configuration.Timing!.Devices = new()
+        {
+            ExchangeReadyNs = 20_000,
+            ConsoleReplyNs = 20_000,
+            ConsoleTypingNs = 12_500_000,
+            PaperFeedNs = 2_500_000,
+            PrinterCharacterNs = 1_400_000,
+            PrinterZeroNs = 1_000_000,
+            PrinterSlowStartNs = 100_000_000,
+            PrinterFastStartNs = 1_000_000,
+            TimerPeriodNs = 4_000_000,
+            SerialPeriodNs = 800,
+            DmaIssueIntervalNs = 0
+        };
+        configuration.Timing.ArithmeticDurationsNs = ArithmeticDurations();
+        return configuration;
+    }
+
+    private static Dictionary<string, ulong> ArithmeticDurations()
+    {
+        var durations = new Dictionary<string, ulong>();
+        foreach (Opcode opcode in Enum.GetValues<Opcode>())
+        {
+            if (opcode is Opcode.Aax or Opcode.Aox or Opcode.Apx or Opcode.Aux) continue;
+            if (!BookTimingSpecification.TryGet(opcode, out var timing) || timing.Arithmetic is not { } envelope)
+                continue;
+            durations.Add(opcode.ToString(), (envelope.Average ?? envelope.Maximum).Nanoseconds);
+        }
+        // Aex has no published Book envelope; keep an explicit small comparison deadline.
+        durations.TryAdd(nameof(Opcode.Aex), 400);
+        return durations;
+    }
 }

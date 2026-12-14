@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
+using Besm6.Runtime.Machine;
 
 namespace Besm6.Cli;
 
@@ -13,7 +14,7 @@ public sealed class OsCommand : ICommand
     public string Name => "os";
     public string Description => "Cold-boot native OS Dubna and optionally run an attached card job";
     public string Usage =>
-        "besm6 os <machine.json> [--speed original|max|virtual] [--limit N] [--timer N] [--serial N] " +
+        "besm6 os <machine.json> [--execution functional|hardware] [--hardware] [--speed original|max|virtual] [--limit N] [--timer N] [--serial N] " +
         "[--drum25] [--printer 0|1|2] [--chunk N] [--no-card] [--printer-out FILE] [--json] [--quiet]";
 
     public int Execute(string[] args)
@@ -32,6 +33,7 @@ public sealed class OsCommand : ICommand
         string? configPath = null;
         string? printerOut = null;
         ExecutionSpeed? speed = null;
+        MachineExecutionModel executionModel = MachineExecutionModel.Functional;
         long? limit = null;
         ulong? timer = null;
         ulong? serial = null;
@@ -55,6 +57,10 @@ public sealed class OsCommand : ICommand
                             throw new ArgumentException("speed must be 'original', 'max' or 'virtual'.");
                         speed = parsedSpeed;
                         break;
+                    case "--execution":
+                        executionModel = ParseExecution(args[++i]);
+                        break;
+                    case "--hardware": executionModel = MachineExecutionModel.Hardware; break;
                     case "--limit": limit = long.Parse(args[++i]); break;
                     case "--timer": timer = ulong.Parse(args[++i]); break;
                     case "--serial": serial = ulong.Parse(args[++i]); break;
@@ -101,6 +107,7 @@ public sealed class OsCommand : ICommand
                 Drum25 = drum25,
                 PrinterUnits = printers,
                 Speed = speed ?? configuration.ParseSpeed(),
+                ExecutionModel = executionModel,
                 InstructionBudget = budget,
                 ChunkInstructions = chunk is > 0 ? chunk.Value : 10_000,
                 RunCardJob = runCard ? null : false,
@@ -152,6 +159,7 @@ public sealed class OsCommand : ICommand
                     steps,
                     instructions = session.Instructions,
                     speed = options.Speed.ToString(),
+                    executionModel = options.ExecutionModel.ToString(),
                     timerPeriodTicks = options.TimerPeriodTicks,
                     serialPeriodTicks = options.SerialPeriodTicks,
                     console = session.ConsoleText,
@@ -172,4 +180,11 @@ public sealed class OsCommand : ICommand
             return 1;
         }
     }
+
+    private static MachineExecutionModel ParseExecution(string value) => value switch
+    {
+        "functional" => MachineExecutionModel.Functional,
+        "hardware" => MachineExecutionModel.Hardware,
+        _ => throw new ArgumentException("execution model must be 'functional' or 'hardware'.")
+    };
 }

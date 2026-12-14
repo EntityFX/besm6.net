@@ -107,7 +107,7 @@ public sealed partial class SupervisorIoController
     private void ScheduleConsoleTyping(int channel)
     {
         if (_consoleTyping[channel] is not null || _consoleInputQueue[channel].Count == 0) return;
-        _consoleTyping[channel] = ScheduleIo(IoEventKind.Console, _consoleTypeTicks[channel], () =>
+        _consoleTyping[channel] = ScheduleIo(IoEventKind.ConsoleTyping, _consoleTypeTicks[channel], () =>
         {
             _consoleTyping[channel] = null;
             if (_consoleInputQueue[channel].Count == 0) return;

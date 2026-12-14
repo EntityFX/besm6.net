@@ -32,14 +32,20 @@ public sealed partial class MappedMemoryBackend
         if (admission.Kind == MemoryAddressKind.ZeroOperand) return BufferedStoreAcceptance.Accepted;
         if (admission.Kind == MemoryAddressKind.PanelRegister)
         {
-            if (_panelStores > 0 && _operands.Count != 0 && !panelPublished)
+            if (_panelStores > 0 && _operands.OldestPendingIndex() >= 0 && !panelPublished)
                 return BufferedStoreAcceptance.WaitingForSlot;
             _panelStores = Math.Min(_panelStores + 1, 8);
             return BufferedStoreAcceptance.Accepted;
         }
         _panelStores = 0;
         int index = _operands.Find(admission.Request);
-        if (index < 0 && _operands.IsFull) return BufferedStoreAcceptance.WaitingForSlot;
+        if (index < 0 && _operands.IsFull)
+        {
+            // The persistent SIMH cache can replace an already-published oldest
+            // entry; only an unpublished dirty word must wait for its MRAM writeback.
+            if (_operands.OldestPendingIndex() >= 0) return BufferedStoreAcceptance.WaitingForSlot;
+            _operands.RemoveAt(_operands.Count - 1);
+        }
         _operands.Put(new(admission.Request, admission.Word), index);
         return _reserveOperandSlot && _operands.IsFull ?
             BufferedStoreAcceptance.AcceptedWithPublication : BufferedStoreAcceptance.Accepted;

@@ -50,7 +50,8 @@ public sealed partial class WorkerSession
             if (!IsSessionMedia(file))
                 throw new InvalidDataException("Machine attachments must use uploaded session media-<id>.bin files.");
         }
-        bool osBoot = command.MachineModel is "os-boot" or "native-boot";
+        bool osBoot = command.MachineModel is "os-boot" or "native-boot" ||
+            (configuration.NativeOs is not null && command.MachineModel is "native" or "supervisor-hardware");
         if (osBoot)
         {
             if (_debug)
@@ -64,9 +65,11 @@ public sealed partial class WorkerSession
         if (osBoot)
         {
             ExecutionSpeedNames.TryParse(command.Speed ?? configuration.Speed, out var speed);
+            var executionModel = ResolveNativeOsExecutionModel(command.MachineModel, configuration);
             _nativeOsBoot = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
             {
                 Speed = speed,
+                ExecutionModel = executionModel,
                 InstructionBudget = command.InstructionLimit > 0
                     ? command.InstructionLimit
                     : NativeOsBootSession.DefaultInstructionBudget,
@@ -85,6 +88,17 @@ public sealed partial class WorkerSession
         _machine.SupervisorIo.SerialOutput += (_, value) => _output.Append("terminal", ((char)value).ToString());
         if (_debug) { _resume.Reset(); await SendSnapshotAsync(); await SendStateAsync("Paused"); }
         else { await SendStateAsync("Running"); StartExecution(); }
+    }
+
+    /// <summary>Resolve the execution owner for a native-OS Web run: explicit
+    /// hardware machine models win, otherwise the configuration selects it.</summary>
+    public static MachineExecutionModel ResolveNativeOsExecutionModel(string? machineModel,
+        MachineJobConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return machineModel is "native" or "supervisor-hardware"
+            ? MachineExecutionModel.Hardware
+            : configuration.ParseExecutionModel();
     }
 
     private static bool IsSessionMedia(string file) =>

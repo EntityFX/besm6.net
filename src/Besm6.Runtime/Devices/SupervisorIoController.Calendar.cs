@@ -8,7 +8,7 @@ namespace Besm6.Runtime;
 
 public sealed partial class SupervisorIoController
 {
-    private enum IoEventKind { Exchange, Console, PaperReader, PrinterCharacter, PrinterZero, Timer, Serial, Card }
+    private enum IoEventKind { Exchange, Console, ConsoleTyping, PaperReader, PrinterCharacter, PrinterZero, PrinterSlowStart, PrinterFastStart, Timer, Serial, Card }
     private readonly record struct IoEventToken(EventToken? Functional, HardwareEventToken? Hardware);
     private HardwareTimeline? _hardwareTimeline;
     private SupervisorIoHardwareTiming? _hardwareTiming;
@@ -89,9 +89,12 @@ public sealed partial class SupervisorIoController
         {
             IoEventKind.Exchange => timing.ExchangeReady,
             IoEventKind.Console => timing.ConsoleReply,
+            IoEventKind.ConsoleTyping => timing.ConsoleTyping,
             IoEventKind.PaperReader => timing.PaperFeed,
             IoEventKind.PrinterCharacter => timing.PrinterCharacter,
             IoEventKind.PrinterZero => timing.PrinterZero,
+            IoEventKind.PrinterSlowStart => timing.PrinterSlowStart,
+            IoEventKind.PrinterFastStart => timing.PrinterFastStart,
             IoEventKind.Timer => timing.TimerPeriod,
             IoEventKind.Serial => timing.SerialPeriod,
             IoEventKind.Card => timing.PaperFeed,

@@ -226,7 +226,7 @@ public sealed partial class WorkerSession : IDisposable
         try
         {
             if (command.MachineModel.StartsWith("supervisor-", StringComparison.Ordinal) ||
-                command.MachineModel is "os-boot" or "native-boot")
+                command.MachineModel is "os-boot" or "native-boot" or "native")
             {
                 bool json = (await File.ReadAllTextAsync(command.JobPath)).TrimStart('\uFEFF', ' ', '\r', '\n', '\t').StartsWith('{');
                 if (json) { await StartStandaloneAsync(command); return; }
