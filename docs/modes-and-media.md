@@ -304,16 +304,19 @@ Status is functional/modeled, SIMH-cross-checked and/or tested; not bit-exact ir
 | Arithmetic (add/sub/logical/shift/pack/unpack/highest-bit) | ✅ verified | matches SIMH; directory-parse loop verified on fixed input |
 | RMR bits 41–48 | ✅ fixed | `4f4b115`; per-opcode contract (arithmetic preserves, logical/change-sign clear) |
 | Multiply / divide | 🟡 partial | C# division differs from SIMH; numeric vectors pass, edge rounding not guaranteed |
-| Overflow / div-zero GRP cause | 🟡 partial | `GRP_RAM_CHECK` (bit 4) not raised |
+| Overflow / div-zero GRP cause | ✅ fixed | `ad2a3e1`; `GRP_OVERFLOW/DIVZERO | GRP_RAM_CHECK` (bit 4) latched as SIMH |
+| AVOST disable / halt-control contract | ✅ fixed | `db34625`; div-zero/overflow suppressed when `RUU_AVOST_DISABLE` |
 | Control transfers / branches (`Uj/Vjm/Vzm/V1m/Uza/U1a/Ij/Stop`) | ✅ verified | |
-| Stack `Sti/Its/Stx`, M17 | ✅ normal / 🟡 fault | normal path matches; `corr_stack` on supervisor fault not applied |
-| External / internal / extracode entry-return, PSW/SPSW | ✅ mostly / 🟡 edges | `iintr` one-instruction guard missing; right-half operand-fault SPSW `0x300` vs `0x200`; user-mode `STOP` policy |
+| Stack `Sti/Its/Stx`, M17 | ✅ verified | `0e80df9`; `corr_stack` applied at supervisor fault |
+| External / internal / extracode entry-return, PSW/SPSW | ✅ mostly / 🟡 edges | `iintr` guard done (`3a011bf`); still 🟡 right-half operand-fault SPSW `0x300` vs `0x200`, user-mode `STOP` policy |
 | RP/RZ encoding, `033 020..027/030..033` | ✅ verified | first 305 RP writes byte-identical; decode matches SIMH |
 | BRZ/BAZ pseudo-LRU | ✅ verified | ported from SIMH |
-| Operand protection | 🟡 edge | panel exemption C# `Supervisor && addr<=7` vs SIMH `Supervisor && MMAP_DISABLE && addr<010` |
+| Operand protection | ✅ fixed | `f1531c0`; panel exemption now requires `Supervisor && MMAP_DISABLE && addr<010` |
 | DMA to/from memory | ✅ verified | writes `PhysicalMemory` directly, bypasses BRZ/BRS (SIMH) |
 | BRS prefetch | 🟡 [A] | C# on-demand vs SIMH 2-word prefetch (architecturally allowed) |
-| Memory init / media tag-0 | 🟡 gap | tag-0 is `number` in C# vs SIMH tag-0 control; `allowUnwritten` mapping differs |
+| Media tag-0 parity class | ✅ fixed | `efe8449`; tag-0 kept distinct from tag-1 |
+| `Op46/47` supervisor address arithmetic | 🟡 edge | C# drops bits 12–14 on the add (comparison report) |
+| Operand-buffer read of invalid control | 🟡 edge | C# throws where SIMH returns the raw word (corrupt-parity only) |
 
 ## 5. Measured performance (Release, this host)
 
