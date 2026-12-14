@@ -137,5 +137,6 @@ public sealed class InstructionAccountingContractTests
         public void CanonPost(uint k, bool right) => inner.CanonPost(k, right);
         public void CancelInstructionTrace() => inner.CancelInstructionTrace();
         public bool DebugCheckFetch(uint address, uint opcode) => inner.DebugCheckFetch(address, opcode);
+        public void StackCorrection() => inner.StackCorrection();
     }
 }

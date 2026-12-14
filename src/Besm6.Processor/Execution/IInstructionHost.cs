@@ -17,4 +17,5 @@ internal interface IInstructionHost
     void CanonPost(uint k, bool right);
     void CancelInstructionTrace();
     bool DebugCheckFetch(uint address, uint opcode);
+    void StackCorrection();
 }

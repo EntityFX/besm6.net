@@ -35,7 +35,7 @@ public sealed class StackFaultCorrectionTests
     }
 
     [TestMethod]
-    public void SupervisorFaultLeavesStackDecrementedUntilHostCorrection()
+    public void SupervisorFaultAppliesStackCorrectionAutomatically()
     {
         var (cpu, memory, _) = Create();
         // ADivX 0(17): PrepareStack pre-decrements M[017] before the operand read.
@@ -48,21 +48,11 @@ public sealed class StackFaultCorrectionTests
 
         Assert.IsFalse(cpu.Step());
         Assert.AreEqual(0x140u, cpu.K, "internal interrupt entry");
-        Assert.AreEqual(0x400u, cpu.GetM(15),
-            "C# supervisor fault path does not apply corr_stack automatically");
+        Assert.AreEqual(0x401u, cpu.GetM(15),
+            "SIMH applies corr_stack to M[017] at the fault itself");
 
         cpu.StackCorrection();
         Assert.AreEqual(0x401u, cpu.GetM(15),
-            "the host bridge publishes the pre-decrement correction");
-    }
-
-    [TestMethod]
-    [Ignore("known gap: SIMH applies corr_stack at the fault itself " +
-            "(M[017] += corr_stack in sim_instr, besm6_cpu.c:1930); the C# " +
-            "supervisor fault path leaves M[017] decremented until the host calls " +
-            "Processor.StackCorrection()")]
-    public void SupervisorFaultAppliesStackCorrectionAutomatically()
-    {
-        Assert.Fail("no automatic corr_stack publication in the supervisor fault path");
+            "the correction is consumed once and the host call is idempotent");
     }
 }

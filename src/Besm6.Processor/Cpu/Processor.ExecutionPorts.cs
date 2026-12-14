@@ -22,6 +22,7 @@ namespace Besm6.Processor.Cpu
         void IInstructionHost.CanonPre(ulong word, uint rk, DecodedInstruction instruction) => CanonPre(word, rk, instruction);
         void IInstructionHost.CanonPost(uint k, bool right) => CanonPost(k, right);
         void IInstructionHost.CancelInstructionTrace() => CancelInstructionTrace();
+        void IInstructionHost.StackCorrection() => StackCorrection();
         bool IInstructionHost.DebugCheckFetch(uint address, uint opcode) => DebugCheckFetch(address, opcode);
 
         bool IFunctionalProcessorExecution.HasPreparedInstruction => HasPreparedInstruction;

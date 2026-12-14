@@ -100,6 +100,9 @@ public sealed partial class InstructionExecutor
 
     private bool InterruptFailedStep(ISupervisorControl supervisor, ulong signal, uint returnWord, uint flags)
     {
+        // SIMH sim_instr fault handler: M[017] += corr_stack runs before
+        // op_int_1/stop, so a fault after a stack pre-decrement publishes it.
+        _processor.StackCorrection();
         _processor.CancelInstructionTrace();
         _processor.LastStepCompleted = false;
         supervisor.AcceptInternalInterrupt(signal, returnWord, flags);
