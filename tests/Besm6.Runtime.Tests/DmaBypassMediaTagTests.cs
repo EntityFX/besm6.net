@@ -68,11 +68,33 @@ public sealed class DmaBypassMediaTagTests
     }
 
     [TestMethod]
-    [Ignore("known gap: SIMH keeps parity class 0 (zero parity) distinct from class 1; " +
-            "C# folds an accepted tag-0 slot into the same MemoryWord50 control mapping " +
-            "as tag 1")]
     public void TagZeroClassKeepsItsOwnParitySemantics()
     {
-        Assert.Fail("tag 0 is not modelled as a distinct parity class");
+        var memory = new MappedMemoryBackend();
+        var scheduler = new EventScheduler();
+        var io = new SupervisorIoController(memory, scheduler, () => { });
+        var zeroBytes = new byte[SupervisorIoController.ZoneWords * 8 * 2];
+        var oneBytes = new byte[zeroBytes.Length];
+        for (int i = 0; i < zeroBytes.Length / 8; i++)
+        {
+            BinaryPrimitives.WriteUInt64LittleEndian(zeroBytes.AsSpan(i * 8, 8), (ulong)(uint)i);          // tag 0
+            BinaryPrimitives.WriteUInt64LittleEndian(oneBytes.AsSpan(i * 8, 8), (ulong)(uint)i | (1UL << 48)); // tag 1
+        }
+        io.AttachSimhDiskImage(0, zeroBytes, readOnly: true, allowZeroParityClass: true);
+        io.AttachSimhDiskImage(1, oneBytes, readOnly: true);
+        var zero = io.SnapshotDisk(0)[17];
+        var one = io.SnapshotDisk(1)[17];
+        // Class 0 and class 1 stay distinct for the same 48-bit payload.
+        Assert.AreNotEqual(one.RawValue, zero.RawValue);
+        // SIMH tag 0: not IS_INSN/IS_NUMBER. Decoded from the tag bits it is
+        // left-instruction-valid / right-instruction-invalid with even parity
+        // (operand control invalid).
+        Assert.IsFalse(zero.HasValidOperandControl);
+        Assert.IsFalse(zero.HasValidInstructionControl(true));
+        Assert.IsTrue(zero.HasValidInstructionControl(false));
+        // SIMH tag 1: command class, both halves instruction-valid and operand-valid.
+        Assert.IsTrue(one.HasValidOperandControl);
+        Assert.IsTrue(one.HasValidInstructionControl(false));
+        Assert.IsTrue(one.HasValidInstructionControl(true));
     }
 }

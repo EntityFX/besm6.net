@@ -73,7 +73,12 @@ public sealed partial class SupervisorIoController
             ulong tag = value >> 48;
             if (tag is not (1 or 2) && !(allowZeroParityClass && tag == 0))
                 throw new ArgumentException($"Unsupported SIMH parity class at word {i}.", nameof(bytes));
-            words[i] = MemoryWord50.Form(new(value), tag == 2, tag == 2);
+            // SIMH parity class bits: bit1 = left-control inversion, bit0 = 1 ^ right-inversion
+            // (mmu_store writes SET_PARITY(val, RUU ^ PARITY_INSN)). Class 0 therefore is
+            // left-valid/right-invalid with even whole-word parity, distinct from class 1.
+            bool invertLeft = (tag & 2) != 0;
+            bool invertRight = (tag & 1) == 0;
+            words[i] = MemoryWord50.Form(new(value), invertLeft, invertRight);
         }
         AttachDisk(unit, words, readOnly);
     }
@@ -134,7 +139,9 @@ public sealed partial class SupervisorIoController
             ulong tag = value >> 48;
             if (tag is not (1 or 2) && !(allowZeroParityClass && tag == 0))
                 throw new ArgumentException($"Unsupported SIMH parity class at word {i}.", nameof(bytes));
-            words[i] = MemoryWord50.Form(new(value), tag == 2, tag == 2);
+            bool invertLeft = (tag & 2) != 0;
+            bool invertRight = (tag & 1) == 0;
+            words[i] = MemoryWord50.Form(new(value), invertLeft, invertRight);
         }
         AttachDrum(controller, words, readOnly);
     }
