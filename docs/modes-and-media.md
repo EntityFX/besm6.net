@@ -361,7 +361,7 @@ CPU-bound tight loop, `tools/ModeBenchmark`:
 | hosted | max | 50,000,000 | 1.85 | 27.0 | 100,000,000 | 10.0 | 5.4× |
 | native supervisor | max | 50,000,000 | 6.11 | 8.18 | 100,000,000 | 10.0 | 1.64× |
 | hosted | original | 20,000,000 | 4.01 | 4.99 | 40,000,000 | 4.0 | 1.00× |
-| supervisor+hardware | max | 20,000,000 | 17.65–18.55 | 1.08–1.13 | n/a (ns timeline) | 20.0 | 1.08–1.13× |
+| supervisor+hardware | max | 20,000,000 | 17.65–18.55 | 1.08–1.13 (solo 1.09) | n/a (ns timeline) | 20.0 | 1.08–1.13× |
 | supervisor+hardware | original | 1,000,000 | 2.00 | 0.50 | n/a (ns timeline) | 1.0 | 0.50× (`OriginalTempoMet=false`) |
 
 Hardware execution path optimization (PERF phase): on this host the same
