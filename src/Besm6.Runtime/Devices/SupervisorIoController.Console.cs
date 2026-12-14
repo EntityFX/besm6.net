@@ -227,9 +227,11 @@ public sealed partial class SupervisorIoController
         _consolePending[channel] = null;
         _consoleConnected[channel] = connected;
         _consoleInput[channel] = 0;
-        // SIMH tty_reset sets CONS_READY[0]=0o200 and CONS_READY[1]=0o40.
+        // SIMH tty_reset sets CONS_READY[0]=0o200 and CONS_READY[1]=0o40 on
+        // every reset, independent of which console unit is attached.
         uint consoleReady = 1U << (7 - channel * 2);
-        if (connected) _ready2 |= consoleReady; else _ready2 &= ~consoleReady;
+        if (connected) _ready2 |= (1U << 7) | (1U << 5);
+        else _ready2 &= ~consoleReady;
         _peripheral &= ~((1U << (9 - channel)) | (1U << (11 - channel)));
         // SIMH tty_reset asserts CONS_CAN_PRINT on both Consul channels
         // (0o1000 | 0o400), not only the channel being configured.
