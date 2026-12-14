@@ -1,7 +1,8 @@
 # Execution modes, media configuration and measured performance
 
 Status: **MODELED** functional/native execution. No P&R, fmax, bitstream or
-real-hardware timing claims. Date: 2026-12-11.
+real-hardware timing claims. Date: 2026-12-14 (phases 1–5: `8bab781`, phase 4–5
+device conformance).
 
 ## 1. Mode map (canonical names)
 
@@ -152,15 +153,30 @@ inspecting state.
 **Exact / implemented:** ТР1–ТР7 and program 9 ROM; physical 0/1–7 panel rules;
 128K mapped memory, RP/RZ, supervisor physical fetch, 002/032/033/046/047 and
 IJ right-half resume; guest E50..E77 vectors; GRP/PRP masks; 300 Hz-class
-functional timer tick; drums/disks/Console/printer through
+functional timer tick; drums/disks/Console/printer/card reader through
 `SupervisorIoController`; BRS invalidation on RP/panel changes; DD checksum-word
 patch; device/hosted latency counters; DMA writes MRAM without consuming or
-invalidating the CPU BRZ/BRS buffers (SIMH behaviour).
+invalidating the CPU BRZ/BRS buffers (SIMH behaviour); exact SIMH `au_divide`
+(`8bab781`); ES-7032/7033 printer (KUS/state/ДРП/ДРМ, 128-char auto print,
+reset); FS1500 paper-tape reader text/binary state machine; PI punch-card and
+PL80 tape-punch register/READY2/PRP/timing contracts; CLC plotter register,
+move, status and PRP contract; OSA registers (disabled by default per SIMH);
+MG/ES-5017 register-level absent-controller semantics and failure bits; DKS
+register/memory/status/doorbell model and selectable opcode 032 path (EXT32 on
+by default). Serial/VIDI bit framing is sampled per tick with SIMH 300 Hz
+model-time cadence: 3,333 µs/bit (`1000*MSEC/300`), calibrated to 26,664
+functional ticks (`32,000 ticks / 4 ms`) and 3,333,000 ns in hardware timing.
 
 **Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
-are serialized rather than overlapped; no P&R timing; the native operator
-console now accepts `A1P`/`01В`, but the DD still stops in the card-order path
-before issuing the VU control (see below); tape is not modelled natively.
+are serialized rather than overlapped; no P&R timing; SIMH idle tty ticks
+coalesce with the 250 Hz clock while active serial bits use 300 Hz, whereas C#
+uses one periodic serial event (console/card text is identical). Physical tape
+transports (MG/ES-5017) and the DKS terminal concentrator transport/ring
+service are not modelled; their register/absent-controller contracts are
+covered. Native DISPAK cold boot remains blocked by the absence of DISPAK
+system images/boot configuration in the repository (DISPAK `.dub` jobs work in
+hosted/user mode). Exact SIMH wall-clock tachyon/tty calibration is
+host-nondeterministic, so phase-independent/model-time invariants are used.
 
 **Card reader (VU).** Two readers follow `BESM6/besm6_vu.c`: control on
 `033 0150/0151`, two columns per GRP sync on `04150/04154`, READY2 bits on
@@ -198,17 +214,20 @@ value). Before the calibration the DD printed `04/04/89 Т=00.00.06` and the
 prints `04/04/89 Т=00.00.03` and the `0o207` word is exactly the reference
 `.03 ` (`0x2E3033200101`). The planner/order timestamp is therefore aligned.
 
-The remaining blocker is now a device/status word, not the clock: the DD
-still executes `STOP` at `K=0x13C1` from the `Uza 0x13C1` at `K=0xF0B`
-(`A=0`), while the reference reaches the same `Uza` with `A=0o250000`. The
-`Aux 0o7207` operand is correct; the preceding `Xta 0o30(M11)` device-status
-word/`M11` path differs. With prn0 only the DD prints `НЕГОТ.АЦПУ`; with both
-prn0+prn1 (the reference attaches both) it prints `ОШ21-INIТDISР`. The
-reference prints neither, so the printer/display-init status is the remaining
-difference. No `033 0150` (VU control), `CardControl`, `Ш01:`, `-КШ01-` or
-printer listing is produced yet. READY2 reads `0x480000`
-(`VU1_NOTREADY` clear, `VU1_FEED` set); the VU device itself is attached and
-unit-tested.
+The card-order blocker described in earlier snapshots (the DD stop in the
+printer/display init path) is closed: the card job now reaches `033 0150`,
+`CardControl`, `Ш01:HELLO`, `0400-КШ01-00.00.18-HELLO` and a non-empty printer
+listing in both functional and hardware owners, through CLI and Web worker.
+The trailing transcript on the pristine media is:
+
+```text
+ПЛАНИРОВЩИК
+А1Р
+01В
+Ш01:НЕLLО
+0400-КШ01-00.00.18-НЕLLО
+*NAME HELLO
+```
 
 **Console encoding.** `boot-run.ini` only sets `tty25 unicode,authbs`, it does
 not put the line in `TTY_CONSUL_STATE`. SIMH's `consul_receive` therefore takes
@@ -280,27 +299,30 @@ path used for successful `.dub` execution.
 
 Status is **functional/modeled**, not bit-exact hardware. "Verified" means
 exercised by the native boot and/or the test suite and cross-checked with the
-SIMH reference. Snapshot: commit `4f4b115` (RMR 41–48 fix); the full card job is
-still blocked by the drum-interrupt mask bit 44.
+SIMH reference. Snapshot: 2026-12-14, phases 1–5 (`8bab781` + phase 4–5
+conformance). Processor 1723 / Runtime 1586 / Web 66 / CLI 55 tests, 0 skipped.
 
 | Device | Status | Notes |
 |---|---|---|
-| Processor / ISA | ✅ verified | decode, A/Y/R/C, M0–M15, shifts, pack/unpack, branches, RMR 41–48 (`4f4b115`); 1633 tests, SIMH cross-check |
+| Processor / ISA | ✅ verified | decode, A/Y/R/C, M0–M15, shifts, pack/unpack, branches, RMR 41–48 (`4f4b115`), exact division (`8bab781`), P8 right/left operand-fault halves; SIMH cross-check |
 | MMU | ✅ verified | RP/RZ, operand protection, BRZ/BAZ pseudo-LRU, translation |
-| Drum (DD/МБ) | ✅ verified | controllers 0/1, `-25` boot, MS 21/22, drum 25; boot reaches the planner |
+| Drum (DD/МБ) | ✅ verified | controllers 0/1, `-25` boot, MS 21/22, drum 25; no-card Planner and card job verified |
 | Panel / pult | ✅ verified | TR1–TR7, program 9 ROM, page 0/1–7 rules, checksum patch |
-| Timer | ✅ verified | fast clock (250 Hz class) + slow clock; `.03` timestamp matches |
+| Timer | ✅ verified | fast clock (250 Hz class) + slow clock; `.03`/`.18` timestamps match functional owner |
 | Disk (KMD) | ✅ functional | reads/writes/headers; command-time DMA; group select `ctlr*32+group*8+unit`, `011050` release-group, `format`, `dev=-1`/no-selection status (`7941431`); tag-0 parity class distinct (`16a7854`) |
-| Console / display (`tty25`, VIDI) | ✅ functional | KOI-7/Consul, `READY2` (`CONS_READY[0]/[1]`, `42dce75`), `04034`, `PRP`; verified end-to-end on the card path; serial/VIDI bit-clock timing still approximate (see Serial) |
-| Printer (АЦПУ-128 / ЕС) | ✅ functional | protocol, motor ramp, zero cycle; end-to-end listing verified on the card job (77/88 lines, `*NAME HELLO`); ES printer still unverified; timing approximate |
-| Card reader (VU) | ✅ functional | `033 0150` control `01`→`00`, column/data events (1221 card/vu events), UPP encoding; end-to-end verified with the card job |
-| Serial / multiplexer (TMGU/КАДОПАМ) | 🟡 partial | mux/TMGU ports `0143/0141/0176/04143` no-op/0 per SIMH (`345c4f1`); bit clock still orders of magnitude faster than the reference |
-| Plotter (ПЛ / CalComp) | 🟡 partial | `Plotter`/parser exist; `002 035`/`clc_status` per SIMH (`345c4f1`, `98d720c`); plotter device itself not modelled |
-| Paper tape (ФС) | 🟡 unverified | `SupervisorIoController.PaperTape` implemented; ports return/no-op (`345c4f1`); not checked against the reference |
-| Card punch (ПК) | 🟡 unverified | `Puncher` implemented; `0154/0155/0160-0167/04160-04167` per SIMH (`345c4f1`); not checked against the reference |
-| `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, plotter `035` no-op |
-| Magnetic tape (МГ) | ⛔ not native | not modelled on the native path (hosted `TapeMountService` only); ports no-op (`345c4f1`) |
-| DKS / OSA / CLC | ⛔ not modelled | no dedicated C# implementation; OSA ports `0200-0237`/`04200-04237` no-op/0 (`345c4f1`) |
+| Console / display (`tty25`, VIDI) | ✅ functional | KOI-7/Consul, `READY2` (`CONS_READY[0]/[1]`, `42dce75`), `04034`, `PRP`; verified end-to-end on the card path; 300 Hz bit-serial serial cadence |
+| Printer (АЦПУ-128 / ЕС) | ✅ functional | AЦПУ-128 protocol, motor ramp, zero cycle; end-to-end listing verified (77 entries, `*NAME HELLO`); ES-7032/7033 KUS/state/ДРП/ДРМ/128-char auto-print/reset conformance tests |
+| Card reader (VU) | ✅ functional | `033 0150` control `01`→`00`, column/data events, READY2/end-card, UPP encoding; end-to-end verified with card job |
+| Card punch (ПК / PI) | ✅ register-level | two units; `0154/0155` control, `0160-0167` write, `04160-04167` read, READY2 bits, PRP punch/check, 12-line phases, 3-card FIFO and output event; unimplemented host punch-file rendering not needed |
+| Paper tape input (ФС/FS1500) | ✅ conformance | two readers; binary holes and text virtual-card/ENDA3 state machine, ready/EOF detach, unknown commands ignored; SIMH parity/GOST rows covered |
+| Paper tape punch (ПЛ/PL80) | ✅ register-level | two units; `0170/0171`, READY2, PRP, busy interval, output bytes; absent=not ready/no-op |
+| Serial / VIDI bit-clock | ✅ model-time | 300 Hz SIMH bit cadence (`3333 µs`), inverted 7-bit + even parity + stop framing, `04100` input, auto `MGRP |= GRP_SERIAL`, auto `ExternalInterruptMask`; idle tty coalescing simplified |
+| Multiplexer (TMGU/КАДОПАМ) | 🟡 partial | mux/TMGU ports `0143/0141/0176/04143` no-op/0 per SIMH (`345c4f1`); terminal transport not modelled |
+| Plotter (ПЛ / CalComp / CLC) | ✅ register-level | `002 035` output, `033 0152` move, `04153` status, PRP bit 7 ready/busy, newly-opened MPRP (`033 034`) `clc_unmasked`; file/plotter rendering is host-side |
+| OSA (ОСА) | ✅ register-level | disabled default (reads 0, writes ignored); enabled registers `0200-0237`/`04200-04237` with `04230` request/mask/desc/count/control and SIMH unimplemented-register faults; adapter transport not modelled |
+| Magnetic tape (МГ / ES-5017) | ✅ register-level absent semantics | MG3..MG6 status `0xFF00`, `033 005/006` `mg_io`, `0100-0137` `mg_ctl` failure/clear-interrupt, `0141` format, `04103-04106`, `04115/04117/04012`, failure bits in `04035`; physical tape transport not attached |
+| DKS / КАДОПАМ | ✅ register-level | opcode 032 selectable (`ext32` default on for OS Dubna), DKS RAM/channel/status/doorbell model and tests; terminal-concentrator transport/ring service unmodelled |
+| `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, `035` plotter output wired to CLC (absent no-op) |
 
 ### CPU / ISA / memory fidelity (native Dubna)
 
@@ -311,7 +333,7 @@ Status is functional/modeled, SIMH-cross-checked and/or tested; not bit-exact ir
 | Instruction decode / half sequencing | ✅ verified | short/long formats, `RUU`/half advance, source/result |
 | Arithmetic (add/sub/logical/shift/pack/unpack/highest-bit) | ✅ verified | matches SIMH; directory-parse loop verified on fixed input |
 | RMR bits 41–48 | ✅ fixed | `4f4b115`; per-opcode contract (arithmetic preserves, logical/change-sign clear) |
-| Multiply / divide | 🟡 partial | C# division differs from SIMH; numeric vectors pass, edge rounding not guaranteed |
+| Multiply / divide | ✅ fixed | `8bab781`; exact SIMH `au_divide` 42-iteration division + right-normalization, overflow/underflow/RAU vectors |
 | Overflow / div-zero GRP cause | ✅ fixed | `ad2a3e1`; `GRP_OVERFLOW/DIVZERO | GRP_RAM_CHECK` (bit 4) latched as SIMH |
 | AVOST disable / halt-control contract | ✅ fixed | `db34625`; div-zero/overflow suppressed when `RUU_AVOST_DISABLE` |
 | Control transfers / branches (`Uj/Vjm/Vzm/V1m/Uza/U1a/Ij/Stop`) | ✅ verified | |
@@ -325,7 +347,7 @@ Status is functional/modeled, SIMH-cross-checked and/or tested; not bit-exact ir
 | Media tag-0 parity class | ✅ fixed | `16a7854`; tag-0 = non-command with readable operands (supersedes `efe8449`) |
 | `Op46/47` supervisor address arithmetic | ✅ fixed | `98d720c`; full 15-bit `Aex` like SIMH |
 | Operand-buffer read of invalid control | ✅ fixed | `98d720c`; returns raw BRZ word like SIMH `mmu_getcache` |
-| `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, plotter `035` no-op |
+| `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, `035` plotter output wired to CLC (absent no-op) |
 
 ## 5. Measured performance (Release, this host)
 
@@ -336,7 +358,7 @@ CPU-bound tight loop, `tools/ModeBenchmark`:
 | hosted | max | 50,000,000 | 1.85 | 27.0 | 100,000,000 | 10.0 | 5.4× |
 | native supervisor | max | 50,000,000 | 6.11 | 8.18 | 100,000,000 | 10.0 | 1.64× |
 | hosted | original | 20,000,000 | 4.01 | 4.99 | 40,000,000 | 4.0 | 1.00× |
-| supervisor+hardware | max | 20,000,000 | 17.65 | 1.13 | n/a (ns timeline) | 20.0 | 1.13× |
+| supervisor+hardware | max | 20,000,000 | 17.65–18.55 | 1.08–1.13 | n/a (ns timeline) | 20.0 | 1.08–1.13× |
 | supervisor+hardware | original | 1,000,000 | 2.00 | 0.50 | n/a (ns timeline) | 1.0 | 0.50× (`OriginalTempoMet=false`) |
 
 Hardware execution path optimization (PERF phase): on this host the same

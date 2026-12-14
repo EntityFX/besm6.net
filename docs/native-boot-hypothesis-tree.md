@@ -1,8 +1,8 @@
 # Native Dubna boot/card — дерево гипотез и статистика
 
-Рабочий леджер диагностики полной карты. Снимок: коммит `28efc35` (CAN_PRINT[1],
-reset-fidelity `8e52379`), 2026-12-13. Обновлять при каждом закрытии/открытии
-ветки; мёртвые ветки **не переоткрывать** без новых данных.
+Рабочий леджер диагностики полной карты. Снимок: 2026-12-14, HEAD `8bab781`
++ независимые фазы 4–5 (device conformance). Обновлять при каждом
+закрытии/открытии ветки; мёртвые ветки **не переоткрывать** без новых данных.
 
 ## Статус: ✅ КАРТА ДОСТИГНУТА (2026-12-14, `2fff81a`)
 
@@ -29,6 +29,42 @@ non-command с читаемыми операндами (промежуточны
 Плюс закрытые known-gaps `ad2a3e1` GRP_RAM_CHECK, `3a011bf` iintr, `f1531c0`
 panel-exemption, `0e80df9` corr_stack, `db34625` AVOST, `efe8449`→`16a7854` tag-0,
 `4f4b115` RMR.
+
+## Фазы 1–5: закрытие остаточных пробелов (2026-12-14)
+
+- ✅ **P8 / SPSW**: отчёт сравнения ошибался; SIMH для right-half operand fault
+  сохраняет `0x300` (`RIGHT|NEXT_RK`) + IRET `start+1` (right-half resume),
+  left-half — `0x200` (left resume). C# совпадал; добавлен явный left-half
+  регресс (`ba13983`, `8bab781`).
+- ✅ **Деление/округление**: точный SIMH `au_divide` (42 итерации,
+  right-normalization, overflow/underflow/RAU/векторы), `8bab781`.
+- ✅ **ES-принтер (АЦПУ ЕС-7032/7033)**: KUS/state/ДРП/ДРМ, 128-символьная
+  автопечать, reset, disconnected=NOT_READY; conformance-тесты.
+- ✅ **Перфолента / перфокарты**: FS1500 reader (binary/text virtual cards,
+  ENDA3, EOF detach, unknown commands ignored); PI card punch (2 units,
+  control/write/read, READY2, PRP, 12-line phases, 3-card FIFO, output event);
+  PL80 tape punch (2 units, READY2/PRP/busy/output bytes); отсутствующие
+  устройства = not ready/no-op как в SIMH.
+- ✅ **Serial/VIDI**: побитовый приём/передача по SIMH кадру (инвертированные
+  7 бит, чётность, стоп); `MGRP |= GRP_SERIAL` при старте кадра; модельно-
+  временная частота 300 Гц (`3333 µs` = 26,664 функциональных тика =
+  3,333,000 ns hardware). Идле-коалесинг SIMH с 250 Гц часов упрощён;
+  консольный текст/карта не изменились.
+- ✅ **CLC / ОСА / DKS / МГ**: CLC register output/move/status/PRP/MPRP-
+  unmask; ОСА регистры (disabled default, enabled faults как SIMH); DKS
+  RAM/канал/статус/дверной звонок + selectable opcode 032 (`Ext32Enabled`);
+  МГ3–МГ6 статус `0xFF00`, `mg_io/mg_ctl/mg_format`, failure bits, ES-5017
+  register semantics. Физические ленты и DKS-транспорт не моделируются.
+- ✅ **Чистые медиа**: SHA256 disk9/disk11/dubdrum1/dubdrum2 совпадают;
+  `Use-CleanMedia.ps1 -VerifyOnly` OK.
+- Проверено на ветке фаз 4–5: Processor 1723 / Runtime 1586 / Web 66 / CLI 55,
+  0 skipped; functional no-card exit 0 Planner; functional card exit 0
+  (`Ш01:HELLO`, `0400-КШ01-00.00.18-НЕLLО`, 77 printer entries, `*NAME HELLO`);
+  hardware no-card/card exit 0 (timestamp `.19` до калибровки фазы 3, 77
+  entries, `*NAME HELLO`); ModeBenchmark hardware max 1.08 MIPS; Web worker
+  e2e `supervisor-hardware`/`native` success (19,967,382 инструкций).
+- 🟡 **Фаза 3** (hardware timestamp `.19`→`.18`) остаётся отдельной веткой/
+  рабочей копией; на момент этого снимка не входит в независимый коммит фаз 4–5.
 
 Ниже — исторический леджер; «открытые» ветки на момент снимка `28efc35`
 закрыты/переклассифицированы в ходе финального этапа.

@@ -1,6 +1,7 @@
 # Native OS Dubna — boot/card debug status
 
-Snapshot: 2026-12-13. This is a working handoff document; it may lag the current branch.
+Snapshot: 2026-12-13 (historical debug handoff; current verified state and phases 1–5
+are in `modes-and-media.md` and `native-boot-hypothesis-tree.md`).
 
 See also: [`native-boot-hypothesis-tree.md`](native-boot-hypothesis-tree.md) — hypothesis tree,
 statistics, and the list of refuted (dead) branches. Do not re-open dead branches without new data.
