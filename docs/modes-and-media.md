@@ -31,6 +31,14 @@ Speed is one axis only:
 `besm6 machine <machine.json>` keeps its existing `--execution functional|hardware`
 owner selection for standalone machine images.
 
+`besm6 os <machine.json>` also accepts `--execution functional|hardware` (or
+`--hardware`) to run the native OS Dubna cold boot and card job under
+`HardwareProcessorModel` (hardware owner, explicit ns timeline) or the default
+functional owner; the Web native-OS path resolves the same execution model.
+Both owners were verified for no-card (`Planner`) and the card job (`Ш01:НЕLLО`,
+`0400-КШ01-…`, listing `*NAME HELLO`). Hardware `max` now measures ~1.13 MIPS
+(see §5).
+
 ## 2. Media configuration (no hardcoded filenames)
 
 Native media are attached only through `devices.media` in machine JSON. The
@@ -282,7 +290,7 @@ still blocked by the drum-interrupt mask bit 44.
 | Drum (DD/МБ) | ✅ verified | controllers 0/1, `-25` boot, MS 21/22, drum 25; boot reaches the planner |
 | Panel / pult | ✅ verified | TR1–TR7, program 9 ROM, page 0/1–7 rules, checksum patch |
 | Timer | ✅ verified | fast clock (250 Hz class) + slow clock; `.03` timestamp matches |
-| Disk (KMD) | 🟡 partial | reads/writes/headers work (catalog from disk 9/11); missing `011050` release-group, group field in unit select, `format`, no-selection status; tag-0 parity class now distinct (`16a7854`) |
+| Disk (KMD) | ✅ functional | reads/writes/headers; command-time DMA; group select `ctlr*32+group*8+unit`, `011050` release-group, `format`, `dev=-1`/no-selection status (`7941431`); tag-0 parity class distinct (`16a7854`) |
 | Console / display (`tty25`, VIDI) | ✅ functional | KOI-7/Consul, `READY2` (`CONS_READY[0]/[1]`, `42dce75`), `04034`, `PRP`; verified end-to-end on the card path; serial/VIDI bit-clock timing still approximate (see Serial) |
 | Printer (АЦПУ-128 / ЕС) | ✅ functional | protocol, motor ramp, zero cycle; end-to-end listing verified on the card job (77/88 lines, `*NAME HELLO`); ES printer still unverified; timing approximate |
 | Card reader (VU) | ✅ functional | `033 0150` control `01`→`00`, column/data events (1221 card/vu events), UPP encoding; end-to-end verified with the card job |
@@ -308,11 +316,11 @@ Status is functional/modeled, SIMH-cross-checked and/or tested; not bit-exact ir
 | AVOST disable / halt-control contract | ✅ fixed | `db34625`; div-zero/overflow suppressed when `RUU_AVOST_DISABLE` |
 | Control transfers / branches (`Uj/Vjm/Vzm/V1m/Uza/U1a/Ij/Stop`) | ✅ verified | |
 | Stack `Sti/Its/Stx`, M17 | ✅ verified | `0e80df9`; `corr_stack` applied at supervisor fault |
-| External / internal / extracode entry-return, PSW/SPSW | ✅ mostly / 🟡 edges | `iintr` guard (`3a011bf`); user-mode `STOP` policy per SIMH (`98d720c`); still 🟡 right-half operand-fault SPSW `0x300` vs `0x200` |
+| External / internal / extracode entry-return, PSW/SPSW | ✅ mostly / 🟡 edges | `iintr` guard (`3a011bf`); user-mode `STOP` policy per SIMH (`98d720c`); still 🟡 right-half operand-fault SPSW `0x300` vs `0x200` (test added in `7941431` asserts current `0x300`; product fix not applied) |
 | RP/RZ encoding, `033 020..027/030..033` | ✅ verified | first 305 RP writes byte-identical; decode matches SIMH |
 | BRZ/BAZ pseudo-LRU | ✅ verified | ported from SIMH |
 | Operand protection | ✅ fixed | `f1531c0`; panel exemption now requires `Supervisor && MMAP_DISABLE && addr<010` |
-| DMA to/from memory | ✅ verified | writes `PhysicalMemory` directly, bypasses BRZ/BRS (SIMH) |
+| DMA to/from memory | ✅ fixed | `7941431`; media↔MRAM transferred at command, ready/GRP completion delayed (SIMH); bypasses BRZ/BRS |
 | BRS prefetch | 🟡 [A] | C# on-demand vs SIMH 2-word prefetch (architecturally allowed) |
 | Media tag-0 parity class | ✅ fixed | `16a7854`; tag-0 = non-command with readable operands (supersedes `efe8449`) |
 | `Op46/47` supervisor address arithmetic | ✅ fixed | `98d720c`; full 15-bit `Aex` like SIMH |
