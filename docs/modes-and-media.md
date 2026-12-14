@@ -282,10 +282,10 @@ still blocked by the drum-interrupt mask bit 44.
 | Drum (DD/МБ) | ✅ verified | controllers 0/1, `-25` boot, MS 21/22, drum 25; boot reaches the planner |
 | Panel / pult | ✅ verified | TR1–TR7, program 9 ROM, page 0/1–7 rules, checksum patch |
 | Timer | ✅ verified | fast clock (250 Hz class) + slow clock; `.03` timestamp matches |
-| Disk (KMD) | 🟡 partial | reads/writes/headers work (catalog from disk 9/11); missing `011050` release-group, group field in unit select, `format`, no-selection status; tag-0 media handling differs |
-| Console / display (`tty25`, VIDI) | 🟡 partial | KOI-7/Consul encoding, `READY2`, `04034` done; **current blocker** is the display output descriptor / `PRP` handshake |
-| Printer (АЦПУ-128 / ЕС) | 🟡 partial | protocol, motor ramp, zero cycle, ES printer modelled; end-to-end listing not proven (job does not start); timing approximate |
-| Card reader (VU) | 🟡 partial | control/status, `04102`, sync/end, UPP encoding, unit test `CardReaderFeedsDeck…`; end-to-end not reached (no `033 0150`) |
+| Disk (KMD) | 🟡 partial | reads/writes/headers work (catalog from disk 9/11); missing `011050` release-group, group field in unit select, `format`, no-selection status; tag-0 parity class now distinct (`16a7854`) |
+| Console / display (`tty25`, VIDI) | ✅ functional | KOI-7/Consul, `READY2` (`CONS_READY[0]/[1]`, `42dce75`), `04034`, `PRP`; verified end-to-end on the card path; serial/VIDI bit-clock timing still approximate (see Serial) |
+| Printer (АЦПУ-128 / ЕС) | ✅ functional | protocol, motor ramp, zero cycle; end-to-end listing verified on the card job (77/88 lines, `*NAME HELLO`); ES printer still unverified; timing approximate |
+| Card reader (VU) | ✅ functional | `033 0150` control `01`→`00`, column/data events (1221 card/vu events), UPP encoding; end-to-end verified with the card job |
 | Serial / multiplexer (TMGU/КАДОПАМ) | 🟡 partial | minimal model; bit clock orders of magnitude faster than the reference — latent risk |
 | Plotter (ПЛ / CalComp) | 🟡 partial | `Plotter`/parser exist; `002 035` plotter write throws |
 | Paper tape (ФС) | 🟡 unverified | `SupervisorIoController.PaperTape` implemented; not checked against the reference |
