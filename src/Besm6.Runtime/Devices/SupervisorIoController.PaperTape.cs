@@ -103,7 +103,9 @@ public sealed partial class SupervisorIoController
                     RaiseInterrupts(1UL << (41 - reader));
                 });
                 break;
-            default: throw Unsupported("paper reader control", command);
+            default:
+                // SIMH fs_control logs an unknown command and changes no state.
+                break;
         }
     }
 

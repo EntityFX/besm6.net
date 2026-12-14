@@ -71,7 +71,7 @@ public sealed class NativeOsHardwareExecutionTests
         Assert.AreEqual(1_000_000UL, devices.PrinterFastStartNs);
         Assert.AreEqual(20_000UL, devices.ConsoleReplyNs);
         Assert.AreEqual(12_500_000UL, devices.ConsoleTypingNs);
-        Assert.AreEqual(800UL, devices.SerialPeriodNs);
+        Assert.AreEqual(3_333_000UL, devices.SerialPeriodNs);
         foreach (string opcode in new[]
                  {
                      nameof(Opcode.APlusX), nameof(Opcode.AMinusX), nameof(Opcode.XMinusA), nameof(Opcode.Amx),

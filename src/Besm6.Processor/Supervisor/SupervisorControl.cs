@@ -320,8 +320,13 @@ public sealed class SupervisorControl : ISupervisorControl
             Io?.WriteRegister(register, value);
             return;
         }
-        // 035 (plotter output, no CLC attached), 010-017 and all other
-        // addresses not listed by SIMH cmd_002 are silent no-ops.
+        if (register == 0x1D)
+        {
+            // REG 035 (octal) is CalComp plotter output; absent plotter is a no-op.
+            Io?.WriteRegister(register, value);
+            return;
+        }
+        // 010-017 and all other addresses not listed by SIMH cmd_002 are silent no-ops.
     }
 
     /// <summary>

@@ -68,7 +68,7 @@ public static class HardwareSupervisorDefaults
     /// geometry/banking matches dubna128k; device periods follow the functional
     /// calibration (4 ms fast clock, 20 us exchange/console reply, 12.5 ms operator
     /// key interval matching 100k functional ticks, 2.5 ms card column, 1.4 ms/1 ms
-    /// printer pulses with 100 ms/1 ms motor ramps, 800 ns serial bit). Arithmetic
+    /// printer pulses with 100 ms/1 ms motor ramps, 3,333,000 ns serial bit / 300 Hz). Arithmetic
     /// durations use the published average (maximum when no
     /// average exists) for variable AU sequences; fixed Aax/Aox/Apx/Aux sequences stay
     /// on their explicit fixed completion timing.
@@ -88,7 +88,7 @@ public static class HardwareSupervisorDefaults
             PrinterSlowStartNs = 100_000_000,
             PrinterFastStartNs = 1_000_000,
             TimerPeriodNs = 4_000_000,
-            SerialPeriodNs = 800,
+            SerialPeriodNs = 3_333_000,
             DmaIssueIntervalNs = 0
         };
         configuration.Timing.ArithmeticDurationsNs = ArithmeticDurations();

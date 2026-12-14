@@ -99,6 +99,8 @@ public sealed partial class SupervisorIoController
                     line.InputStage = 1;
                     _serialIn |= mask;
                     _interrupts |= SerialInputStart;
+                    // SIMH vt_receive case 0: MGRP |= GRP_SERIAL when a frame starts.
+                    ExternalInterruptMask |= SerialInterrupt;
                 }
             }
             else if (line.InputStage <= 7)

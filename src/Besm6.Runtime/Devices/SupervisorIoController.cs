@@ -157,6 +157,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     {
         switch (register)
         {
+            case 29: PlotterWrite(value.Value); break; // REG 035: CalComp output (no-op when absent)
             case 30: ExternalInterruptMask = value.Value; break; // REG 036
             case 31: _interrupts &= value.Value | WiredInterrupts; break; // REG 037
             default: throw Unsupported("register write", register);
@@ -229,22 +230,22 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             2072 => new(_peripheral & 0xFFF000), // 04030
             2073 => new(_ready), // 04031: mixed positive FS/negative printer readiness
             2076 => new((_peripheral & 0xFFF) | 0x1F), // 04034: SIMH forced low bits 0..4
-            2077 => new(_diskErrors | _drumErrors), // 04035
+            2077 => new(_diskErrors | _drumErrors | _mgFail), // 04035
             2071 => new(ReadEsDrp()), // 04027: ДРП of both АЦПУ ЕС
             2104 or 2105 => new(ReadEsPrinter((int)(port - 2104))), // 04070/04071: АЦПУ ЕС state byte
             2112 => new(_serialIn), // 04100: multiplexed serial input bits
             2114 => ReadReady2(), // 04102: card reader / punch READY2
-            2115 or 2116 or 2117 or 2118 => new(0xFFFFFF), // 04103..04106: tape drives not ready
+            2115 or 2116 or 2117 or 2118 => new(MgState((int)(port - 2115))), // 04103..04106: mg_state
             2119 => new(0), // 04107: ML write-control status, SIMH ACC=0
-            2125 => new(0), // 04115: es_status, ES-5017 not attached
-            2127 => new(0), // 04117: es_errors, ES-5017 not attached
+            2125 => new((ulong)(uint)EsStatusRegister()), // 04115: es_status, ES-5017 not attached
+            2127 => new((ulong)(uint)EsErrorsRegister()), // 04117: es_errors
             2147 => new(0), // 04143: mux_read, no mux syllable pending
             2152 => ReadVuRegister(0), // 04150: card reader 1 data
-            2155 => new(1UL << 19), // 04153: clc_status, plotter absent -> E20 not ready
+            2155 => new(ReadPlotterStatus()), // 04153: clc_status
             2156 => ReadVuRegister(1), // 04154: card reader 2 data
-            2160 or 2161 or 2162 or 2163 or 2164 or 2165 or 2166 or 2167 => new(0xFFFFF), // 04160..04167 pi_read idle
+            >= 2160 and <= 2167 => new(CardPunchRead((int)(port - 2160))), // 04160..04167 pi_read
             2168 or 2169 or 2170 or 2171 => new(0), // 04170..04173 paper-tape check code, no gate -> 0
-            >= 2176 and <= 2207 => new(0), // 04200..04237: OSA read, disabled/absent
+            >= 2176 and <= 2207 => new(OsaRead((int)(port - 2176))), // 04200..04237: OSA read
             2172 or 2173 => ReadConsoleInput((int)(port - 2172)), // 04174/04175
             2175 => ReadPanelTableau(), // 04177: display panel tableau
             2054 or 2055 => throw UnimplementedDevice(address), // 04006/04007: SIMH STOP_UNIMPLEMENTED
@@ -262,6 +263,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             case 0: break; // Momentary printer solenoid release: completed strikes are retained, as in pinned SIMH.
             case 1: case 2: TransferDrum((int)port - 1, command); break;
             case 3: case 4: SetupDisk((int)port - 3, command); break;
+            case 5: case 6: MgIo((int)port - 3, command); break; // 005/006: mg_io (low 32 bits)
             case 8: case 9: ControlPaperReader((int)port - 8, command & 7); break;
             case 12: case 13: ControlPrinter((int)port - 12, command & 15); break;
             case 104: case 105: ControlCardReader((int)port - 104, command & 0x1F); break; // 0150/0151
@@ -269,29 +271,38 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             case 22: SetEsDrmMask(command & 0xFFFFFF); break; // 026: ДРМ mask of АЦПУ ЕС
             case 24: _peripheral &= (command & 0xFFFFFF) | WiredPeripheral; NotifyInterrupts(); break; // 030
             case 25: RaiseInterrupts((ulong)(command & 0xFFFFFF) << 24); break; // 031
-            case 28: _peripheralMask = command & 0xFFFFFF; NotifyInterrupts(); break; // 034
+            case 28:
+            {
+                // SIMH 033 034: clc_unmasked fires when the plotter bit is newly unmasked.
+                uint previousMask = _peripheralMask;
+                bool plotterNewlyUnmasked = ((command & ~previousMask) & PlotterPrpBit) != 0;
+                _peripheralMask = command & 0xFFFFFF;
+                if (plotterNewlyUnmasked) PlotterUnmasked();
+                NotifyInterrupts();
+                break; // 034: MPRP
+            }
             case 56: case 57: ControlEsPrinter((int)port - 56, command & 0x1FFF); break; // 070/071: АЦПУ ЕС КУС
             case 96: _serialOut = command & 0xFFFFFF; break; // 0140 serial output bits
             case 98: _peripheral |= command & 0xFFFFFF; NotifyInterrupts(); break; // 0142 software set of PRP bits
             case 103: break; // 0147 power supply control has no simulated observable effect
+            case 106: PlotterMove(value.Value); break; // 0152: CalComp direct pen move (full 48-bit ACC)
             case 107: ClearMuxInterface(); break; // 0153: гашение аппаратуры сопряжения (SIMH mux_clear)
             case 124: case 125: PrintConsole((int)port - 124, (byte)command); break;
             case 127:
                 _panelTableau = command & 0xFFFFFF;
                 PanelTableau?.Invoke(true, _panelTableau);
                 break; // 0177 display panel tableau
-            case 97: break; // 0141: mg_format, no tape formatter attached
+            case 97: MgFormat(command); break; // 0141: mg_format
             case 99: break; // 0143: mux_send, no mux line attached (nothing observable to schedule)
-            case 108: case 109: break; // 0154/0155: pi_control, punch output absent
-            case 112: case 113: case 114: case 115:
-            case 116: case 117: case 118: case 119: break; // 0160..0167: pi_write, punch output absent
-            case 120: case 121: break; // 0170/0171: pl_control, punched tape output absent
+            case 108: case 109: ControlCardPunch((int)port - 108, command & 0xFFFFFF); break; // 0154/0155: pi_control
+            case >= 112 and <= 119: CardPunchWrite((int)port - 112, command & 0xFFFFF); break; // 0160..0167: pi_write
+            case 120: case 121: ControlPaperTapePunch((int)port - 120, command & 0xFF); break; // 0170/0171: pl_control
             case 122: case 123: break; // 0172/0173: potential plotter output, debug only in SIMH
             case 126: break; // 0176: tmgu_input_ack, no TMGU byte pending
             default:
                 if (port is >= 32 and <= 47) { StrikePrinter(port >= 40 ? 1 : 0, (int)(port & 7), command & 65535); break; }
-                if (port is >= 64 and <= 95) break; // Disconnected tape motor controls, as SIMH
-                if (port is >= 128 and <= 159) break; // 0200..0237: OSA write, disabled/absent
+                if (port is >= 64 and <= 95) { MgCtl((int)(port - 64), command); break; } // 0100..0137: mg_ctl (low 32 bits)
+                if (port is >= 128 and <= 159) { OsaWrite((int)(port - 128), value.Value); break; } // 0200..0237: OSA write (full 48-bit ACC)
                 if (port is >= 2176 and <= 2207) break; // 04200..04237: OSA register write is not reachable via EXT read path
                 throw Unsupported("device write", address);
         }

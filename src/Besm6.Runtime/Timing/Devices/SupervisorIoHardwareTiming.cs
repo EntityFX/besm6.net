@@ -20,22 +20,30 @@ public sealed class SupervisorIoHardwareTiming
     public HardwareDuration TimerPeriod { get; }
     public HardwareDuration SerialPeriod { get; }
     public HardwareDuration DmaIssueInterval { get; }
+    public HardwareDuration CardPunch { get; }
+    public HardwareDuration PaperPunch { get; }
+    public HardwareDuration Plotter { get; }
 
     public SupervisorIoHardwareTiming(HardwareDuration exchangeReady, HardwareDuration consoleReply,
         HardwareDuration paperFeed, HardwareDuration printerCharacter, HardwareDuration printerZero,
         HardwareDuration timerPeriod, HardwareDuration serialPeriod, HardwareDuration dmaIssueInterval,
         HardwareDuration? printerSlowStart = null, HardwareDuration? printerFastStart = null,
-        HardwareDuration? consoleTyping = null)
+        HardwareDuration? consoleTyping = null, HardwareDuration? cardPunch = null,
+        HardwareDuration? paperPunch = null, HardwareDuration? plotter = null)
     {
         var slowStart = printerSlowStart ?? printerCharacter;
         var fastStart = printerFastStart ?? printerCharacter;
         var typing = consoleTyping ?? consoleReply;
+        var punchCard = cardPunch ?? exchangeReady;
+        var punchTape = paperPunch ?? exchangeReady;
+        var pen = plotter ?? exchangeReady;
         foreach (var duration in new[] { exchangeReady, consoleReply, paperFeed, printerCharacter,
-            printerZero, slowStart, fastStart, typing, timerPeriod, serialPeriod })
+            printerZero, slowStart, fastStart, typing, timerPeriod, serialPeriod, punchCard, punchTape, pen })
             if (duration.Nanoseconds == 0) throw new ArgumentException("Device periods must be positive.");
         ExchangeReady = exchangeReady; ConsoleReply = consoleReply; PaperFeed = paperFeed;
         PrinterCharacter = printerCharacter; PrinterZero = printerZero;
         PrinterSlowStart = slowStart; PrinterFastStart = fastStart; ConsoleTyping = typing;
         TimerPeriod = timerPeriod; SerialPeriod = serialPeriod; DmaIssueInterval = dmaIssueInterval;
+        CardPunch = punchCard; PaperPunch = punchTape; Plotter = pen;
     }
 }

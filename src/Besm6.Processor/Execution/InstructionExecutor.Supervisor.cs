@@ -146,7 +146,30 @@ public sealed partial class InstructionExecutor
                 if ((ea & 0x80) != 0) { frame.A = supervisor.ReadRegister(ea).Value; _state.SetLogical(); }
                 else supervisor.WriteRegister(ea, new(frame.A));
             }
-            else if (opcode is Opcode.Ext or Opcode.Op33)
+            else if (opcode == Opcode.Ext)
+            {
+                var io = supervisor.Io ?? throw new NotSupportedException("No supervisor peripheral controller.");
+                if (!io.Ext32Enabled)
+                {
+                    // SIMH cpu.c opcode 032 (KADOPAM/DKS) when ext32 is off.
+                    // BBIT(19) is the short-format 070000 extension bit; it selects write.
+                    bool write = (_state.RawInstruction & (1u << 18)) != 0;
+                    if (write)
+                    {
+                        uint dksAddress = ArchitectureConstants.NormalizeAddress(
+                            (frame.Address & 0xFFF) + _state.M[reg]);
+                        io.WriteKadopam(dksAddress, new(frame.A));
+                    }
+                    else
+                    {
+                        frame.A = io.ReadKadopam(ea).Value;
+                        _state.SetLogical();
+                    }
+                }
+                else if ((ea & 0x800) != 0) { frame.A = io.ReadDevice(ea).Value; _state.SetLogical(); }
+                else io.WriteDevice(ea, new(frame.A));
+            }
+            else if (opcode == Opcode.Op33)
             {
                 var io = supervisor.Io ?? throw new NotSupportedException("No supervisor peripheral controller.");
                 if ((ea & 0x800) != 0) { frame.A = io.ReadDevice(ea).Value; _state.SetLogical(); }

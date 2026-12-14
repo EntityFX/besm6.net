@@ -83,7 +83,9 @@ public sealed class NativeOsBootOptions
 public sealed class NativeOsBootSession
 {
     public const ulong DefaultTimerPeriodTicks = 32_000;
-    public const ulong DefaultSerialPeriodTicks = 8;
+    // SIMH tty_turbo 300 Hz bit clock: 1000*MSEC/300 = 3333 us model time;
+    // functional calibration 32,000 ticks / 4 ms = 8 ticks/us -> 26,664 ticks.
+    public const ulong DefaultSerialPeriodTicks = 26_664;
     public const long DefaultInstructionBudget = 2_000_000_000;
 
     private readonly NativeOsBootOptions _options;

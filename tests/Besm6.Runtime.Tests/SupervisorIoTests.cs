@@ -790,10 +790,10 @@ public sealed class SupervisorIoTests
     {
         var (_, _, io) = Create();
         Assert.AreEqual(0xC0000UL, io.ReadDevice(2073).Value);
-        Assert.AreEqual(0xFFFFFFUL, io.ReadDevice(2115).Value);
+        Assert.AreEqual(0xFF00UL, io.ReadDevice(2115).Value); // SIMH mg_state: all units offline
         Assert.ThrowsExactly<NotSupportedException>(() => io.ReadDevice(2049));
         Assert.AreEqual(Word48.Zero, io.ReadDevice(2125)); // 04115 es_status, ES-5017 absent
-        Assert.ThrowsExactly<NotSupportedException>(() => io.WriteDevice(5, Word48.Zero));
+        io.WriteDevice(5, Word48.Zero); // 033 005: mg_io exists in SIMH (controller 2) and is not a fault.
         io.ConfigureSerialTerminal(1);
         io.WriteDevice(107, Word48.Zero); // Explicit selected-SIMH functional adapter behavior.
         Assert.ThrowsExactly<NotSupportedException>(() => io.WriteRegister(35, Word48.Zero));
