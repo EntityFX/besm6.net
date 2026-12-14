@@ -162,7 +162,7 @@ public sealed class PageAssignment
         ValidateAddress(address);
         if (address == 0)
             return new(MemoryAddressKind.ZeroOperand, 0);
-        bool panelExemption = supervisor && address <= 7;
+        bool panelExemption = supervisor && assignmentBlocked && address <= 7;
         if (!protectionBlocked && !panelExemption &&
             (OperandProtectionMask & (1u << (int)(address >> 10))) != 0)
             throw new MemoryProtectionException(address, write

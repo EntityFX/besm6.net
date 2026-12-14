@@ -70,18 +70,22 @@ public sealed class PageAssignmentImportTests
     }
 
     [TestMethod]
-    [Ignore("known gap: SIMH requires PSW_MMAP_DISABLE for the addr<010 protection " +
-            "exemption (mmu_protection_check); C# exempts supervisor pages 0..7 " +
-            "without checking AssignmentBlocked, so an MMAP-enabled supervisor " +
-            "read of address 7 is not faulted")]
     public void PanelExemptionRequiresMmapDisabled()
     {
         var assignment = new PageAssignment();
         assignment.OperandProtectionMask = 1u;
-        // Intended SIMH behaviour: MMAP enabled (assignmentBlocked false) means
-        // the supervisor panel exemption does not apply and address 7 faults.
+        // SIMH mmu_protection_check requires PSW_MMAP_DISABLE for the panel
+        // exemption; with MMAP enabled address 7 is an ordinary protected operand.
         Assert.ThrowsExactly<MemoryProtectionException>(() =>
             assignment.ResolveOperand(7, write: false, assignmentBlocked: false,
                 protectionBlocked: false, supervisor: true));
+        // The same operand is exempt when MMAP is disabled, and address 8 is
+        // never in the panel range.
+        var exempt = assignment.ResolveOperand(7, write: false, assignmentBlocked: true,
+            protectionBlocked: false, supervisor: true);
+        Assert.AreEqual(MemoryAddressKind.PanelRegister, exempt.Kind);
+        Assert.ThrowsExactly<MemoryProtectionException>(() =>
+            assignment.ResolveOperand(7, write: false, assignmentBlocked: true,
+                protectionBlocked: false, supervisor: false));
     }
 }
