@@ -83,6 +83,71 @@ public sealed class ArithmeticResultPublicationTests
     }
 
     [TestMethod]
+    public void SubtractPreservesUpperYBits()
+    {
+        var previousY = new Word48(0xB41234567890);
+        var one = new Word48(Exponent64 | (ulong)Half);
+        var result = AdditiveOperations.EvaluateAdd(one, previousY, 0, one, false, true);
+        Assert.AreEqual(previousY.Value & UpperY, result.Y.Value & UpperY);
+    }
+
+    [TestMethod]
+    public void RoundPreservesUpperYBits()
+    {
+        // Rounding is published through NormalizationAndRounding with the previous
+        // RMR as the source of bits 41..48 (SIMH normalize_and_round).
+        var previousY = new Word48(0xC61234567890);
+        var result = NormalizationAndRounding.Evaluate(new(64, Half), 0, false, 0, previousY);
+        Assert.AreEqual(0xC60000000000UL, result.Y.Value);
+    }
+
+    /// <summary>
+    /// Add-exponent and change-sign are documented as clearing the low register:
+    /// the published RMR becomes zero, including bits 41..48.
+    /// </summary>
+    [TestMethod]
+    public void AddExponentClearsUpperYBits()
+    {
+        var result = AdditiveOperations.EvaluateAddExponent(
+            new Word48(Exponent64 | (ulong)Half), 0, 1);
+        Assert.AreEqual(Word48.Zero, result.Y);
+    }
+
+    [TestMethod]
+    public void ChangeSignClearsUpperYBits()
+    {
+        var result = AdditiveOperations.EvaluateChangeSign(
+            new Word48(Exponent64 | (ulong)Half), 0, true);
+        Assert.AreEqual(Word48.Zero, result.Y);
+    }
+
+    /// <summary>
+    /// Logical AND/OR/pack/unpack clear the whole RMR; XOR (aex) replaces it with
+    /// the old accumulator, so its bits 41..48 come from ACC.
+    /// </summary>
+    [TestMethod]
+    [DataRow((int)LogicalArithmeticOperation.And)]
+    [DataRow((int)LogicalArithmeticOperation.Or)]
+    [DataRow((int)LogicalArithmeticOperation.Pack)]
+    [DataRow((int)LogicalArithmeticOperation.Unpack)]
+    public void LogicalOperationsClearRmr(int operation)
+    {
+        var accumulator = new Word48(0xAB1234567890);
+        var result = LogicalArithmeticOperations.Evaluate(accumulator, new Word48(0x1234),
+            (LogicalArithmeticOperation)operation);
+        Assert.AreEqual(Word48.Zero, result.Y);
+    }
+
+    [TestMethod]
+    public void XorPublishesOldAccumulatorInRmr()
+    {
+        var accumulator = new Word48(0xAB1234567890);
+        var result = LogicalArithmeticOperations.Evaluate(accumulator, new Word48(0x1234),
+            LogicalArithmeticOperation.Xor);
+        Assert.AreEqual(accumulator, result.Y);
+    }
+
+    [TestMethod]
     public void ZeroAndUnderflowPreserveLegacyUpperYBits()
     {
         var previousY = new Word48(0xAB1234567890);
