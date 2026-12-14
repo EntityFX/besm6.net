@@ -286,13 +286,13 @@ still blocked by the drum-interrupt mask bit 44.
 | Console / display (`tty25`, VIDI) | ✅ functional | KOI-7/Consul, `READY2` (`CONS_READY[0]/[1]`, `42dce75`), `04034`, `PRP`; verified end-to-end on the card path; serial/VIDI bit-clock timing still approximate (see Serial) |
 | Printer (АЦПУ-128 / ЕС) | ✅ functional | protocol, motor ramp, zero cycle; end-to-end listing verified on the card job (77/88 lines, `*NAME HELLO`); ES printer still unverified; timing approximate |
 | Card reader (VU) | ✅ functional | `033 0150` control `01`→`00`, column/data events (1221 card/vu events), UPP encoding; end-to-end verified with the card job |
-| Serial / multiplexer (TMGU/КАДОПАМ) | 🟡 partial | minimal model; bit clock orders of magnitude faster than the reference — latent risk |
-| Plotter (ПЛ / CalComp) | 🟡 partial | `Plotter`/parser exist; `002 035` plotter write throws |
-| Paper tape (ФС) | 🟡 unverified | `SupervisorIoController.PaperTape` implemented; not checked against the reference |
-| Card punch (ПК) | 🟡 unverified | `Puncher` implemented; not checked against the reference |
-| `002` register coverage | 🟡 partial | `010–017`, `M30/M31` throw; some ports are no-ops |
-| Magnetic tape (МГ) | ⛔ not native | not modelled on the native path (hosted `TapeMountService` only) |
-| DKS / OSA / CLC | ⛔ not modelled | no dedicated C# implementation |
+| Serial / multiplexer (TMGU/КАДОПАМ) | 🟡 partial | mux/TMGU ports `0143/0141/0176/04143` no-op/0 per SIMH (`345c4f1`); bit clock still orders of magnitude faster than the reference |
+| Plotter (ПЛ / CalComp) | 🟡 partial | `Plotter`/parser exist; `002 035`/`clc_status` per SIMH (`345c4f1`, `98d720c`); plotter device itself not modelled |
+| Paper tape (ФС) | 🟡 unverified | `SupervisorIoController.PaperTape` implemented; ports return/no-op (`345c4f1`); not checked against the reference |
+| Card punch (ПК) | 🟡 unverified | `Puncher` implemented; `0154/0155/0160-0167/04160-04167` per SIMH (`345c4f1`); not checked against the reference |
+| `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, plotter `035` no-op |
+| Magnetic tape (МГ) | ⛔ not native | not modelled on the native path (hosted `TapeMountService` only); ports no-op (`345c4f1`) |
+| DKS / OSA / CLC | ⛔ not modelled | no dedicated C# implementation; OSA ports `0200-0237`/`04200-04237` no-op/0 (`345c4f1`) |
 
 ### CPU / ISA / memory fidelity (native Dubna)
 
@@ -308,15 +308,16 @@ Status is functional/modeled, SIMH-cross-checked and/or tested; not bit-exact ir
 | AVOST disable / halt-control contract | ✅ fixed | `db34625`; div-zero/overflow suppressed when `RUU_AVOST_DISABLE` |
 | Control transfers / branches (`Uj/Vjm/Vzm/V1m/Uza/U1a/Ij/Stop`) | ✅ verified | |
 | Stack `Sti/Its/Stx`, M17 | ✅ verified | `0e80df9`; `corr_stack` applied at supervisor fault |
-| External / internal / extracode entry-return, PSW/SPSW | ✅ mostly / 🟡 edges | `iintr` guard done (`3a011bf`); still 🟡 right-half operand-fault SPSW `0x300` vs `0x200`, user-mode `STOP` policy |
+| External / internal / extracode entry-return, PSW/SPSW | ✅ mostly / 🟡 edges | `iintr` guard (`3a011bf`); user-mode `STOP` policy per SIMH (`98d720c`); still 🟡 right-half operand-fault SPSW `0x300` vs `0x200` |
 | RP/RZ encoding, `033 020..027/030..033` | ✅ verified | first 305 RP writes byte-identical; decode matches SIMH |
 | BRZ/BAZ pseudo-LRU | ✅ verified | ported from SIMH |
 | Operand protection | ✅ fixed | `f1531c0`; panel exemption now requires `Supervisor && MMAP_DISABLE && addr<010` |
 | DMA to/from memory | ✅ verified | writes `PhysicalMemory` directly, bypasses BRZ/BRS (SIMH) |
 | BRS prefetch | 🟡 [A] | C# on-demand vs SIMH 2-word prefetch (architecturally allowed) |
-| Media tag-0 parity class | ✅ fixed | `efe8449`; tag-0 kept distinct from tag-1 |
-| `Op46/47` supervisor address arithmetic | 🟡 edge | C# drops bits 12–14 on the add (comparison report) |
-| Operand-buffer read of invalid control | 🟡 edge | C# throws where SIMH returns the raw word (corrupt-parity only) |
+| Media tag-0 parity class | ✅ fixed | `16a7854`; tag-0 = non-command with readable operands (supersedes `efe8449`) |
+| `Op46/47` supervisor address arithmetic | ✅ fixed | `98d720c`; full 15-bit `Aex` like SIMH |
+| Operand-buffer read of invalid control | ✅ fixed | `98d720c`; returns raw BRZ word like SIMH `mmu_getcache` |
+| `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, plotter `035` no-op |
 
 ## 5. Measured performance (Release, this host)
 
