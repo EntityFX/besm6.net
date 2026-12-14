@@ -151,6 +151,32 @@ public sealed class SupervisorProcessorTests
     }
 
     [TestMethod]
+    public void LeftHalfOperandProtectionIRetResumesLeftHalfAtStartPlusOne()
+    {
+        uint load = Half((uint)Opcode.Xta, 2053);
+        var (cpu, memory, supervisor) = Create(0);
+        memory.Assignment.SetPhysicalPage(1, 8);
+        memory.Assignment.SetPhysicalPage(2, 9);
+        memory.HostMemory.Write(8192, new((ulong)load << 24));
+        memory.HostMemory.Write(8193, new((ulong)Half((uint)Opcode.Vtm, 77, 1) << 24));
+        memory.Assignment.OperandProtectionMask = 4;
+        supervisor.Status = new(ControlUnitFlags.None);
+        supervisor.Mode = SupervisorMode.Mathematical;
+        cpu.StartAt(1024);
+        Assert.IsFalse(cpu.Step()); // Left operand page 2 is protected.
+        Assert.AreEqual(0x200u, supervisor.SavedFlags);
+        Assert.AreEqual(1025u, supervisor.ReadModifier(27));
+        Assert.AreEqual(0x140u, cpu.K);
+
+        memory.HostMemory.Write(0x140, new((ulong)Half((uint)Opcode.Ij, 0, 3) << 24));
+        cpu.Step(); // IRET through M33.
+        Assert.AreEqual(1025u, cpu.K);
+        Assert.IsFalse(cpu.RightInstruction);
+        Assert.IsFalse(cpu.Step());
+        Assert.AreEqual(77u, cpu.GetM(1), "left half of start+1 executes after return");
+    }
+
+    [TestMethod]
     public void RightHalfOperandProtectionIRetResumesRightHalfAtStartPlusOne()
     {
         uint load = Half((uint)Opcode.Xta, 2053);
