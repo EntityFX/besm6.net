@@ -278,6 +278,63 @@ public sealed class JitExtendedDifferentialTests
     }
 
     [TestMethod]
+    public void DivisionMatchesInterpreterAcrossRandomOperands()
+    {
+        var random = new Random(0x5EED);
+        for (int caseIndex = 0; caseIndex < 128; caseIndex++)
+        {
+            ulong a = (ulong)random.NextInt64() & 0xFFFFFFFFFFFFUL;
+            ulong y = (ulong)random.NextInt64() & 0xFFFFFFFFFFFFUL;
+            ulong divisor = (ulong)random.NextInt64() & 0xFFFFFFFFFFFFUL;
+            uint r = (uint)random.Next(0, 64);
+            var state = new InitialState { K = 1, A = a, Y = y, R = r };
+            state.M[1] = 4;
+            Action<CoreMemory> load = memory =>
+            {
+                TestSupport.WriteWord(memory, 1,
+                    TestSupport.Short(Opcode.ADivX, 1, 16),
+                    TestSupport.Long(Opcode.Stop, 0, 0));
+                memory.Write(20, new Word48(divisor));
+            };
+
+            var cpuMemory = new CoreMemory();
+            var jitCore = new CoreMemory();
+            load(cpuMemory);
+            load(jitCore);
+            var jitMemory = new CoreMemoryJitMemory(jitCore);
+            CpuProcessor cpu = TestSupport.CreateCpu(cpuMemory, state);
+            JitExecutionContext context = TestSupport.CreateContext(state, jitMemory);
+            var cache = new JitBlockCache(new ReflectionEmitBackend(), new JitCacheOptions { CompileThreshold = 1 });
+            var key = new JitBlockKey(1, false, TestSupport.Profile);
+            Assert.AreEqual(JitObserveOutcome.Compiled, cache.Observe(key, jitMemory));
+            var runner = new JitBlockRunner(cache);
+
+            ProcessorException? cpuException = null;
+            ProcessorException? jitException = null;
+            try
+            {
+                cpu.Step();
+                // The JIT block also contains the trailing STOP halfword; mirror it.
+                cpu.Step();
+            }
+            catch (ProcessorException ex) { cpuException = ex; }
+            try { runner.TryRun(key, context, jitMemory); }
+            catch (ProcessorException ex) { jitException = ex; }
+
+            Assert.AreEqual(cpuException?.Message, jitException?.Message, $"case {caseIndex}");
+            Assert.AreEqual(cpu.K, context.K, $"K case {caseIndex}");
+            Assert.AreEqual(cpu.RightInstruction, context.IsRightHalf, $"half case {caseIndex}");
+            Assert.AreEqual(cpu.A.Value, context.A, $"A case {caseIndex}");
+            Assert.AreEqual(cpu.Y.Value, context.Y, $"Y case {caseIndex}");
+            Assert.AreEqual(cpu.R, context.R, $"R case {caseIndex}");
+            Assert.AreEqual(cpu.CActive, context.CActive, $"CActive case {caseIndex}");
+            Assert.AreEqual(cpu.GetM(1), context.M[1], $"M1 case {caseIndex}");
+            if (cpuException is null)
+                Assert.AreEqual(cpuMemory.Read(20).Value, jitCore.Read(20).Value, $"mem case {caseIndex}");
+        }
+    }
+
+    [TestMethod]
     public void ArithmeticOverflowExceptionMatchesInterpreterState()
     {
         const ulong maxMantissa = (1UL << 40) - 1;

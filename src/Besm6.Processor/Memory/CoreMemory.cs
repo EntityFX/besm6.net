@@ -49,6 +49,36 @@ namespace Besm6.Processor.Memory
             WriteObserver?.Invoke(address, 1);
         }
 
+        /// <summary>JIT store path: caller performs watch/self-mod notification explicitly.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void WriteFast(uint address, Word48 word)
+        {
+            Word48[] words = _words;
+            if (address >= (uint)words.Length)
+                ThrowAccessViolation(address);
+            words[address] = word;
+        }
+
+        /// <summary>Fast JIT read returning the raw 48-bit word value.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal ulong ReadWordValueFast(uint address)
+        {
+            Word48[] words = _words;
+            if (address >= (uint)words.Length)
+                ThrowAccessViolation(address);
+            return words[address].Value;
+        }
+
+        /// <summary>Fast JIT store from a raw 48-bit word value, without observer callback.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void WriteWordValueFast(uint address, ulong value)
+        {
+            Word48[] words = _words;
+            if (address >= (uint)words.Length)
+                ThrowAccessViolation(address);
+            words[address] = new Word48(value);
+        }
+
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void ThrowAccessViolation(uint address) =>

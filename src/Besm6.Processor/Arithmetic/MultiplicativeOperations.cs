@@ -120,55 +120,67 @@ namespace Besm6.Processor.Arithmetic
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
         internal static ulong AuDivide(ulong x, ulong y)
         {
-            int yneg = AuBit(y, 41);
+            // Branch-light bit-step formulation of the documented 42-step division
+            // table (same transitions and rounding as tools/b6div.py).
+            int yneg = (int)((y >> 40) & 1);
             ulong s2 = x & AuLo39;
             ulong c2 = 0;
-            int sud = AuBit(x, 42) << 2 | AuBit(x, 41) << 1 | AuBit(x, 40);
+            int sud = (int)((((x >> 41) & 1) << 2) | (((x >> 40) & 1) << 1) | ((x >> 39) & 1));
             int pud = 0;
-            int rud = AuBit(x, 41) << 1 | AuBit(x, 40);
-            int zuPlus = AuBit(x, 41) == 0 && yneg != 0 ? 1 : 0;
+            int rud = (int)((((x >> 40) & 1) << 1) | ((x >> 39) & 1));
+            int zuPlus = ((x >> 40) & 1) == 0 && yneg != 0 ? 1 : 0;
+            ulong yMask = ~y & AuBits42;
+            ulong lo39Mask = AuLo39;
+            ulong loMask = AuLo;
+            ulong loHiMask = AuLo >> 1;
             ulong pos = 0, neg = 0;
 
             for (int i = 0; i < 42; i++)
             {
-                char act;
+                int act; // 0 = '+', 1 = '-', 2 = 's'
                 if ((sud & 4) == 0)
-                    act = zuPlus != 0 ? '+' : '-';
-                else if ((sud & 3) + pud == 3)
-                    act = 's';
-                else
-                    act = (((sud & 3) + pud >= 4) != (yneg != 0)) ? '-' : '+';
-                zuPlus = act == '+' ? 1 : 0;
-                pos = (pos << 1) | (act == '-' ? 1UL : 0UL);
-                neg = (neg << 1) | (act == '+' ? 1UL : 0UL);
-
-                ulong loS, loC;
-                if (act == 's')
                 {
-                    int a = AuBit(s2, 39);
-                    int b = AuBit(c2, 39);
-                    sud = 6 | (a ^ b);
-                    pud = (a & b) << 1;
-                    a = AuBit(s2, 38);
-                    b = AuBit(c2, 38);
-                    pud |= a & b;
-                    loS = (s2 & (AuLo >> 1)) | (ulong)(a ^ b) << 37;
-                    loC = c2 & (AuLo >> 1);
+                    act = zuPlus != 0 ? 0 : 1;
                 }
                 else
                 {
-                    ulong yv = act == '+' ? y : ~y & AuBits42;
-                    ulong sm = s2 ^ c2 ^ (yv & AuLo39);
-                    ulong cr = ((s2 & c2) | (s2 & yv & AuLo39) | (c2 & yv & AuLo39)) << 1;
-                    if (act == '-')
+                    int selection = (sud & 3) + pud;
+                    act = selection == 3 ? 2 : (((selection >= 4) ? 1 : 0) != yneg ? 1 : 0);
+                }
+                zuPlus = act == 0 ? 1 : 0;
+                pos = (pos << 1) | (act == 1 ? 1UL : 0UL);
+                neg = (neg << 1) | (act == 0 ? 1UL : 0UL);
+
+                ulong loS, loC;
+                if (act == 2)
+                {
+                    int a = (int)((s2 >> 38) & 1);
+                    int b = (int)((c2 >> 38) & 1);
+                    sud = 6 | (a ^ b);
+                    pud = (a & b) << 1;
+                    a = (int)((s2 >> 37) & 1);
+                    b = (int)((c2 >> 37) & 1);
+                    pud |= a & b;
+                    loS = (s2 & loHiMask) | ((ulong)(a ^ b) << 37);
+                    loC = c2 & loHiMask;
+                }
+                else
+                {
+                    ulong yv = act == 0 ? y : yMask;
+                    ulong sm = s2 ^ c2 ^ (yv & lo39Mask);
+                    ulong yLow = yv & lo39Mask;
+                    ulong cr = ((s2 & c2) | (s2 & yLow) | (c2 & yLow)) << 1;
+                    if (act == 1)
                         cr |= 1;
                     int t39 = rud & 1;
                     int t40 = rud >> 1;
-                    sud = (t40 ^ AuBit(yv, 41) ^ (t39 & AuBit(yv, 40))) << 2 |
-                        (t39 ^ AuBit(yv, 40)) << 1 | AuBit(sm, 39);
-                    pud = AuBit(cr, 40) << 1 | AuBit(cr, 39);
-                    loS = sm & AuLo;
-                    loC = cr & AuLo;
+                    int y41 = (int)((yv >> 40) & 1);
+                    int y40 = (int)((yv >> 39) & 1);
+                    sud = ((t40 ^ y41 ^ (t39 & y40)) << 2) |
+                        ((t39 ^ y40) << 1) | (int)((sm >> 38) & 1);
+                    pud = (int)(((cr >> 39) & 1) << 1) | (int)((cr >> 38) & 1);
+                    loS = sm & loMask;
+                    loC = cr & loMask;
                 }
                 rud = ((sud & 3) + pud) & 3;
                 s2 = loS << 1;

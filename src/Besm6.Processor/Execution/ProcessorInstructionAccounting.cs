@@ -44,6 +44,34 @@ internal sealed class ProcessorInstructionAccounting : IProcessorInstructionAcco
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void CompleteDecodedInstruction() => Retire(_cycles[_pendingOpcode]);
 
+    /// <summary>Cycle cost of one opcode in this accounting session.</summary>
+    internal int GetOpcodeCycles(Opcode opcode)
+    {
+        int index = (int)opcode;
+        return index < _cycles.Length ? _cycles[index] : _defaultCycles;
+    }
+
+    /// <summary>Computes the cycle cost of a straight-line instruction sequence.</summary>
+    internal long ComputeCycles(ReadOnlySpan<Opcode> opcodes)
+    {
+        long cycles = 0;
+        for (int index = 0; index < opcodes.Length; index++)
+        {
+            int opcode = (int)opcodes[index];
+            cycles += opcode < _cycles.Length ? _cycles[opcode] : _defaultCycles;
+        }
+        return cycles;
+    }
+
+    /// <summary>Retires a complete JIT block with precomputed cycle cost.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+    internal void AccountBlock(int count, long cycles)
+    {
+        TotalInstructions += count;
+        TotalCycles += cycles;
+        _pendingOpcode = -1;
+    }
+
     /// <summary>Accounting fast path for an opt-in JIT block's completed straight-line prefix.</summary>
     internal void AccountInstructions(ReadOnlySpan<Opcode> opcodes, int count)
     {

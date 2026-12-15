@@ -23,4 +23,7 @@ internal sealed class DynamicMethodEmitter : IJitEmitter
     public void Emit(OpCode opcode, FieldInfo field) => _il.Emit(opcode, field);
     public void Emit(OpCode opcode, MethodInfo method) => _il.Emit(opcode, method);
     public void Emit(OpCode opcode, Type type) => _il.Emit(opcode, type);
+    public JitLabel BeginExceptionBlock() => new(_il.BeginExceptionBlock());
+    public void BeginCatchBlock(Type exceptionType) => _il.BeginCatchBlock(exceptionType);
+    public void EndExceptionBlock() => _il.EndExceptionBlock();
 }

@@ -15,8 +15,8 @@ Console.OutputEncoding = new UTF8Encoding(false);
 string deck = Path.GetFullPath(Path.Combine("examples", "whetstone-longbottom-forex.dub"));
 string? outputPath = null;
 bool jit = false;
-int threshold = 16384;
-int maxBlockInstructions = 32;
+int threshold = 8192;
+int maxBlockInstructions = 64;
 long limit = 0;
 string speedName = "max";
 for (int index = 0; index < args.Length; index++)
@@ -74,7 +74,9 @@ if (jit)
 }
 
 var watch = Stopwatch.StartNew();
+TimeSpan cpuBefore = Process.GetCurrentProcess().TotalProcessorTime;
 LoadResult result = loader.RunScript(deck);
+TimeSpan cpuAfter = Process.GetCurrentProcess().TotalProcessorTime;
 watch.Stop();
 ExecutionStatistics? stats = loader.Statistics;
 if (outputPath is not null)
@@ -96,6 +98,7 @@ var report = new
     error = result.ErrorMessage,
     instructions = result.Instructions,
     wallSeconds = Math.Round(watch.Elapsed.TotalSeconds, 6),
+    cpuSeconds = Math.Round((cpuAfter - cpuBefore).TotalSeconds, 6),
     statsElapsedSeconds = stats is null ? (double?)null : Math.Round(stats.ElapsedSeconds, 6),
     hostMips = stats is null || stats.ElapsedSeconds <= 0
         ? (double?)null
@@ -117,6 +120,8 @@ var report = new
         hookCalls = hook.Stats.HookCalls,
         jitBlocksExecuted = hook.Stats.JitBlocksExecuted,
         jitInstructionsExecuted = hook.Stats.JitInstructionsExecuted,
+        fallbackBlocksExecuted = hook.Stats.FallbackBlocksExecuted,
+        fallbackInstructionsExecuted = hook.Stats.FallbackInstructionsExecuted,
         jitInstructionShare = result.Instructions > 0
             ? Math.Round((double)hook.Stats.JitInstructionsExecuted / result.Instructions, 4)
             : 0,

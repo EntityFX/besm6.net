@@ -11,6 +11,7 @@ public sealed class JitCacheOptions
     public int MaxCachedBlocks { get; init; } = 8192;
     public string Profile { get; init; } = "dubna-core";
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public void Validate()
     {
         if (CompileThreshold < 1)
@@ -65,6 +66,7 @@ public sealed class JitBlockCache
     private readonly Dictionary<JitBlockKey, Entry> _otherProfileEntries = new();
     private readonly ulong[] _codeWordBits = new ulong[BitWordCount];
     private readonly List<JitBlockKey>?[] _wordBlocks = new List<JitBlockKey>?[GuestWordCount];
+    private readonly bool[] _volatileSlots = new bool[SlotCount];
     private long _useSequence;
     private int _entryCount;
     private int _compiledCount;
@@ -74,6 +76,8 @@ public sealed class JitBlockCache
         public JitBlockKey Key;
         public int Observations;
         public CompiledJitBlock? Compiled;
+        public JitBlockPlan? FallbackPlan;
+        public bool Registered;
         public bool Unsupported;
         public ulong Fingerprint;
         public uint RangeStart;
@@ -81,6 +85,7 @@ public sealed class JitBlockCache
         public long LastUsed;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public JitBlockCache(IJitBackend backend, JitCacheOptions? options = null)
     {
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
@@ -97,6 +102,7 @@ public sealed class JitBlockCache
     /// Returns a compiled block only when it is present and its code range still
     /// matches the memory content. Silent external writes are detected here.
     /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public bool TryGetCompiled(JitBlockKey key, IJitMemory memory, [NotNullWhen(true)] out CompiledJitBlock? block)
     {
         ArgumentNullException.ThrowIfNull(memory);
@@ -125,11 +131,174 @@ public sealed class JitBlockCache
         return true;
     }
 
+    /// <summary>True when this slot is a write-invalidated negative (unsupported) entry.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal bool IsKnownUnsupported(int slot)
+    {
+        Entry? entry = _slotEntries[slot];
+        return entry is not null && entry.Unsupported && entry.Registered;
+    }
+
+    /// <summary>
+    /// Caches an unsupported instruction at the current PC as a trusted negative entry
+    /// registered for write invalidation, avoiding repeated decode/fingerprint work.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    internal void MarkFallbackUnsupported(JitBlockKey key, IJitMemory memory)
+    {
+        Entry? entry = GetEntry(key);
+        if (entry is null)
+        {
+            entry = NewEntry(key, key.NormalizedAddress, key.NormalizedAddress + 1);
+            SetEntry(key, entry);
+        }
+        else if (entry.Unsupported)
+        {
+            return;
+        }
+        if (entry.Registered)
+            UnregisterEntryWords(entry.Key, entry);
+        entry.Unsupported = true;
+        entry.FallbackPlan = null;
+        entry.RangeStart = key.NormalizedAddress;
+        entry.RangeEndExclusive = key.NormalizedAddress + 1;
+        entry.Fingerprint = TryComputeRange(memory, entry.RangeStart, entry.RangeEndExclusive);
+        Stats.Unsupported++;
+        if (IsDefaultProfile(key))
+            RegisterEntryWords(entry.Key, entry);
+    }
+
+    /// <summary>
+    /// Returns (or builds and caches) the decoded straight-line plan used by the
+    /// hook's fallback interpreter. Cached plans participate in write invalidation.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    internal JitBlockPlan? GetFallbackPlan(JitBlockKey key, IJitMemory memory)
+    {
+        Entry? entry = GetEntry(key);
+        if (entry?.FallbackPlan is { } existing)
+            return existing;
+        JitBlockPlan? plan = _builder.Build(key, memory);
+        if (plan is null)
+            return null;
+        if (entry is null)
+        {
+            entry = NewEntry(key, plan.WordStart, plan.WordEndExclusive);
+            entry.FallbackPlan = plan;
+            SetEntry(key, entry);
+        }
+        else
+        {
+            if (entry.Registered)
+                UnregisterEntryWords(entry.Key, entry);
+            entry.RangeStart = plan.WordStart;
+            entry.RangeEndExclusive = plan.WordEndExclusive;
+            entry.FallbackPlan = plan;
+        }
+        if (IsDefaultProfile(key))
+            RegisterEntryWords(entry.Key, entry);
+        return plan;
+    }
+
+    /// <summary>
+    /// Combined observe + decoded-fallback lookup for the hook's hot miss path.
+    /// Avoids a second key lookup and profile string comparison on warming blocks.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    internal JitObserveOutcome ObserveWithFallbackPlan(
+        JitBlockKey key, IJitMemory memory, out JitBlockPlan? fallbackPlan)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        fallbackPlan = null;
+        if (!IsDefaultProfile(key))
+        {
+            JitObserveOutcome other = Observe(key, memory);
+            if (other == JitObserveOutcome.Warming)
+                fallbackPlan = GetFallbackPlan(key, memory);
+            return other;
+        }
+
+        Stats.Observations++;
+        int slot = SlotOf(key);
+        Entry? entry = _slotEntries[slot];
+        if (entry is null)
+        {
+            uint start = key.NormalizedAddress;
+            entry = NewEntry(key, start, start + 1);
+            SetEntry(key, entry);
+        }
+        else if (entry.Compiled is not null || entry.Unsupported)
+        {
+            Stats.Observations--;
+            JitObserveOutcome existing = Observe(key, memory);
+            if (existing == JitObserveOutcome.Warming)
+                fallbackPlan = entry.FallbackPlan;
+            return existing;
+        }
+
+        entry.Observations++;
+        if (entry.Observations < _options.CompileThreshold || _volatileSlots[slot])
+        {
+            if (entry.FallbackPlan is { } plan)
+            {
+                fallbackPlan = plan;
+                return JitObserveOutcome.Warming;
+            }
+            JitBlockPlan? built = _builder.Build(key, memory);
+            if (built is null)
+                return JitObserveOutcome.Warming;
+            if (entry.Registered)
+                UnregisterEntryWords(entry.Key, entry);
+            entry.RangeStart = built.WordStart;
+            entry.RangeEndExclusive = built.WordEndExclusive;
+            entry.FallbackPlan = built;
+            RegisterEntryWords(entry.Key, entry);
+            fallbackPlan = built;
+            return JitObserveOutcome.Warming;
+        }
+
+        Stats.Observations--;
+        return Observe(key, memory);
+    }
+
+    /// <summary>Fast JIT store notification: one bitmap check for ordinary data words.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal void InvalidateWordFast(uint word)
+    {
+        if (word < GuestWordCount && (_codeWordBits[word >> 6] & (1UL << (int)(word & 63))) != 0)
+            InvalidateRange(word, 1);
+    }
+
+    /// <summary>
+    /// Trusted fast lookup for the default profile: one indexed slot access without
+    /// constructing a key or comparing profile strings.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public CompiledJitBlock? TryGetCompiledFast(int slot)
+    {
+        Stats.Lookups++;
+        Entry? entry = _slotEntries[slot];
+        CompiledJitBlock? compiled = entry?.Compiled;
+        if (compiled is null)
+        {
+            Stats.Misses++;
+            return null;
+        }
+        entry!.LastUsed = ++_useSequence;
+        Stats.Hits++;
+        return compiled;
+    }
+
+    /// <summary>Hot lookup without bookkeeping; the hook aggregates cache counters.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal CompiledJitBlock? TryGetCompiledSilent(int slot) => _slotEntries[slot]?.Compiled;
+
     /// <summary>
     /// Fast path for callers that maintain an external write notification source
     /// (for example CoreMemory.WriteObserver + InvalidateRange). No content hash
     /// is computed per lookup.
     /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public bool TryGetCompiledTrusted(JitBlockKey key, [NotNullWhen(true)] out CompiledJitBlock? block)
     {
         block = null;
@@ -151,6 +320,7 @@ public sealed class JitBlockCache
     /// threshold is reached the block is built and compiled by the backend.
     /// Any backend failure or exception is converted into a safe fallback result.
     /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public JitObserveOutcome Observe(JitBlockKey key, IJitMemory memory)
     {
         ArgumentNullException.ThrowIfNull(memory);
@@ -181,6 +351,8 @@ public sealed class JitBlockCache
         }
         else if (entry.Unsupported)
         {
+            if (entry.Registered)
+                return JitObserveOutcome.Unsupported;
             ulong current = TryComputeRange(memory, entry.RangeStart, entry.RangeEndExclusive);
             if (current == entry.Fingerprint)
                 return JitObserveOutcome.Unsupported;
@@ -194,11 +366,13 @@ public sealed class JitBlockCache
         entry.Observations++;
         if (entry.Observations < _options.CompileThreshold)
             return JitObserveOutcome.Warming;
+        if (IsDefaultProfile(key) && _volatileSlots[SlotOf(key)])
+            return JitObserveOutcome.Warming;
 
         if (_compiledCount >= _options.MaxCachedBlocks)
             EvictLeastRecentlyUsedCompiled();
 
-        JitBlockPlan? plan = _builder.Build(key, memory);
+        JitBlockPlan? plan = entry.FallbackPlan ?? _builder.Build(key, memory);
         if (plan is null)
         {
             entry.Unsupported = true;
@@ -232,6 +406,8 @@ public sealed class JitBlockCache
             return JitObserveOutcome.CompilationFailed;
         }
 
+        if (entry.Registered)
+            UnregisterEntryWords(key, entry);
         entry.Compiled = compiled;
         entry.Unsupported = false;
         entry.RangeStart = plan.WordStart;
@@ -245,6 +421,7 @@ public sealed class JitBlockCache
     }
 
     /// <summary>Removes one entry, returning true when it existed.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public bool Invalidate(JitBlockKey key)
     {
         if (!RemoveEntry(key))
@@ -257,6 +434,7 @@ public sealed class JitBlockCache
     /// Explicit write notification: drops entries whose code range intersects the
     /// written word range. A 32K-word bitmap makes ordinary data writes one branch.
     /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public int InvalidateRange(uint address, int wordCount = 1)
     {
         if (wordCount <= 0)
@@ -276,10 +454,11 @@ public sealed class JitBlockCache
                 if (stale is not null && stale.Contains(key))
                     continue;
                 Entry? entry = GetEntry(key);
-                if (entry is null || entry.Compiled is null)
+                if (entry is null)
                     continue;
-                if (start < entry.RangeEndExclusive && entry.RangeStart < end)
-                    (stale ??= new List<JitBlockKey>()).Add(key);
+                // The key is registered under this word only when the word belongs
+                // to cached code (fallback plan or compiled block).
+                (stale ??= new List<JitBlockKey>()).Add(key);
             }
         }
         if (stale is null)
@@ -287,8 +466,12 @@ public sealed class JitBlockCache
         int count = 0;
         foreach (JitBlockKey key in stale)
         {
+            Entry? staleEntry = GetEntry(key);
+            bool wasCompiled = staleEntry?.Compiled is not null;
             if (RemoveEntry(key))
             {
+                if (wasCompiled && IsDefaultProfile(key))
+                    _volatileSlots[SlotOf(key)] = true;
                 Stats.Invalidations++;
                 count++;
             }
@@ -296,6 +479,7 @@ public sealed class JitBlockCache
         return count;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public int InvalidateAll()
     {
         int count = _entryCount;
@@ -314,6 +498,7 @@ public sealed class JitBlockCache
     private static int SlotOf(JitBlockKey key) =>
         (int)((key.NormalizedAddress << 1) | (key.RightHalf ? 1u : 0u));
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private Entry? GetEntry(JitBlockKey key)
     {
         if (IsDefaultProfile(key))
@@ -321,6 +506,7 @@ public sealed class JitBlockCache
         return _otherProfileEntries.TryGetValue(key, out Entry? entry) ? entry : null;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void SetEntry(JitBlockKey key, Entry entry)
     {
         entry.Key = key;
@@ -331,6 +517,7 @@ public sealed class JitBlockCache
         _entryCount++;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private bool RemoveEntry(JitBlockKey key)
     {
         Entry? entry;
@@ -348,43 +535,64 @@ public sealed class JitBlockCache
                 return false;
         }
         _entryCount--;
+        UnregisterEntryWords(entry.Key, entry);
         if (entry.Compiled is not null)
-        {
-            UnregisterEntryWords(entry.Key, entry);
             _compiledCount--;
-        }
         return true;
     }
 
     private static Entry NewEntry(JitBlockKey key, uint rangeStart, uint rangeEndExclusive) =>
         new() { Key = key, RangeStart = rangeStart, RangeEndExclusive = rangeEndExclusive };
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void RegisterEntryWords(JitBlockKey key, Entry entry)
     {
-        if (entry.Compiled is null || entry.RangeEndExclusive <= entry.RangeStart)
+        if (entry.Registered || entry.RangeEndExclusive <= entry.RangeStart)
             return;
-        uint end = Math.Min(entry.RangeEndExclusive, (uint)GuestWordCount);
-        for (uint word = entry.RangeStart; word < end; word++)
+        RegisterWordRange(key, entry.RangeStart, entry.RangeEndExclusive);
+        entry.Registered = true;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    private void RegisterWordRange(JitBlockKey key, uint rangeStart, uint rangeEndExclusive)
+    {
+        if (rangeEndExclusive <= rangeStart)
+            return;
+        uint end = Math.Min(rangeEndExclusive, (uint)GuestWordCount);
+        for (uint word = rangeStart; word < end; word++)
         {
-            _codeWordBits[word >> 6] |= 1UL << (int)(word & 63);
             List<JitBlockKey>? blocks = _wordBlocks[word];
             if (blocks is null)
+            {
                 _wordBlocks[word] = blocks = new List<JitBlockKey>(1);
-            blocks.Add(entry.Key);
+                _codeWordBits[word >> 6] |= 1UL << (int)(word & 63);
+            }
+            if (!blocks.Contains(key))
+                blocks.Add(key);
         }
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void UnregisterEntryWords(JitBlockKey key, Entry entry)
     {
-        if (entry.Compiled is null || entry.RangeEndExclusive <= entry.RangeStart)
+        if (!entry.Registered)
             return;
-        uint end = Math.Min(entry.RangeEndExclusive, (uint)GuestWordCount);
-        for (uint word = entry.RangeStart; word < end; word++)
+        UnregisterWordRange(key, entry.RangeStart, entry.RangeEndExclusive);
+        entry.Registered = false;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    private void UnregisterWordRange(JitBlockKey key, uint rangeStart, uint rangeEndExclusive)
+    {
+        if (rangeEndExclusive <= rangeStart)
+            return;
+        uint end = Math.Min(rangeEndExclusive, (uint)GuestWordCount);
+        for (uint word = rangeStart; word < end; word++)
         {
             List<JitBlockKey>? blocks = _wordBlocks[word];
             if (blocks is null)
                 continue;
-            blocks.Remove(key);
+            blocks.RemoveAll(existing => existing.Equals(key));
             if (blocks.Count == 0)
             {
                 _wordBlocks[word] = null;
@@ -393,6 +601,7 @@ public sealed class JitBlockCache
         }
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void EvictLeastRecentlyUsedCompiled()
     {
         JitBlockKey? victim = null;

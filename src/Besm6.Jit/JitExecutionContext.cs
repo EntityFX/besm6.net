@@ -1,4 +1,6 @@
 using Besm6.Architecture.Memory;
+using Besm6.Jit.Integration;
+using Besm6.Processor.Memory;
 
 namespace Besm6.Jit;
 
@@ -13,7 +15,15 @@ public sealed class JitExecutionContext
     public JitExecutionContext(IJitMemory memory)
     {
         Memory = memory ?? throw new ArgumentNullException(nameof(memory));
+        if (memory is CoreMemoryJitMemory coreAdapter)
+            Core = coreAdapter.Memory;
     }
+
+    /// <summary>Concrete plain CoreMemory for the fast path; null for generic test memories.</summary>
+    public CoreMemory? Core;
+
+    /// <summary>Owning cache for store-side code invalidation on the trusted path.</summary>
+    public JitBlockCache? Cache;
 
     public uint K;
     public ulong A;
@@ -56,6 +66,37 @@ public sealed class JitExecutionContext
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(memory);
         Memory = memory;
+        PrepareBlockUnchecked(plan);
+    }
+
+    /// <summary>Minimal preparation for the trusted hook fast path.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal void PrepareHookBlock(JitBlockPlan plan)
+    {
+        if (plan.HasStores)
+        {
+            CodeModified = false;
+            BlockRangeStart = plan.WordStart;
+            BlockRangeEndExclusive = plan.WordEndExclusive;
+        }
+    }
+
+    /// <summary>Minimal preparation for the hook's decoded fallback block.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal void PrepareHookFallback(JitBlockPlan plan)
+    {
+        CompletedInstructionsInBlock = 0;
+        if (plan.HasStores)
+        {
+            CodeModified = false;
+            BlockRangeStart = plan.WordStart;
+            BlockRangeEndExclusive = plan.WordEndExclusive;
+        }
+    }
+
+    /// <summary>Fast path used by the trusted hook; memory view stays fixed per hook.</summary>
+    internal void PrepareBlockUnchecked(JitBlockPlan plan)
+    {
         BlockRangeStart = plan.WordStart;
         BlockRangeEndExclusive = plan.WordEndExclusive;
         CompletedInstructionsInBlock = 0;

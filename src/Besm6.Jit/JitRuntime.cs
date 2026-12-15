@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.Numerics;
@@ -23,55 +24,73 @@ public static class JitRuntime
     private const ulong Bits40 = ArchitectureConstants.BITS40;
     private const ulong Bits41 = ArchitectureConstants.BITS41;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong LoadWord(JitExecutionContext context, uint address)
     {
-        ArgumentNullException.ThrowIfNull(context);
         uint normalized = address & AddressMask;
         if (normalized == context.WatchedLoadAddress)
             context.MemoryWatchCheck?.Invoke(normalized, 2);
         if (normalized == 0)
             return 0;
+        if (context.Core is { } core)
+            return core.ReadWordValueFast(normalized);
         return context.Memory.Read(normalized).Value;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void StoreWord(JitExecutionContext context, uint address, ulong value)
     {
-        ArgumentNullException.ThrowIfNull(context);
         uint normalized = address & AddressMask;
         if (normalized == context.WatchedStoreAddress)
             context.MemoryWatchCheck?.Invoke(normalized, 1);
         if (normalized == 0)
             return;
-        context.Memory.Write(normalized, new Word48(value));
+        if (context.Core is { } core)
+        {
+            core.WriteWordValueFast(normalized, value);
+            context.Cache?.InvalidateWordFast(normalized);
+        }
+        else
+        {
+            context.Memory.Write(normalized, new Word48(value));
+        }
         if (normalized >= context.BlockRangeStart && normalized < context.BlockRangeEndExclusive)
             context.CodeModified = true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void SetLogical(JitExecutionContext context)
     {
-        ArgumentNullException.ThrowIfNull(context);
         context.R = ((context.R & ~(uint)RFlags.Mode) | (uint)RFlags.Log) & 0x3F;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void SetAdditive(JitExecutionContext context) =>
         context.R = ((context.R & ~(uint)RFlags.Mode) | (uint)RFlags.Add) & 0x3F;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void SetMultiplicative(JitExecutionContext context) =>
         context.R = ((context.R & ~(uint)RFlags.Mode) | (uint)RFlags.Mult) & 0x3F;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsAdditive(JitExecutionContext context) =>
         (context.R & (uint)RFlags.Add) != 0;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsMultiplicative(JitExecutionContext context) =>
         (context.R & ((uint)RFlags.Add | (uint)RFlags.Mult)) == (uint)RFlags.Mult;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsLogical(JitExecutionContext context) =>
         (context.R & (uint)RFlags.Mode) == (uint)RFlags.Log;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint Addr(uint value) => value & AddressMask;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void ClearCActive(JitExecutionContext context) => context.CActive = false;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void FinalizeModification(JitExecutionContext context, uint nextC)
     {
         if (nextC != 0)
@@ -85,12 +104,14 @@ public static class JitRuntime
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Branch(JitExecutionContext context, uint address)
     {
         context.K = address;
         context.IsRightHalf = false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint EffectiveAddress(JitExecutionContext context, uint baseAddress, int register, bool prepareStack)
     {
         if (prepareStack && baseAddress == 0 && register == 15)
@@ -103,6 +124,7 @@ public static class JitRuntime
         return address;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Publish(JitExecutionContext context, NormalizedArithmeticResult result)
     {
         context.A = result.A.Value;
@@ -111,6 +133,7 @@ public static class JitRuntime
             throw new ProcessorException("Arithmetic overflow");
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Shift(JitExecutionContext context, int nbits)
     {
         context.Y = 0;
@@ -143,6 +166,7 @@ public static class JitRuntime
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong CyclicAdd(ulong a, ulong b)
     {
         ulong result = a + b;
@@ -150,6 +174,7 @@ public static class JitRuntime
     }
 
     // ─── Memory / load-store / stacks ────────────────────────────────────
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Xta(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -158,6 +183,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Atx(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -167,6 +193,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Stx(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -178,6 +205,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Xts(JitExecutionContext context, uint baseAddress, int register)
     {
         StoreWord(context, context.M[15], context.A);
@@ -189,6 +217,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Its(JitExecutionContext context, uint baseAddress, int register)
     {
         StoreWord(context, context.M[15], context.A);
@@ -199,6 +228,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Sti(JitExecutionContext context, uint baseAddress, int register)
     {
         uint targetAddress = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -223,6 +253,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Wtc(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -230,6 +261,7 @@ public static class JitRuntime
         FinalizeModification(context, nextC);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Utc(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -237,6 +269,7 @@ public static class JitRuntime
     }
 
     // ─── Index / control ────────────────────────────────────────────────
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Ati(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -245,6 +278,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Ita(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -253,6 +287,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Mtj(JitExecutionContext context, uint baseAddress, int register)
     {
         context.EffectiveAddress = baseAddress;
@@ -261,6 +296,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void JPlusM(JitExecutionContext context, uint baseAddress, int register)
     {
         context.EffectiveAddress = baseAddress;
@@ -270,6 +306,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Vtm(JitExecutionContext context, uint baseAddress, int register)
     {
         context.EffectiveAddress = baseAddress;
@@ -278,6 +315,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Utm(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -286,6 +324,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Uj(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -293,6 +332,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Vjm(JitExecutionContext context, uint baseAddress, int register)
     {
         context.EffectiveAddress = baseAddress;
@@ -303,6 +343,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Vzm(JitExecutionContext context, uint baseAddress, int register)
     {
         context.EffectiveAddress = baseAddress;
@@ -311,6 +352,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void V1m(JitExecutionContext context, uint baseAddress, int register)
     {
         context.EffectiveAddress = baseAddress;
@@ -319,9 +361,11 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Op36(JitExecutionContext context, uint baseAddress, int register) =>
         Vzm(context, baseAddress, register);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Vlm(JitExecutionContext context, uint baseAddress, int register)
     {
         context.EffectiveAddress = baseAddress;
@@ -333,12 +377,15 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Uza(JitExecutionContext context, uint baseAddress, int register) =>
         ConditionalA(context, baseAddress, register, branchOnZero: true);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void U1a(JitExecutionContext context, uint baseAddress, int register) =>
         ConditionalA(context, baseAddress, register, branchOnZero: false);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void ConditionalA(JitExecutionContext context, uint baseAddress, int register, bool branchOnZero)
     {
         ulong oldA = context.A;
@@ -372,24 +419,30 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Stop(JitExecutionContext context, uint baseAddress, int register)
     {
         context.Stopped = true;
     }
 
     // ─── Arithmetic ALU ─────────────────────────────────────────────────
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void APlusX(JitExecutionContext context, uint baseAddress, int register) =>
         AddSub(context, baseAddress, register, negateA: false, negateVal: false);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void AMinusX(JitExecutionContext context, uint baseAddress, int register) =>
         AddSub(context, baseAddress, register, negateA: false, negateVal: true);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void XMinusA(JitExecutionContext context, uint baseAddress, int register) =>
         AddSub(context, baseAddress, register, negateA: true, negateVal: false);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Amx(JitExecutionContext context, uint baseAddress, int register) =>
         AddSub(context, baseAddress, register, negateA: true, negateVal: true);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void AddSub(JitExecutionContext context, uint baseAddress, int register, bool negateA, bool negateVal)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -401,6 +454,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void AMulX(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -412,6 +466,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void ADivX(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -423,6 +478,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Avx(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -433,21 +489,27 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Aax(JitExecutionContext context, uint baseAddress, int register) =>
         Logical(context, baseAddress, register, LogicalArithmeticOperation.And);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Aex(JitExecutionContext context, uint baseAddress, int register) =>
         Logical(context, baseAddress, register, LogicalArithmeticOperation.Xor);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Aox(JitExecutionContext context, uint baseAddress, int register) =>
         Logical(context, baseAddress, register, LogicalArithmeticOperation.Or);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Apx(JitExecutionContext context, uint baseAddress, int register) =>
         Logical(context, baseAddress, register, LogicalArithmeticOperation.Pack);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Aux(JitExecutionContext context, uint baseAddress, int register) =>
         Logical(context, baseAddress, register, LogicalArithmeticOperation.Unpack);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Logical(JitExecutionContext context, uint baseAddress, int register,
         LogicalArithmeticOperation operation)
     {
@@ -460,6 +522,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Arx(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -470,6 +533,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Acx(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -481,6 +545,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Anx(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -501,12 +566,15 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void EPlusX(JitExecutionContext context, uint baseAddress, int register) =>
         ExponentFromMemory(context, baseAddress, register, positive: true);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void EMinusX(JitExecutionContext context, uint baseAddress, int register) =>
         ExponentFromMemory(context, baseAddress, register, positive: false);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void ExponentFromMemory(JitExecutionContext context, uint baseAddress, int register, bool positive)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -518,12 +586,15 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void EPlusN(JitExecutionContext context, uint baseAddress, int register) =>
         ExponentImmediate(context, baseAddress, register, subtract: false);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void EMinusN(JitExecutionContext context, uint baseAddress, int register) =>
         ExponentImmediate(context, baseAddress, register, subtract: true);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void ExponentImmediate(JitExecutionContext context, uint baseAddress, int register, bool subtract)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -535,6 +606,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Asx(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -544,6 +616,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Asn(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -552,6 +625,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Xtr(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: true);
@@ -559,6 +633,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Ntr(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -566,6 +641,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Rte(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -574,6 +650,7 @@ public static class JitRuntime
         ClearCActive(context);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Yta(JitExecutionContext context, uint baseAddress, int register)
     {
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);

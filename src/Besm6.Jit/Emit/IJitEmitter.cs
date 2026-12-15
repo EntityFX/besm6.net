@@ -43,4 +43,7 @@ public interface IJitEmitter
     void Emit(OpCode opcode, FieldInfo field);
     void Emit(OpCode opcode, MethodInfo method);
     void Emit(OpCode opcode, Type type);
+    JitLabel BeginExceptionBlock();
+    void BeginCatchBlock(Type exceptionType);
+    void EndExceptionBlock();
 }
