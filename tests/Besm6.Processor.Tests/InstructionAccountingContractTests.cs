@@ -1,7 +1,6 @@
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.Supervisor;
-using Besm6.Core;
 using Besm6.Processor.Diagnostics;
 using Besm6.Processor.Execution;
 using Besm6.Processor.Memory;

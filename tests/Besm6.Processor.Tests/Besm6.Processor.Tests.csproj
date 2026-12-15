@@ -18,7 +18,8 @@
   <ItemGroup>
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
     <Using Include="Besm6.Architecture" />
-    <Using Include="Besm6.Core" />
+    <Using Include="Besm6.Processor.Execution" />
+    <Using Include="Besm6.Processor.Memory" />
     <Using Include="Besm6.Runtime" />
   </ItemGroup>
 
@@ -30,4 +31,4 @@
     <ProjectReference Include="..\..\src\Besm6.Runtime\Besm6.Runtime.csproj" />
   </ItemGroup>
 
-</Project>
+</Project>

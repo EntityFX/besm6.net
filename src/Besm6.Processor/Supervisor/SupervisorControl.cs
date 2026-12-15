@@ -3,7 +3,6 @@ using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 using Besm6.Architecture.State;
 using Besm6.Architecture.Supervisor;
-using Besm6.Core;
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Diagnostics;
 using Besm6.Processor.Memory;

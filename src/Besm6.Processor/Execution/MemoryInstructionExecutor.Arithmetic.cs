@@ -1,7 +1,6 @@
-using Besm6.Processor.Execution;
 using System.Runtime.CompilerServices;
 
-namespace Besm6.Core;
+namespace Besm6.Processor.Execution;
 
 internal sealed partial class MemoryInstructionExecutor
 {

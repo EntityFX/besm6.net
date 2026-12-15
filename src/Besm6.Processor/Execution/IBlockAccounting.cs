@@ -1,6 +1,6 @@
 using Besm6.Architecture.Isa;
 
-namespace Besm6.Core;
+namespace Besm6.Processor.Execution;
 
 internal interface IBlockAccounting
 {

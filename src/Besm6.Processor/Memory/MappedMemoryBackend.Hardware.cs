@@ -1,8 +1,7 @@
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
-using Besm6.Processor.Memory;
 
-namespace Besm6.Core;
+namespace Besm6.Processor.Memory;
 
 /// <summary>A captured admission; physical address and raw buffer word are frozen for this transfer.</summary>
 internal readonly record struct MappedReadAdmission(MappedMemoryBackend Owner, MemoryRequestAddress Request,

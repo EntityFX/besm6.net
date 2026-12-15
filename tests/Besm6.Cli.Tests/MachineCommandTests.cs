@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Besm6.Cli;
-using Besm6.Core;
 using Besm6.Architecture.Memory;
 using Besm6.Runtime.Loading;
 

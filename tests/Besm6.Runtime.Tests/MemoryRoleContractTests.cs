@@ -1,5 +1,4 @@
 using Besm6.Architecture.Memory;
-using Besm6.Core;
 using Besm6.Processor.Memory;
 using Besm6.Runtime.Configuration;
 

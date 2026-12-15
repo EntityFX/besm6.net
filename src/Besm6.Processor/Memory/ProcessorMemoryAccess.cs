@@ -2,12 +2,11 @@ using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Diagnostics;
-using Besm6.Processor.Memory;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
-namespace Besm6.Core
+namespace Besm6.Processor.Memory
 {
     /// <summary>
     /// Доступ процессора к памяти: чтение команды (fetch), чтение и запись данных,

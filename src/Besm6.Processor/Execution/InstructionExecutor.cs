@@ -4,9 +4,9 @@ using Besm6.Architecture.Machine;
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Arithmetic;
 using Besm6.Processor.Cpu;
-using Besm6.Processor.Execution;
+using Besm6.Processor.Memory;
 
-namespace Besm6.Core
+namespace Besm6.Processor.Execution
 {
     /// <summary>
     /// Единый конвейер fetch/decode/dispatch/finalize для одного полуслова БЭСМ-6.

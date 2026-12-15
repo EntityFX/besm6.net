@@ -3,7 +3,7 @@ using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Cpu;
 
-namespace Besm6.Core;
+namespace Besm6.Processor.Memory;
 
 internal sealed partial class ProcessorMemoryAccess
 {

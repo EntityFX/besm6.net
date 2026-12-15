@@ -4,11 +4,10 @@ using Besm6.Architecture.State;
 using Besm6.Architecture.Supervisor;
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Diagnostics;
-using Besm6.Processor.Execution;
 using Besm6.Processor.Memory;
 using Besm6.Processor.Supervisor;
 
-namespace Besm6.Core;
+namespace Besm6.Processor.Execution;
 
 public sealed partial class InstructionExecutor
 {

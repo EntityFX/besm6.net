@@ -1,9 +1,8 @@
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 using Besm6.Architecture.State;
-using Besm6.Processor.Memory;
 
-namespace Besm6.Core;
+namespace Besm6.Processor.Memory;
 
 /// <summary>
 /// Untimed mathematical-address memory, with host-controlled mode bits and RP/RZ.

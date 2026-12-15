@@ -2,10 +2,9 @@ using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Arithmetic;
-using Besm6.Processor.Execution;
 using System.Runtime.CompilerServices;
 
-namespace Besm6.Core;
+namespace Besm6.Processor.Execution;
 
 /// <summary>One set of data transitions; UU (УУ) may wait between them.</summary>
 internal sealed partial class MemoryInstructionExecutor

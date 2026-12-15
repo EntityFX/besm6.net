@@ -1,6 +1,5 @@
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
-using Besm6.Core;
 using Besm6.Processor.Cpu;
 
 namespace Besm6.Processor.Execution

@@ -443,7 +443,7 @@ DATE* и выбор wall-clock-источника системных услуг 
 дополнительного ожидания: начальный срок не переносится, команды не
 пропускаются. Так ошибка отдельного Sleep не накапливается как постоянный
 сдвиг темпа.
-[ExecutionPacer](../src/Besm6.Runtime/Loading/ExecutionPacer.cs).
+[ExecutionPacer](../src/Besm6.Runtime/Execution/ExecutionPacer.cs).
 
 В проверенной серии original, один прогрев и пять замеров DH10000/MP3,
 максимальное абсолютное отклонение исполнительного времени от модельного
@@ -1291,7 +1291,7 @@ ProcessorException с пустым сообщением как сигнал за
 АЛУ до исключения переполнения; кадр может ещё не быть зафиксирован.
 Таким образом, точность требует сохранения порядка исключений и записи
 состояния, а не только конечного результата нормального пути.
-[ExecutionLoop](../src/Besm6.Runtime/Loading/ExecutionLoop.cs).
+[ExecutionLoop](../src/Besm6.Runtime/Execution/ExecutionLoop.cs).
 
 ### 4. ExecutionFrame: что устранено и что остаётся
 

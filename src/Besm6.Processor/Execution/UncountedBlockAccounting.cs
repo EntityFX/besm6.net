@@ -1,7 +1,7 @@
 using Besm6.Architecture.Isa;
 using System.Runtime.CompilerServices;
 
-namespace Besm6.Core;
+namespace Besm6.Processor.Execution;
 
 public sealed partial class InstructionExecutor
 {

@@ -1,12 +1,11 @@
 using Besm6.Processor.Diagnostics;
-using Besm6.Processor.Execution;
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.Numerics;
 using Besm6.Architecture.State;
 using Besm6.Processor.Cpu;
 
-namespace Besm6.Core;
+namespace Besm6.Processor.Execution;
 
 public sealed partial class InstructionExecutor
 {

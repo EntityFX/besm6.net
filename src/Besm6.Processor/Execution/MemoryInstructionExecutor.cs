@@ -4,10 +4,10 @@ using Besm6.Architecture.Numerics;
 using Besm6.Architecture.Supervisor;
 using Besm6.Processor.Arithmetic;
 using Besm6.Processor.Cpu;
-using Besm6.Processor.Execution;
 using Besm6.Processor.Supervisor;
+using Besm6.Processor.Memory;
 
-namespace Besm6.Core
+namespace Besm6.Processor.Execution
 {
     /// <summary>Исполняет короткие команды памяти и АЛУ 000–037.</summary>
     internal sealed partial class MemoryInstructionExecutor

@@ -1,6 +1,5 @@
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Cpu;
-using Besm6.Runtime.Extracodes;
 
 namespace Besm6.Runtime.Extracodes
 {
