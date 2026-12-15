@@ -5,6 +5,5 @@ public enum MachineRegisterAccess
 {
     ReadOnly,
     WriteOnly,
-    ReadWrite,
-    HostOnly
+    ReadWrite
 }

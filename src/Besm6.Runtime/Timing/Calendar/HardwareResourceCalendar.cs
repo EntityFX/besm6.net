@@ -4,10 +4,7 @@ public enum HardwareResourceKind
 {
     ControlUnit,
     ArithmeticUnit, // АУ — арифметическое устройство.
-    MemoryBank, // Банк МОЗУ — магнитного оперативного запоминающего устройства.
-    CommandBuffer,
-    WriteBuffer,
-    IoChannel
+    MemoryBank // Банк МОЗУ — магнитного оперативного запоминающего устройства.
 }
 public readonly record struct HardwareResource(HardwareResourceKind Kind, int Index = 0);
 public readonly record struct HardwareReservation(HardwareInstant Start, HardwareInstant Finish);

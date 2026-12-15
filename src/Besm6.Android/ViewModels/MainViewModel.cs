@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using Besm6.Android.Mvvm;
 using Besm6.Android.Services;
 using Besm6.Runtime.Configuration;
@@ -76,7 +75,6 @@ public sealed class MainViewModel : ObservableObject
     private RunSettings _settings = RunSettings.Default;
     private RegisterSnapshot? _snapshot;
     private RunOutcome? _lastOutcome;
-    private string[] _activeChannels = [];
     private int _speedIndex;
     private int _modelIndex;
     private string _instructionLimitText = string.Empty;
@@ -1020,28 +1018,6 @@ public sealed class MainViewModel : ObservableObject
         IsSearchOpen = false;
         PopupError = string.Empty;
     }
-
-    private string BuildActiveText()
-    {
-        if (_activeChannels.Length == 0) return string.Empty;
-        if (_activeChannels.Length == 1) return _deviceBuffer.Get(_activeChannels[0]);
-        var text = new StringBuilder();
-        foreach (string channel in _activeChannels)
-        {
-            if (text.Length > 0) text.Append("\n\n");
-            text.Append(ChannelTitle(channel)).Append('\n');
-            text.Append(_deviceBuffer.Get(channel));
-        }
-        return text.ToString();
-    }
-
-    private static string ChannelTitle(string channel) => channel switch
-    {
-        DeviceChannels.Watanabe => "WATANABE",
-        DeviceChannels.Calcomp => "CALCOMP",
-        DeviceChannels.Tektronix => "TEKTRONIX",
-        _ => channel.ToUpperInvariant(),
-    };
 
     private void OnOutputAppended(string channel, string text)
     {

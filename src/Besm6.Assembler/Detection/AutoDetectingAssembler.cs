@@ -5,7 +5,7 @@ namespace Besm6.Assembler.Detection;
 
 /// <summary>
 /// Ассемблер с автоматическим определением диалекта: принимает и английские,
-/// и русские мнемоники, сохраняя совместимое поведение прежнего ProgramAssembler.
+/// и русские мнемоники, сохраняя совместимое поведение прежнего API ассемблирования программ.
 /// </summary>
 public sealed class AutoDetectingAssembler : IBesm6Assembler
 {

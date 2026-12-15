@@ -369,7 +369,6 @@ public sealed class SupervisorControl : ISupervisorControl
     {
         if (!IsSupervisor) throw new ProcessorException("Illegal instruction: register access requires supervisor mode.");
     }
-    private ISupervisorIo RequireIo() => Io ?? throw new NotSupportedException("No supervisor register/device controller is attached.");
     private static NotSupportedException Unsupported(int register) => new($"Special modifier {register} is not implemented.");
     private static void ValidateRegister(int register)
     {

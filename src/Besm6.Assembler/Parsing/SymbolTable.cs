@@ -30,16 +30,5 @@ namespace Besm6.Assembler.Parsing
                     addr++;
             }
         }
-
-        internal bool TryResolve(string name, out int address)
-        {
-            if (_labels.TryGetValue(name, out int addr))
-            {
-                address = addr;
-                return true;
-            }
-            address = 0;
-            return false;
-        }
     }
 }
