@@ -121,7 +121,7 @@ internal static class TestSupport
         for (int index = 0; index < steps; index++)
             stopped = cpu.Step();
 
-        Assert.AreEqual(cpu.K, context.K, "K mismatch");
+        Assert.AreEqual(cpu.K, context.K, $"K mismatch cpuR={cpu.R} ctxR={context.R} cpuA={cpu.A.Value:X} ctxA={context.A:X} cpuY={cpu.Y.Value:X} ctxY={context.Y:X} cpuC={cpu.CActive}/{cpu.C} ctxC={context.CActive}/{context.C}");
         Assert.AreEqual(cpu.RightInstruction, context.IsRightHalf, "right-half mismatch");
         Assert.AreEqual(cpu.A.Value, context.A, "A mismatch");
         Assert.AreEqual(cpu.Y.Value, context.Y, "Y mismatch");

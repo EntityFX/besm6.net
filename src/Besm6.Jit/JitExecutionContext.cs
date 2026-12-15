@@ -44,6 +44,12 @@ public sealed class JitExecutionContext
     /// <summary>Memory view used by runtime helpers and block validation.</summary>
     public IJitMemory Memory { get; set; }
 
+    // Snapshot of active memory-watch targets (uint.MaxValue when inactive); checked
+    // with one comparison in LoadWord/StoreWord to preserve batching watch semantics.
+    public uint WatchedLoadAddress = uint.MaxValue;
+    public uint WatchedStoreAddress = uint.MaxValue;
+    public Action<uint, int>? MemoryWatchCheck;
+
     /// <summary>Prepares bookkeeping before a generated block runs.</summary>
     public void PrepareBlock(JitBlockPlan plan, IJitMemory memory)
     {

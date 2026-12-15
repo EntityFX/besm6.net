@@ -42,7 +42,7 @@ public sealed class JitBlockBuilderTests
     public void StopsBeforeUnsupportedInstructionAndRejectsEmptyBlocks()
     {
         var core = new CoreMemory();
-        TestSupport.WriteWord(core, 20, TestSupport.Long(Opcode.Vtm, 1, 5), TestSupport.Short(Opcode.APlusX, 2, 1));
+        TestSupport.WriteWord(core, 20, TestSupport.Long(Opcode.Vtm, 1, 5), TestSupport.Short(Opcode.Mod, 2, 1));
         var memory = new CoreMemoryJitMemory(core);
         var builder = new JitBlockBuilder();
 

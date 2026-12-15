@@ -10,16 +10,16 @@ public enum JitRunOutcome
 }
 
 /// <summary>Side-project runner; never required by the existing interpreter path.</summary>
-public sealed record JitRunResult(
+public readonly record struct JitRunResult(
     JitRunOutcome Outcome,
     CompiledJitBlock? Block,
     int InstructionsCompleted,
     int ExitCode);
 
 /// <summary>
-/// Safe execution wrapper: returns Fallback whenever no valid compiled block exists
-/// or the current CPU state cannot use it (for example CActive is armed). The caller
-/// remains responsible for the interpreter fallback and for recording hotness.
+/// Safe execution wrapper: returns Fallback whenever no valid compiled block exists.
+/// The caller remains responsible for the interpreter fallback and for recording
+/// hotness. C-active address modification is supported inside generated blocks.
 /// </summary>
 public sealed class JitBlockRunner
 {
@@ -43,12 +43,29 @@ public sealed class JitBlockRunner
         if (maxInstructions < 0)
             throw new ArgumentOutOfRangeException(nameof(maxInstructions));
 
-        if (context.CActive)
-            return new JitRunResult(JitRunOutcome.Fallback, null, 0, 0);
         if (context.K != key.NormalizedAddress || context.IsRightHalf != key.RightHalf)
             return new JitRunResult(JitRunOutcome.Fallback, null, 0, 0);
 
         if (!_cache.TryGetCompiled(key, memory, out CompiledJitBlock? block))
+            return new JitRunResult(JitRunOutcome.Fallback, null, 0, 0);
+
+        return TryRunCompiled(key, block, context, memory, maxInstructions);
+    }
+
+    /// <summary>Runs a block already resolved by the caller (trusted cache path).</summary>
+    public JitRunResult TryRunCompiled(
+        JitBlockKey key,
+        CompiledJitBlock block,
+        JitExecutionContext context,
+        IJitMemory memory,
+        int maxInstructions = int.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(memory);
+        if (maxInstructions < 0)
+            throw new ArgumentOutOfRangeException(nameof(maxInstructions));
+        if (context.K != key.NormalizedAddress || context.IsRightHalf != key.RightHalf)
             return new JitRunResult(JitRunOutcome.Fallback, null, 0, 0);
 
         JitBlockPlan plan = block.Plan;

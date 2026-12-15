@@ -17,6 +17,10 @@ namespace Besm6.Processor.Memory
         
         public int Size => _words.Length;
 
+        // Opt-in side JIT write notification (for code invalidation). Null by default:
+        // existing execution pays only a null check on stores.
+        internal Action<uint, int>? WriteObserver { get; set; }
+
         public CoreMemory(uint size = 32768)
         {
             if (size < 0) throw new ArgumentException("Size cannot be negative");
@@ -42,6 +46,7 @@ namespace Besm6.Processor.Memory
             if (address >= (uint)words.Length)
                 ThrowAccessViolation(address);
             words[address] = word;
+            WriteObserver?.Invoke(address, 1);
         }
 
         [DoesNotReturn]

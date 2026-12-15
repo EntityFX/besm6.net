@@ -1,122 +1,129 @@
 # Besm6.Jit — opt-in side JIT infrastructure (PoC)
 
-Статус: **экспериментальный боковой проект**. Он не подключён к горячему пути
-`Besm6.Processor`/`Besm6.Runtime` и не меняет поведение существующих сборок.
-Интерпретатор остаётся основным и эталонным путём; любой отказ JIT/backend'а
-означает безопасный возврат на интерпретатор.
+Статус: **экспериментальный боковой проект**. По умолчанию он выключен:
+`Processor.GuestJitHook` равен `null`, интерпретатор остаётся основным и
+эталонным путём. JIT включается только явно (например, `WhetstoneJitProbe`
+или собственным кодом через `JitProcessorHook.Attach`); любой отказ
+backend'а/неподдерживаемая форма означает безопасный возврат на интерпретатор.
 
 ## Что уже есть
 
 - **Контракт памяти** — `IJitMemory : IMemory`; адаптер `CoreMemoryJitMemory`
-  для существующей `CoreMemory` (`Integration/CoreMemoryJitMemory.cs`).
+  для существующей `CoreMemory`.
 - **Контракт состояния** — `JitExecutionContext` с полями, соответствующими
-  подмножеству `ProcessorState`: `K`, `A`, `Y`, `M[16]`, `R`, `C`, `CActive`,
-  `IsRightHalf`, `EffectiveAddress`, `StackCorrection`, `InterceptCount/Address`,
-  а также учёт `CompletedInstructionsInBlock`, `Stopped`, `CodeModified`.
+  `ProcessorState` (`K`, `A`, `Y`, `M[16]`, `R`, `C`, `CActive`, `IsRightHalf`,
+  `EffectiveAddress`, `StackCorrection`, `InterceptCount/Address`), плюс
+  книппинг блока, учёт выполненных инструкций, `Stopped`, `CodeModified` и
+  снимок активного memory-watchpoint.
 - **Построитель блоков** — `JitBlockBuilder`:
   - ключ блока `JitBlockKey(Address, RightHalf, Profile)`;
   - прямолинейный блок до терминатора/неподдерживаемой инструкции/лимита
     инструкций (по умолчанию 32);
-  - вычисляет покрываемый диапазон слов и FNV-1a `Fingerprint`.
-  - узкое поддерживаемое подмножество: `XTA`, `ATX`, `VTM`, `UTM`, `UJ`, `VJM`,
-    `VZM`, `V1M`, `VLM`, `NTR`, `ATI`, `ITA`, `MTJ`, `JPLUSM`, `STOP`.
+  - диапазон слов кода и FNV-1a `Fingerprint`;
+  - поддерживается весь стандартный набор hosted Dubna (кроме
+    привилегированных/нелегальных `Mod/Ext/Op33/Op46/Op47/Ij` и экстракодов,
+    перед которыми блок заканчивается и работает интерпретатор):
+    `Xta/Atx/Stx/Xts/Its/Sti`, арифметика `APlusX/AMinusX/XMinusA/Amx/AMulX/ADivX/Avx`,
+    логика `Aax/Aex/Aox/Apx/Aux/Arx/Acx/Anx`, экспоненты/сдвиги
+    `EPlusX/EMinusX/EPlusN/EMinusN/Asx/Asn`, `Xtr/Rte/Yta/Ntr`,
+    индексные `Ati/Ita/Mtj/JPlusM`, `Vtm/Utm/Utc/Wtc`, переходы
+    `Uza/U1a/Uj/Vjm/Vzm/V1m/Op36/Vlm`, `Stop`.
+- **Общие helper’ы семантики** — `JitRuntime` использует существующие
+  `AdditiveOperations`/`MultiplicativeOperations`/`LogicalArithmeticOperations`
+  для точной арифметики, сохраняет `C`-модификацию адреса, стековую коррекцию,
+  правила нулевого адреса, режимы `R`, самозапись (`CodeModified`) и активные
+  memory-watchpoint’ы (при `MemoryWatchpointBatchingEnabled`).
 - **Кэш и горячесть** — `JitBlockCache`:
   - порог `CompileThreshold` (по умолчанию 4096), лимит инструкций/блоков;
-  - content-addressed проверка `Fingerprint` при каждом `TryGetCompiled`
-    (ловит даже «тихие» внешние записи в память);
-  - `InvalidateRange`/`InvalidateAll`/`Invalidate` для явных уведомлений о записи;
+  - прямое индексирование по `(address, rightHalf)` (65536 слотов) для
+    быстрого lookup и горячести; для нестандартного `Profile` — словарь;
+  - content-addressed проверка `Fingerprint` в `TryGetCompiled` (ловит «тихие»
+    внешние записи);
+  - `TryGetCompiledTrusted` для пути с уведомлениями о записи;
+  - инвалидация по 32K-битной карте слов + спискам блоков на слово
+    (`InvalidateRange`, `InvalidateAll`, `Invalidate`);
   - negative cache для неподдерживаемых PC, сбрасываемый при изменении кода;
-  - перехват исключений backend'а и возврат `CompilationFailed`/`Fallback`;
-  - статистика `JitCacheStats`.
-- **Безопасный runner** — `JitBlockRunner.TryRun`:
-  - возвращает `Fallback`, если блока нет, он невалиден, `CActive` вооружён или
-    не хватает бюджета инструкций;
-  - при `CodeModified` (запись затронула код текущего блока) инвалидирует
-    пересекающийся диапазон и возвращает управление вызывающему коду, чтобы
-    интерпретатор продолжил с актуальной памяти.
+  - перехват исключений backend’а и возврат `CompilationFailed`/`Fallback`;
+  - статистика `JitCacheStats`, включая `CompileMilliseconds`.
+- **Безопасный runner** — `JitBlockRunner.TryRun/TryRunCompiled`:
+  - `Fallback` при отсутствии валидного блока/несовпадении ключа/бюджета;
+  - `CodeModified` при записи в код текущего блока с немедленным возвратом
+    в диспетчер и инвалидацией пересекающегося диапазона;
+  - `Stopped` для `STOP`.
 - **Эмиттер/backend** — `IJitBackend`, `IJitEmitter`, `DynamicMethodEmitter`,
-  `JitIlEmitter`, `ReflectionEmitBackend` (live `DynamicMethod`, `skipVisibility`).
-  Логика lowering'а отделена от backend'а, чтобы позже добавить persistable
-  backend (например, Cecil или AssemblyBuilder-кэш).
-- **Интеграционный мост** — `ProcessorJitBridge.Capture/ApplyPublicState`:
-  показывает отображение состояния `Processor` на `JitExecutionContext`
-  через публичный API. Для правой половины и незавершённой `StackCorrection`
-  требуется будущий внутренний hook в `Processor` — сейчас эти случаи явно
-  отклоняются, а не теряются молча.
-- **Дифференциальные тесты** — `tests/Besm6.Jit.Tests`: сравнение с реальным
-  `Processor.Step()` по регистрам, памяти, STOP, самозаписи, ветвлениям,
-  стековым операциям, ошибкам backend'а и случайным последовательностям.
+  `JitIlEmitter`, `ReflectionEmitBackend` (live `DynamicMethod`,
+  `skipVisibility`). Логика lowering’а отделена от backend’а, чтобы позже
+  добавить persistable backend (Cecil/AssemblyBuilder-кэш).
+- **Интеграционный hook** — `JitProcessorHook` реализует
+  `IGuestJitHook` и подключается к необязательному
+  `Processor.GuestJitHook`, который вызывается только из
+  `InstructionExecutor.ExecuteUnobservedBlock`. При `null` (по умолчанию)
+  горячий путь интерпретатора не содержит проверки hook’а на каждой
+  инструкции. Hook синхронизирует `ProcessorState` на границе блока, обновляет
+  `InstructionAccounting` (такты/инструкции) по фактически выполненному префиксу
+  блока, сохраняет `STOP`, исключения, `CodeModified` и memory-watchpoint
+  abort’ы; при исключении/abort’е аккаунтинг оставляет тот же pending-контракт,
+  что и интерпретатор.
+- **Дифференциальные тесты** — `tests/Besm6.Jit.Tests` (32 теста): сравнение
+  с реальным `Processor` по регистрам, памяти, STOP, самозаписи, ветвлениям,
+  стековым/индексным операциям, всем новым арифметическим/логическим/сдвиговым
+  командам, `Utc/Wtc`, условным переходам `Uza/U1a` во всех режимах, ошибкам
+  деления/переполнения, fallback’ам backend’а, а также интеграционные тесты
+  `JitProcessorHook` (цикл и memory-watchpoint abort с аккаунтингом).
 
-## Как устроен PoC-вызов
+## Whetstone probe
 
-Сейчас JIT включается только явно кодом-потребителем (например, будущим
-экспериментальным диспетчером или тестом):
+Добавлен отдельный инструмент `tools/WhetstoneJitProbe` (opt-in):
 
-```csharp
-var cache = new JitBlockCache(new ReflectionEmitBackend(),
-    new JitCacheOptions { CompileThreshold = 4096 });
-var runner = new JitBlockRunner(cache);
-var key = new JitBlockKey(cpu.K, cpu.RightInstruction, "dubna-core");
-JitExecutionContext context = ProcessorJitBridge.Capture(cpu, jitMemory);
+```powershell
+# Интерпретатор (эталон)
+dotnet tools/WhetstoneJitProbe/bin/Release/net8.0/WhetstoneJitProbe.dll `
+  --deck examples/whetstone-longbottom-forex.dub --limit 0 --speed max `
+  --output scratch/whet-interp.txt
 
-// На промахе кэша вызывающий код остаётся на интерпретаторе и учитывает горячесть:
-if (!cache.TryGetCompiled(key, jitMemory, out _))
-{
-    cache.Observe(key, jitMemory);
-    // interpreter fallback...
-}
-else
-{
-    JitRunResult result = runner.TryRun(key, context, jitMemory);
-    // если result.Outcome == Fallback — выполнить обычный Processor.Step()
-}
+# JIT (opt-in; threshold подобран на Whetstone, см. ниже)
+dotnet tools/WhetstoneJitProbe/bin/Release/net8.0/WhetstoneJitProbe.dll `
+  --deck examples/whetstone-longbottom-forex.dub --jit --threshold 16384 `
+  --limit 0 --speed max --output scratch/whet-jit.txt
 ```
 
-В существующих проектах нет ни одной ссылки на `Besm6.Jit`; горячий путь
-`ExecuteUnobservedBlock` не изменён.
+Probe включает `Config.MemoryWatchpointBatching` для JIT-варианта (hosted
+FOREX вооружает memory-watch через E67; batching сохраняет проверки watch’ей в
+JIT-helper’ах), печатает JSON со статистикой (`wallSeconds`,
+`completedInstructions`, `modelCycles`, `memorySha256`, `jit.*`:
+`jitBlocksExecuted`, `jitInstructionsExecuted`, `fallbackAttempts`,
+`compilations`, `invalidations`, `compileMilliseconds` и т. д.) и сохраняет
+полный гостевой вывод в `--output`.
+
+Примерные результаты на текущем хосте (Release, полный
+`whetstone-longbottom-forex.dub`, 105 244 041 инструкция, `--speed max`,
+`--guest-clock`): интерпретатор ~9.6 с (стат. время), JIT с порогом 16384 —
+~5.0 с, то есть ~1.9× ускорение при совпадающих выводе, `modelCycles`,
+`memorySha256` и финальном состоянии. Порог сильно влияет на результат:
+слишком низкий порог компилирует холодный код FOREX и замедляет прогон
+(см. отчёт).
 
 ## Семантические границы PoC
 
-- JIT-блок исполняется только при `CActive == false` (команды `WTC/UTC`,
-  меняющие модификатор адреса, пока не входят в поддерживаемое подмножество).
-- Блок заканчивается перед первой неподдерживаемой инструкцией и на любом
-  управляющем переходе/`STOP`; условные переходы пока являются терминаторами
-  блока (без суперблоков/трейсов).
-- Запись в слово, входящее в диапазон слов текущего блока, выставляет
-  `CodeModified`; блок немедленно возвращается в диспетчер, не исполняя
-  оставшиеся «запечённые» инструкции. После этого запись/повторный lookup
-  инвалидируют старый план, и новый блок строится по актуальным битам памяти.
-- `Original`/трассировка/watchpoints/accounting/extracode-хуки в PoC не
-  поддерживаются — при будущей интеграции они должны либо отключать JIT, либо
-  сохранять точные наблюдательные вызовы; сейчас JIT просто не подключён к
-  этим путям.
-- `Profile` в ключе разделяет режимы; сейчас поддерживается только hosted
-  Dubna/CoreMemory-семантика. `MappedMemoryBackend`, supervisor, buffered
-  memory, hardware-модель и hardware-таймлайн не входят в PoC.
-
-## Что осталось для следующего шага
-
-1. Явный opt-in hook в `Processor`/`InstructionExecutor.ExecuteUnobservedBlock`
-   (например, флаг/настройка, по умолчанию выключено), копирование
-   `ProcessorState` в/из `JitExecutionContext` на границах блока, включая
-   `IsRightHalf` и `StackCorrection`.
-2. Быстрая проверка валидности кода без полного хеширования на каждом lookup:
-   версия/битовая карта страниц/слов в `CoreMemory` + уведомления о записи;
-   сейчас fingerprint пересчитывается при каждом `TryGetCompiled` (просто и
-   надёжно для PoC).
-3. Суперблоки/трейсы циклов и цепочки блоков; расширение набора инструкций
-   (АЛУ через общие `Evaluate*` helper'ы, `WTC/UTC`, условные переходы внутри
-   блока).
-4. Учёт `InstructionAccounting`, наблюдателей и диагностики: либо отключение
-   JIT при их наличии, либо точное обновление тактов/счётчиков в сгенерированном
-   коде.
-5. Опциональный persistable-кэш (Cecil/IL-формат) и замеры производительности
-   на Dhrystone/MP-MFLOPS/ModeBenchmark; до этого JIT не должен включаться по
-   умолчанию.
+- JIT поддерживает hosted Dubna + точный `CoreMemory`; supervisor/mapped
+  memory, buffered memory и hardware-режим не входят в PoC.
+- Блок заканчивается на любом управляющем переходе/`STOP`; суперблоки,
+  loop traces, цепочки блоков и persistable-кэш ещё не реализованы.
+- Пока поддерживается прямолинейное исполнение блоков; при `CodeModified`
+  блок завершается сразу после записавшей инструкции, кэш инвалидируется,
+  дальнейшее исполнение продолжается через перехват/перекомпиляцию.
+- `original`/трассировка/наблюдатели/prepared-instruction lease не
+  поддерживаются hook’ом (при их наличии hook не вызывается существующим
+  `CanExecuteUnobservedBlock`/условиями пути); JIT оптимизирован для `max`/
+  `virtual` hosted-режима.
+- `InstructionAccounting` обновляется по фактически выполненному префиксу
+  блока; для `ProcessorInstructionAccounting` используется быстрый путь
+  `AccountInstructions`, для произвольной сессии — `Begin/Complete`.
 
 ## Проверки
 
 ```powershell
-dotnet build src/Besm6.Jit/Besm6.Jit.csproj -c Release
+dotnet build Besm6.sln -c Release
 dotnet test tests/Besm6.Jit.Tests/Besm6.Jit.Tests.csproj -c Release
+dotnet test Besm6.sln -c Release --no-build
 ```

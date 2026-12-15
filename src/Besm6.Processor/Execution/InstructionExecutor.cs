@@ -233,6 +233,82 @@ namespace Besm6.Processor.Execution
             ref ulong tick, ref TAccounting accounting) where TAccounting : struct, IBlockAccounting
         {
             EnsureNoPreparedInstruction();
+            IGuestJitHook? guestJit = _processor.GuestJitHook;
+            if (guestJit is null)
+                return ExecuteUnobservedBlockInterpreter(count, ref completed, ref tick, ref accounting);
+
+            var state = _state;
+            var cache = _decodeCache;
+            int executedCount = 0;
+            while (executedCount < count)
+            {
+                int jitExecuted = _processor.TryExecuteGuestJit(
+                    guestJit, count - executedCount, ref completed, ref tick,
+                    out bool jitStopped, out bool jitStopRequested);
+                if (jitExecuted > 0)
+                {
+                    executedCount += jitExecuted;
+                    if (jitStopped) return true;
+                    if (jitStopRequested) return false;
+                    continue;
+                }
+                if (jitStopped) return true;
+                if (jitStopRequested) return false;
+
+                state.StackCorrection = 0;
+                state.K = ArchitectureConstants.NormalizeAddress(state.K);
+                ulong rawWord = _memory.MemFetch(state.K, state.IsRightHalf);
+                uint raw = (state.IsRightHalf ? (uint)rawWord : (uint)(rawWord >> 24)) & 0xFF_FFFFu;
+                DecodedInstruction instruction;
+                if (cache is not null)
+                {
+                    ref CachedInstruction entry = ref cache[(state.K << 1) | (state.IsRightHalf ? 1u : 0u)];
+                    uint tag = raw + 1;
+                    if (entry.Tag != tag)
+                    {
+                        entry.Instruction = InstructionCodec.DecodeHalf(raw);
+                        entry.Tag = tag;
+                    }
+                    instruction = entry.Instruction;
+                }
+                else
+                    instruction = InstructionCodec.DecodeHalf(raw);
+
+                // No instruction has started yet. Execute the callback-capable
+                // command using the ordinary path, including its fetch.
+                if (ExtracodeInstructionExecutor.CanExecute(instruction.Opcode))
+                    return false;
+
+                state.RawInstruction = raw;
+                var frame = new ExecutionFrame
+                {
+                    Instruction = instruction,
+                    Address = instruction.Address,
+                    EffectiveAddress = state.EffectiveAddress,
+                    A = state.A.Value,
+                    Y = state.Y.Value,
+                };
+                accounting.Begin(instruction.Opcode);
+                AdvanceInstructionHalf();
+                frame.Address = ModifiedInstructionAddress(frame.Address);
+                InstructionOutcome outcome = Dispatch(ref frame);
+                FinalizeInstruction(ref frame, updateRegistersAndModification: true, observe: false);
+                accounting.Complete();
+                tick++;
+                completed++;
+                executedCount++;
+                if (outcome == InstructionOutcome.Stop) return true;
+                if (_processor.UnobservedBlockStop?.Invoke(tick) == true) return false;
+                if (accounting.AtCycleLimit) return false;
+            }
+            return false;
+        }
+
+        // Default reference fast path: identical to the original loop, with no
+        // per-instruction JIT hook check when no opt-in hook is attached.
+        private bool ExecuteUnobservedBlockInterpreter<TAccounting>(int count, ref long completed,
+            ref ulong tick, ref TAccounting accounting) where TAccounting : struct, IBlockAccounting
+        {
             var state = _state;
             var cache = _decodeCache;
             for (int i = 0; i < count; i++)
@@ -256,8 +332,6 @@ namespace Besm6.Processor.Execution
                 else
                     instruction = InstructionCodec.DecodeHalf(raw);
 
-                // No instruction has started yet. Execute the callback-capable
-                // command using the ordinary path, including its fetch.
                 if (ExtracodeInstructionExecutor.CanExecute(instruction.Opcode))
                     return false;
 

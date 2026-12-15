@@ -20,6 +20,8 @@ namespace Besm6.Processor.Memory
         private readonly IInstructionMemory? _instructionMemory;
         private readonly bool _allowZeroInstructionAddress;
         internal bool IsPlainCoreMemory { get; }
+        internal CoreMemory? PlainCoreMemory => _coreMemory;
+        internal int MemorySize => _memory.Size;
         internal MappedMemoryBackend? MappedBackend => _memory as MappedMemoryBackend;
 
         internal ProcessorMemoryAccess(ProcessorDebugWatch debugWatch, IOperandMemory memory, bool allowZeroInstructionAddress = false)

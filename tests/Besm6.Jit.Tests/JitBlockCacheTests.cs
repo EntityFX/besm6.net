@@ -89,7 +89,7 @@ public sealed class JitBlockCacheTests
     public void UnsupportedNegativeEntryIsResetWhenCodeChanges()
     {
         var core = new CoreMemory();
-        TestSupport.WriteWord(core, 30, TestSupport.Short(Opcode.APlusX, 1, 2), TestSupport.Long(Opcode.Stop, 0, 0));
+        TestSupport.WriteWord(core, 30, TestSupport.Short(Opcode.Mod, 1, 2), TestSupport.Long(Opcode.Stop, 0, 0));
         var memory = new CoreMemoryJitMemory(core);
         var cache = new JitBlockCache(new ReflectionEmitBackend(), new JitCacheOptions { CompileThreshold = 1 });
         var key = new JitBlockKey(30, false, TestSupport.Profile);

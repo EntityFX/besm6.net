@@ -22,13 +22,21 @@ public sealed class JitBlockBuilder
     public int MaxInstructions { get; }
 
     public static bool IsSupported(Opcode opcode) => opcode is
-        Opcode.Atx or Opcode.Xta or Opcode.Ntr or
-        Opcode.Ati or Opcode.Ita or Opcode.Mtj or Opcode.JPlusM or
-        Opcode.Vtm or Opcode.Utm or Opcode.Uj or Opcode.Vjm or
-        Opcode.Vzm or Opcode.V1m or Opcode.Vlm or Opcode.Stop;
+        Opcode.Atx or Opcode.Stx or Opcode.Xts or
+        Opcode.APlusX or Opcode.AMinusX or Opcode.XMinusA or Opcode.Amx or
+        Opcode.Xta or Opcode.Aax or Opcode.Aex or Opcode.Arx or Opcode.Avx or
+        Opcode.Aox or Opcode.ADivX or Opcode.AMulX or Opcode.Apx or Opcode.Aux or
+        Opcode.Acx or Opcode.Anx or Opcode.EPlusX or Opcode.EMinusX or Opcode.Asx or
+        Opcode.Xtr or Opcode.Rte or Opcode.Yta or Opcode.EPlusN or Opcode.EMinusN or
+        Opcode.Asn or Opcode.Ntr or
+        Opcode.Ati or Opcode.Sti or Opcode.Ita or Opcode.Its or Opcode.Mtj or Opcode.JPlusM or
+        Opcode.Utc or Opcode.Wtc or Opcode.Vtm or Opcode.Utm or
+        Opcode.Uza or Opcode.U1a or Opcode.Uj or Opcode.Vjm or Opcode.Stop or
+        Opcode.Vzm or Opcode.V1m or Opcode.Op36 or Opcode.Vlm;
 
     public static bool IsTerminator(Opcode opcode) => opcode is
-        Opcode.Uj or Opcode.Vjm or Opcode.Vzm or Opcode.V1m or Opcode.Vlm or Opcode.Stop;
+        Opcode.Uza or Opcode.U1a or Opcode.Uj or Opcode.Vjm or Opcode.Stop or
+        Opcode.Vzm or Opcode.V1m or Opcode.Op36 or Opcode.Vlm;
 
     public JitBlockPlan? Build(JitBlockKey key, IJitMemory memory)
     {

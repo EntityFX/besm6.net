@@ -1,3 +1,5 @@
+using Besm6.Architecture.Isa;
+
 namespace Besm6.Jit;
 
 /// <summary>
@@ -20,6 +22,10 @@ public sealed class JitBlockPlan
             throw new ArgumentException("A block plan must contain at least one instruction.", nameof(instructions));
         Key = key;
         Instructions = instructions;
+        var opcodes = new Opcode[instructions.Length];
+        for (int index = 0; index < instructions.Length; index++)
+            opcodes[index] = instructions[index].Opcode;
+        Opcodes = opcodes;
         WordStart = wordStart;
         WordEndExclusive = wordEndExclusive;
         Fingerprint = fingerprint;
@@ -29,6 +35,8 @@ public sealed class JitBlockPlan
 
     public JitBlockKey Key { get; }
     public IReadOnlyList<JitInstruction> Instructions { get; }
+    /// <summary>Opcodes in straight-line execution order, used for exact accounting.</summary>
+    public Opcode[] Opcodes { get; }
     public uint WordStart { get; }
     public uint WordEndExclusive { get; }
     public ulong Fingerprint { get; }

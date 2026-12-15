@@ -13,6 +13,14 @@ internal interface IInstructionHost
     Action<uint, bool, uint, uint>? TraceInstruction { get; }
     Func<ulong, bool>? UnobservedBlockStop { get; }
     IProcessorInstructionAccounting? InstructionAccounting { get; }
+    IGuestJitHook? GuestJitHook => null;
+    int TryExecuteGuestJit(IGuestJitHook hook, int maxInstructions, ref long completed,
+        ref ulong tick, out bool stopped, out bool stopRequested)
+    {
+        stopped = false;
+        stopRequested = false;
+        return 0;
+    }
     void CanonPre(ulong word, uint rk, DecodedInstruction instruction);
     void CanonPost(uint k, bool right);
     void CancelInstructionTrace();

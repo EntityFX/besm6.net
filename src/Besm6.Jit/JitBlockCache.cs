@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Besm6.Jit;
@@ -7,7 +8,8 @@ public sealed class JitCacheOptions
 {
     public int CompileThreshold { get; init; } = 4096;
     public int MaxBlockInstructions { get; init; } = JitBlockBuilder.DefaultMaxInstructions;
-    public int MaxCachedBlocks { get; init; } = 4096;
+    public int MaxCachedBlocks { get; init; } = 8192;
+    public string Profile { get; init; } = "dubna-core";
 
     public void Validate()
     {
@@ -17,6 +19,8 @@ public sealed class JitCacheOptions
             throw new ArgumentOutOfRangeException(nameof(MaxBlockInstructions));
         if (MaxCachedBlocks < 1)
             throw new ArgumentOutOfRangeException(nameof(MaxCachedBlocks));
+        if (string.IsNullOrEmpty(Profile))
+            throw new ArgumentException("Profile must be non-empty.", nameof(Profile));
     }
 }
 
@@ -39,6 +43,8 @@ public sealed class JitCacheStats
     public long Invalidations { get; internal set; }
     public long Unsupported { get; internal set; }
     public long CompilationFailures { get; internal set; }
+    public long CompileTicks { get; internal set; }
+    public double CompileMilliseconds => CompileTicks * 1000.0 / Stopwatch.Frequency;
 }
 
 /// <summary>
@@ -48,14 +54,24 @@ public sealed class JitCacheStats
 /// </summary>
 public sealed class JitBlockCache
 {
+    private const int GuestWordCount = 32768;
+    private const int BitWordCount = (GuestWordCount + 63) / 64;
+    private const int SlotCount = 1 << 16;
+
     private readonly IJitBackend _backend;
     private readonly JitBlockBuilder _builder;
     private readonly JitCacheOptions _options;
-    private readonly Dictionary<JitBlockKey, Entry> _entries = new();
+    private readonly Entry?[] _slotEntries = new Entry?[SlotCount];
+    private readonly Dictionary<JitBlockKey, Entry> _otherProfileEntries = new();
+    private readonly ulong[] _codeWordBits = new ulong[BitWordCount];
+    private readonly List<JitBlockKey>?[] _wordBlocks = new List<JitBlockKey>?[GuestWordCount];
     private long _useSequence;
+    private int _entryCount;
+    private int _compiledCount;
 
     private sealed class Entry
     {
+        public JitBlockKey Key;
         public int Observations;
         public CompiledJitBlock? Compiled;
         public bool Unsupported;
@@ -75,7 +91,7 @@ public sealed class JitBlockCache
 
     public JitCacheOptions Options => _options;
     public JitCacheStats Stats { get; } = new();
-    public int EntryCount => _entries.Count;
+    public int EntryCount => _entryCount;
 
     /// <summary>
     /// Returns a compiled block only when it is present and its code range still
@@ -86,7 +102,8 @@ public sealed class JitBlockCache
         ArgumentNullException.ThrowIfNull(memory);
         block = null;
         Stats.Lookups++;
-        if (!_entries.TryGetValue(key, out Entry? entry) || entry.Compiled is null)
+        Entry? entry = GetEntry(key);
+        if (entry?.Compiled is null)
         {
             Stats.Misses++;
             return false;
@@ -96,12 +113,33 @@ public sealed class JitBlockCache
         ulong current = JitCodeFingerprint.Compute(memory, plan.WordStart, plan.WordEndExclusive);
         if (current != plan.Fingerprint)
         {
-            _entries.Remove(key);
+            RemoveEntry(key);
             Stats.Invalidations++;
             Stats.Misses++;
             return false;
         }
 
+        entry.LastUsed = ++_useSequence;
+        Stats.Hits++;
+        block = entry.Compiled;
+        return true;
+    }
+
+    /// <summary>
+    /// Fast path for callers that maintain an external write notification source
+    /// (for example CoreMemory.WriteObserver + InvalidateRange). No content hash
+    /// is computed per lookup.
+    /// </summary>
+    public bool TryGetCompiledTrusted(JitBlockKey key, [NotNullWhen(true)] out CompiledJitBlock? block)
+    {
+        block = null;
+        Stats.Lookups++;
+        Entry? entry = GetEntry(key);
+        if (entry?.Compiled is null)
+        {
+            Stats.Misses++;
+            return false;
+        }
         entry.LastUsed = ++_useSequence;
         Stats.Hits++;
         block = entry.Compiled;
@@ -118,11 +156,12 @@ public sealed class JitBlockCache
         ArgumentNullException.ThrowIfNull(memory);
         Stats.Observations++;
 
-        if (!_entries.TryGetValue(key, out Entry? entry))
+        Entry? entry = GetEntry(key);
+        if (entry is null)
         {
             uint start = key.NormalizedAddress;
-            entry = new Entry { RangeStart = start, RangeEndExclusive = start + 1 };
-            _entries[key] = entry;
+            entry = NewEntry(key, start, start + 1);
+            SetEntry(key, entry);
         }
         else if (entry.Compiled is not null)
         {
@@ -134,27 +173,29 @@ public sealed class JitBlockCache
                 return JitObserveOutcome.Compiled;
             }
             Stats.Invalidations++;
-            entry = new Entry
-            {
-                RangeStart = existingPlan.WordStart,
-                RangeEndExclusive = existingPlan.WordEndExclusive,
-            };
-            _entries[key] = entry;
+            uint oldStart = existingPlan.WordStart;
+            uint oldEnd = existingPlan.WordEndExclusive;
+            RemoveEntry(key);
+            entry = NewEntry(key, oldStart, oldEnd);
+            SetEntry(key, entry);
         }
         else if (entry.Unsupported)
         {
             ulong current = TryComputeRange(memory, entry.RangeStart, entry.RangeEndExclusive);
             if (current == entry.Fingerprint)
                 return JitObserveOutcome.Unsupported;
-            entry = new Entry { RangeStart = entry.RangeStart, RangeEndExclusive = entry.RangeEndExclusive };
-            _entries[key] = entry;
+            uint oldStart = entry.RangeStart;
+            uint oldEnd = entry.RangeEndExclusive;
+            RemoveEntry(key);
+            entry = NewEntry(key, oldStart, oldEnd);
+            SetEntry(key, entry);
         }
 
         entry.Observations++;
         if (entry.Observations < _options.CompileThreshold)
             return JitObserveOutcome.Warming;
 
-        if (CountCompiledBlocks() >= _options.MaxCachedBlocks)
+        if (_compiledCount >= _options.MaxCachedBlocks)
             EvictLeastRecentlyUsedCompiled();
 
         JitBlockPlan? plan = _builder.Build(key, memory);
@@ -168,6 +209,7 @@ public sealed class JitBlockCache
             return JitObserveOutcome.Unsupported;
         }
 
+        long started = Stopwatch.GetTimestamp();
         CompiledJitBlock? compiled;
         try
         {
@@ -178,6 +220,7 @@ public sealed class JitBlockCache
             // A broken/unavailable backend must never break the emulator.
             compiled = null;
         }
+        Stats.CompileTicks += Stopwatch.GetTimestamp() - started;
 
         if (compiled is null)
         {
@@ -195,6 +238,8 @@ public sealed class JitBlockCache
         entry.RangeEndExclusive = plan.WordEndExclusive;
         entry.Fingerprint = plan.Fingerprint;
         entry.LastUsed = ++_useSequence;
+        RegisterEntryWords(key, entry);
+        _compiledCount++;
         Stats.Compilations++;
         return JitObserveOutcome.Compiled;
     }
@@ -202,7 +247,7 @@ public sealed class JitBlockCache
     /// <summary>Removes one entry, returning true when it existed.</summary>
     public bool Invalidate(JitBlockKey key)
     {
-        if (!_entries.Remove(key))
+        if (!RemoveEntry(key))
             return false;
         Stats.Invalidations++;
         return true;
@@ -210,7 +255,7 @@ public sealed class JitBlockCache
 
     /// <summary>
     /// Explicit write notification: drops entries whose code range intersects the
-    /// written word range. Overlapping and non-overlapping ranges are handled alike.
+    /// written word range. A 32K-word bitmap makes ordinary data writes one branch.
     /// </summary>
     public int InvalidateRange(uint address, int wordCount = 1)
     {
@@ -218,45 +263,152 @@ public sealed class JitBlockCache
             wordCount = 1;
         uint start = address & 0x7FFF;
         ulong end = (ulong)start + (ulong)wordCount;
-        var stale = new List<JitBlockKey>();
-        foreach (KeyValuePair<JitBlockKey, Entry> pair in _entries)
+        List<JitBlockKey>? stale = null;
+        for (uint word = start; word < end && word < GuestWordCount; word++)
         {
-            Entry entry = pair.Value;
-            uint entryStart = entry.RangeStart;
-            uint entryEnd = entry.RangeEndExclusive;
-            if (start < entryEnd && entryStart < end)
-                stale.Add(pair.Key);
+            if ((_codeWordBits[word >> 6] & (1UL << (int)(word & 63))) == 0)
+                continue;
+            List<JitBlockKey>? blocks = _wordBlocks[word];
+            if (blocks is null)
+                continue;
+            foreach (JitBlockKey key in blocks)
+            {
+                if (stale is not null && stale.Contains(key))
+                    continue;
+                Entry? entry = GetEntry(key);
+                if (entry is null || entry.Compiled is null)
+                    continue;
+                if (start < entry.RangeEndExclusive && entry.RangeStart < end)
+                    (stale ??= new List<JitBlockKey>()).Add(key);
+            }
         }
+        if (stale is null)
+            return 0;
+        int count = 0;
         foreach (JitBlockKey key in stale)
         {
-            _entries.Remove(key);
-            Stats.Invalidations++;
+            if (RemoveEntry(key))
+            {
+                Stats.Invalidations++;
+                count++;
+            }
         }
-        return stale.Count;
+        return count;
     }
 
     public int InvalidateAll()
     {
-        int count = _entries.Count;
-        _entries.Clear();
+        int count = _entryCount;
+        Array.Clear(_slotEntries);
+        _otherProfileEntries.Clear();
+        Array.Clear(_codeWordBits);
+        Array.Clear(_wordBlocks);
+        _entryCount = 0;
+        _compiledCount = 0;
         Stats.Invalidations += count;
         return count;
     }
 
-    private int CountCompiledBlocks()
+    private bool IsDefaultProfile(JitBlockKey key) => key.Profile == _options.Profile;
+
+    private static int SlotOf(JitBlockKey key) =>
+        (int)((key.NormalizedAddress << 1) | (key.RightHalf ? 1u : 0u));
+
+    private Entry? GetEntry(JitBlockKey key)
     {
-        int count = 0;
-        foreach (Entry entry in _entries.Values)
-            if (entry.Compiled is not null)
-                count++;
-        return count;
+        if (IsDefaultProfile(key))
+            return _slotEntries[SlotOf(key)];
+        return _otherProfileEntries.TryGetValue(key, out Entry? entry) ? entry : null;
+    }
+
+    private void SetEntry(JitBlockKey key, Entry entry)
+    {
+        entry.Key = key;
+        if (IsDefaultProfile(key))
+            _slotEntries[SlotOf(key)] = entry;
+        else
+            _otherProfileEntries[key] = entry;
+        _entryCount++;
+    }
+
+    private bool RemoveEntry(JitBlockKey key)
+    {
+        Entry? entry;
+        if (IsDefaultProfile(key))
+        {
+            int slot = SlotOf(key);
+            entry = _slotEntries[slot];
+            if (entry is null)
+                return false;
+            _slotEntries[slot] = null;
+        }
+        else
+        {
+            if (!_otherProfileEntries.Remove(key, out entry))
+                return false;
+        }
+        _entryCount--;
+        if (entry.Compiled is not null)
+        {
+            UnregisterEntryWords(entry.Key, entry);
+            _compiledCount--;
+        }
+        return true;
+    }
+
+    private static Entry NewEntry(JitBlockKey key, uint rangeStart, uint rangeEndExclusive) =>
+        new() { Key = key, RangeStart = rangeStart, RangeEndExclusive = rangeEndExclusive };
+
+    private void RegisterEntryWords(JitBlockKey key, Entry entry)
+    {
+        if (entry.Compiled is null || entry.RangeEndExclusive <= entry.RangeStart)
+            return;
+        uint end = Math.Min(entry.RangeEndExclusive, (uint)GuestWordCount);
+        for (uint word = entry.RangeStart; word < end; word++)
+        {
+            _codeWordBits[word >> 6] |= 1UL << (int)(word & 63);
+            List<JitBlockKey>? blocks = _wordBlocks[word];
+            if (blocks is null)
+                _wordBlocks[word] = blocks = new List<JitBlockKey>(1);
+            blocks.Add(entry.Key);
+        }
+    }
+
+    private void UnregisterEntryWords(JitBlockKey key, Entry entry)
+    {
+        if (entry.Compiled is null || entry.RangeEndExclusive <= entry.RangeStart)
+            return;
+        uint end = Math.Min(entry.RangeEndExclusive, (uint)GuestWordCount);
+        for (uint word = entry.RangeStart; word < end; word++)
+        {
+            List<JitBlockKey>? blocks = _wordBlocks[word];
+            if (blocks is null)
+                continue;
+            blocks.Remove(key);
+            if (blocks.Count == 0)
+            {
+                _wordBlocks[word] = null;
+                _codeWordBits[word >> 6] &= ~(1UL << (int)(word & 63));
+            }
+        }
     }
 
     private void EvictLeastRecentlyUsedCompiled()
     {
         JitBlockKey? victim = null;
         long oldest = long.MaxValue;
-        foreach (KeyValuePair<JitBlockKey, Entry> pair in _entries)
+        for (int slot = 0; slot < SlotCount; slot++)
+        {
+            Entry? entry = _slotEntries[slot];
+            if (entry?.Compiled is null)
+                continue;
+            if (entry.LastUsed < oldest)
+            {
+                oldest = entry.LastUsed;
+                victim = entry.Key;
+            }
+        }
+        foreach (KeyValuePair<JitBlockKey, Entry> pair in _otherProfileEntries)
         {
             if (pair.Value.Compiled is null)
                 continue;

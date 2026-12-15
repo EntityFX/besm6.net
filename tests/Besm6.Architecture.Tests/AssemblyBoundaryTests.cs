@@ -126,7 +126,8 @@ namespace Besm6.Architecture.Tests
                 .Select(attribute => attribute.AssemblyName).ToArray();
             CollectionAssert.AreEquivalent(new[]
             {
-                "Besm6.Processor.Tests", "Besm6.Runtime", "Besm6.Runtime.Tests"
+                "Besm6.Processor.Tests", "Besm6.Runtime", "Besm6.Runtime.Tests",
+                "Besm6.Jit", "Besm6.Jit.Tests"
             }, Friends(processor));
             CollectionAssert.AreEquivalent(new[]
             {

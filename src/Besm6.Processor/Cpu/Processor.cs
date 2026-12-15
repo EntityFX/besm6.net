@@ -30,6 +30,15 @@ namespace Besm6.Processor.Cpu
         internal readonly InstructionExecutor _executor;
         public IProcessorInstructionAccounting? InstructionAccounting { get; private set; }
 
+        /// <summary>Opt-in side guest-JIT hook for the unobserved fast path. Null by default.</summary>
+        public Execution.IGuestJitHook? GuestJitHook { get; set; }
+        internal CoreMemory? PlainCoreMemory => _memoryAccess.PlainCoreMemory;
+        internal int MemorySize => _memoryAccess.MemorySize;
+        int IInstructionHost.TryExecuteGuestJit(IGuestJitHook hook, int maxInstructions,
+            ref long completed, ref ulong tick, out bool stopped, out bool stopRequested) =>
+            hook.TryExecute(this, maxInstructions, ref completed, ref tick, out stopped, out stopRequested);
+        Execution.IGuestJitHook? IInstructionHost.GuestJitHook => GuestJitHook;
+
         public void PublishPreparedResult(NormalizedArithmeticResult result) => _alu.PublishPreparedResult(result);
 
         public IProcessorInstructionAccounting BeginInstructionAccounting(ReadOnlySpan<int> cycles, int defaultCycles)

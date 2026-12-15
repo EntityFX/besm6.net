@@ -47,7 +47,7 @@ public sealed class JitDifferentialTests
         {
             TestSupport.WriteWord(memory, 1,
                 TestSupport.Short(Opcode.Xta, 15, 0),
-                TestSupport.Short(Opcode.APlusX, 0, 0));
+                TestSupport.Short(Opcode.Mod, 0, 0));
             memory.Write(99, new Word48(0x000000000077UL));
         };
 
@@ -65,7 +65,7 @@ public sealed class JitDifferentialTests
         {
             TestSupport.WriteWord(memory, 1,
                 TestSupport.Short(Opcode.Atx, 15, 0),
-                TestSupport.Short(Opcode.APlusX, 0, 0));
+                TestSupport.Short(Opcode.Mod, 0, 0));
         };
 
         JitRunSnapshot postRun = TestSupport.CompileAndRun(loadPost, postState);
@@ -246,16 +246,21 @@ public sealed class JitDifferentialTests
     }
 
     [TestMethod]
-    public void RunnerFallsBackWhenCActiveOrBudgetPreventsExecution()
+    public void CActiveModificationIsSupportedAndBudgetPreventsPartialExecution()
     {
-        var state = new InitialState { K = 1 };
+        var state = new InitialState { K = 1, C = 10, CActive = true };
         Action<CoreMemory> load = memory =>
         {
-            TestSupport.WriteWord(memory, 1, TestSupport.Long(Opcode.Vtm, 1, 5), TestSupport.Long(Opcode.Stop, 0, 0));
+            TestSupport.WriteWord(memory, 1, TestSupport.Long(Opcode.Vtm, 1, 2), TestSupport.Long(Opcode.Stop, 0, 0));
         };
 
-        JitRunSnapshot armed = TestSupport.CompileAndRun(load, state, options: new JitCacheOptions { CompileThreshold = 1 });
-        Assert.AreEqual(JitRunOutcome.Stopped, armed.Result.Outcome);
+        JitRunSnapshot run = TestSupport.CompileAndRun(load, state);
+        Assert.AreEqual(JitRunOutcome.Stopped, run.Result.Outcome);
+        Assert.AreEqual(2, run.Result.InstructionsCompleted);
+        TestSupport.CompareAfterSteps(run, 2);
+        Assert.AreEqual(12u, run.Context.M[1]);
+        Assert.AreEqual(12u, run.Context.EffectiveAddress);
+        Assert.IsFalse(run.Context.CActive);
 
         var core = new CoreMemory();
         load(core);
@@ -264,16 +269,14 @@ public sealed class JitDifferentialTests
         var key = new JitBlockKey(1, false, TestSupport.Profile);
         Assert.AreEqual(JitObserveOutcome.Compiled, cache.Observe(key, memory));
         var runner = new JitBlockRunner(cache);
-        var context = new JitExecutionContext(memory) { K = 1, CActive = true };
-        JitRunResult fallback = runner.TryRun(key, context, memory);
-        Assert.AreEqual(JitRunOutcome.Fallback, fallback.Outcome);
-        Assert.AreEqual(1u, context.K);
-
-        context.CActive = false;
+        var context = new JitExecutionContext(memory) { K = 1 };
         JitRunResult budget = runner.TryRun(key, context, memory, maxInstructions: 1);
         Assert.AreEqual(JitRunOutcome.BudgetExhausted, budget.Outcome);
         Assert.AreEqual(1u, context.K);
         Assert.AreEqual(0, context.CompletedInstructionsInBlock);
+
+        JitRunResult mismatch = runner.TryRun(new JitBlockKey(2, false, TestSupport.Profile), context, memory);
+        Assert.AreEqual(JitRunOutcome.Fallback, mismatch.Outcome);
     }
 
     [TestMethod]

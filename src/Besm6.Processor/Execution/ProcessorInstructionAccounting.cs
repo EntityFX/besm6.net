@@ -44,6 +44,20 @@ internal sealed class ProcessorInstructionAccounting : IProcessorInstructionAcco
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void CompleteDecodedInstruction() => Retire(_cycles[_pendingOpcode]);
 
+    /// <summary>Accounting fast path for an opt-in JIT block's completed straight-line prefix.</summary>
+    internal void AccountInstructions(ReadOnlySpan<Opcode> opcodes, int count)
+    {
+        long cycles = 0;
+        for (int index = 0; index < count; index++)
+        {
+            int opcode = (int)opcodes[index];
+            cycles += opcode < _cycles.Length ? _cycles[opcode] : _defaultCycles;
+        }
+        TotalInstructions += count;
+        TotalCycles += cycles;
+        _pendingOpcode = -1;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Retire(int cycles)
     {
