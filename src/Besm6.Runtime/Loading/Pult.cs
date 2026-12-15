@@ -97,6 +97,13 @@ public sealed class Pult
         if (_program == 0) ApplySwitches();
     }
 
+    /// <summary>Clear all switch registers to zero (used by a raw power-on boot).</summary>
+    public void ClearSwitches()
+    {
+        Array.Clear(_switches);
+        if (_program == 0) ApplySwitches();
+    }
+
     /// <summary>Load the experimental drum-25 switch values.</summary>
     public void LoadDrum25SwitchDefaults()
     {

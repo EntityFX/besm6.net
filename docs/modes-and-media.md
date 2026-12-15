@@ -12,7 +12,7 @@ aliases do not fork behaviour.
 | Intent | CLI (`besm6 run`) | Web `machineModel` | Owner |
 |---|---|---|---|
 | Hosted / software Dubna (fast, default) | no flag, or `--supervisor-functional`, or `--supervisor-hosted`, or `--execution functional` | `dubna` (default), `hosted`, `buffered`, `supervisor-functional` | Dubna/functional jobs; hosted extracode services |
-| Native / iron-fidelity full OS | `--supervisor-hardware` or `--execution hardware` | `supervisor-hardware`, `native` | `SupervisorIoController`, mapped 128K, guest-serviced E50..E77 |
+| Native / iron-fidelity full OS | `--supervisor-hardware` or `--execution hardware` | `supervisor-hardware`, `native` | `SupervisorIoController`, mapped 128K Dubna / 512K SIMH DISPAK geometry, guest-serviced E50..E77 |
 | Buffered Dubna | `--buffered-memory` | `buffered` | Functional Dubna with BRZ/BRS model |
 
 `--execution functional|hardware` is a **thin alias**:
@@ -153,7 +153,7 @@ inspecting state.
 ## 4. Fidelity list (native / supervisor-hardware)
 
 **Exact / implemented:** ТР1–ТР7 and program 9 ROM; physical 0/1–7 panel rules;
-128K mapped memory, RP/RZ, supervisor physical fetch, 002/032/033/046/047 and
+128K Dubna and 512K SIMH DISPAK mapped memory, RP/RZ, supervisor physical fetch, 002/032/033/046/047 and
 IJ right-half resume; guest E50..E77 vectors; GRP/PRP masks; 300 Hz-class
 functional timer tick; drums/disks/Console/printer/card reader through
 `SupervisorIoController`; BRS invalidation on RP/panel changes; DD checksum-word
@@ -185,10 +185,25 @@ gap/erase media effects and non-SIMH tape formats are not modelled. DKS includes
 the SIMH ring/terminal-area protocol (`dks_process`, BUFH/BUFS rings, connect/
 disconnect requests, input/output areas and local line editing/echo) through
 host line/output APIs; socket/TMGU multiplexer transport is not opened. Native
-DISPAK cold boot remains blocked by the absence of DISPAK
-system images/boot configuration in the repository (DISPAK `.dub` jobs work in
-hosted/user mode). Exact SIMH wall-clock tachyon/tty calibration is
-host-nondeterministic, so phase-independent/model-time invariants are used.
+DISPAK cold boot is implemented through the explicit
+[`native-dispak.json`](../examples/machines/native-dispak.json) configuration and
+[`boot_dispak.b6`](../examples/boot/boot_dispak.b6) image loader. The DISPAK
+configuration uses `memoryConfiguration: "simh512k"` (the reference SIMH build
+has `MEMSIZE = 512K words`, page mask `511`); its `boot_dispak.b6` clearing loop
+walks 16 passes of 32 pages and would wrap into page 24 under the 128K mask.
+The boot reaches the serial ready marker `CM1`/`CM1П` in both functional and
+hardware owners:
+`besm6 os examples/machines/native-dispak.json --no-card --printer 1 --limit 50000000 --quiet --json`
+and the same command with `--execution hardware --speed max`. The DISPAK media
+under `../../../besm6-dispak` are referenced only through relative media entries
+in that JSON, are loaded into memory by the runtime, and are not written back to
+the host. `CheckInitialSetup` answers the guest operator-panel request on SIMH
+`GRP_PANEL_REQ` bit 31 (0-based), producing the `ECTЬ` / `ДATA` / `BPEMЯ` /
+`CM1П` banner. Persistent BRZ panel/switch stores occupy the OLDEST BAZ slot,
+become newest, and publish the next OLDEST; panel entries are clean (no MRAM
+write), including the timed hardware path. Exact SIMH wall-clock tachyon/tty
+calibration is host-nondeterministic, so phase-independent/model-time invariants
+are used.
 
 **Card reader (VU).** Two readers follow `BESM6/besm6_vu.c`: control on
 `033 0150/0151`, two columns per GRP sync on `04150/04154`, READY2 bits on

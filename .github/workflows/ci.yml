@@ -27,7 +27,13 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose up --build -d
-          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8080/
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/ >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          curl -fsS http://localhost:8080/ >/dev/null
       - name: Install browser checks
         run: |
           dotnet build tools/Besm6.Web.UiChecks -c Release

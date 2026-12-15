@@ -261,3 +261,46 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 - **Открывать/закрывать только по сырому дампу или тесту**; интерпретация без дампа — не доказательство.
 - Для каждой 🔎 — заполнять строку в «Открытые ветки — таблица доказательств» (чем подтверждено + следующее измерение).
 - Пересчитывать таблицу статистики.
+
+## Native DISPAK evidence (2026-12-15)
+
+- **External media/config, no product filename assumptions.** Native DISPAK is
+  described by `examples/machines/native-dispak.json` with media entries
+  relative to its directory (`../../../besm6-dispak/...`), scratch drums 0/1,
+  scratch disk unit 6/volume 2052, and `bootImage` + `readyMarker`. The runtime
+  loads textual `examples/boot/boot_dispak.b6` through `B6ImageLoader`; the
+  image's 274 commented instruction lines match assembler encoding.
+- **512K SIMH geometry is required by the boot image.** SIMH BESM6 has
+  `MEMSIZE = 512 * 1024` words and `mmu_page_mask = 511`. The boot clearing
+  loop at physical page 24 (`0o60750..0o60764`) walks 16 passes x 32 pages
+  through RP0; with the 128K mask (`127`) pass 5 wraps back to physical page 24
+  and wipes its own code at `0o60764` (instruction-check fault). Using
+  `memoryConfiguration: "simh512k"` clears pages 0..511 and reaches serial
+  console output. `NativeOsBootSession.Create` now honors that configured
+  geometry.
+- **Panel request bit.** SIMH `GRP_PANEL_REQ` is 0-based bit 31
+  (`0o20000000000`, comment "32" in source); the previous C# code used bit 32,
+  so the guest never completed the operator date/time request and stopped after
+  `PEC: 1710`. Correcting the mask/raise bit yields `ECTЬ`,
+  `ДATA`/`BPEMЯ`, and the `CM1П` ready marker.
+- **Persistent BRZ panel/switch semantics.** A switch/panel store occupies the
+  OLDEST BRZ slot with its panel BAZ, becomes newest, and publishes the next
+  OLDEST; panel entries are clean because MRAM is not written for physical
+  addresses `< 8`. The timed hardware memory path now performs the same
+  slot/pseudo-LRU update and waits for the resulting MRAM publication over the
+  shared port. Before this fix hardware DISPAK issued a malformed drum command
+  `0o34404000` at `0o71262` because BRZ register writes (`рег`) and panel-store
+  flushes targeted the wrong BAZ slots.
+- **BRS prefetch.** Functional `InstructionExecutor` performs SIMH
+  `mmu_prefetch` (next word after left half, word after next word after right
+  half) without LRU/fault side effects; this is required by the boot code's
+  self-clearing/self-modifying page loop around `0o60761..0o60764`.
+- **Verified runs.**
+  - Functional DISPAK no-card: exit 0, `Planner`, `plannerReached=true`,
+    `11,103,072` instructions (limit 50M), console tail `ECTЬ ... CM1П`.
+  - Hardware DISPAK no-card (`--execution hardware --speed max`): exit 0,
+    `Planner`, `plannerReached=true`, `10,983,072` instructions, same banner.
+  - Native OS Dubna regression: functional/hardware no-card reach `ПЛАНИРОВЩИК`;
+    functional/hardware card jobs reach `Ш01:НЕLLО`,
+    `0400-КШ01-00.00.18-НЕLLО`, printer listing contains `*NAME HELLO`;
+    timestamps remain `.04` / `.18`.

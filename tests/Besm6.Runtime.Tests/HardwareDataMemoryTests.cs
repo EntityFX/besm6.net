@@ -166,15 +166,18 @@ public sealed class HardwareDataMemoryTests
     }
 
     [TestMethod]
-    public void PanelStorePublicationWaitsOnTheSamePortAndRetainsPanelWord()
+    public void PanelStoreOccupiesOldestBrzSlotWithoutPrematurePublication()
     {
         var expected = Machine("atx 1"); var actual = Machine("atx 1");
         foreach (var item in new[] { expected, actual })
         { item.MappedMemory!.Write(16, new(123)); item.MappedMemory.Write(1, new(1)); }
         expected.Cpu.Step(); Begin(actual);
-        Assert.IsNull(actual.HardwareModel.AdvanceTo(new(1000)));
+        var outcome = actual.HardwareModel.AdvanceTo(new(1000));
+        Assert.IsNotNull(outcome);
+        Assert.AreEqual(HardwareInstructionStatus.Completed, outcome.Value.Status);
         Assert.AreEqual(17UL, actual.MappedMemory!.PhysicalMemory.ReadRaw(16).Data.Value);
-        Finish(actual); Equal(expected, actual);
+        Assert.AreEqual(1, actual.MappedMemory.PendingWriteCount);
+        Equal(expected, actual);
     }
 
     [TestMethod]

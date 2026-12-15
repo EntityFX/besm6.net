@@ -48,6 +48,9 @@ namespace Besm6.Core
         private ulong FetchOther(uint address, bool rightHalf) => _instructionMemory is { } memory
             ? memory.FetchInstruction(address, rightHalf).Value : _memory.Read(address).Value;
 
+        internal void PrefetchInstruction(uint address) =>
+            (MappedBackend)?.PrefetchInstruction(address);
+
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void ThrowJumpToZero() => throw new ProcessorException("Jump to zero");

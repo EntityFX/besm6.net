@@ -26,6 +26,9 @@
     <ProjectReference Include="..\..\src\Besm6.Runtime\Besm6.Runtime.csproj" />
     <EmbeddedResource Include="..\Besm6.Processor.Tests\TestData\book-vectors.json"
                       LogicalName="Besm6.Runtime.Tests.TestData.book-vectors.json" />
+    <None Include="..\..\examples\boot\boot_dispak.b6"
+          Link="TestData\boot_dispak.b6"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

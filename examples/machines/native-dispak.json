@@ -1,0 +1,72 @@
+{
+  "executionModel": "functional",
+  "nativeOs": "dispak",
+  "memoryConfiguration": "simh512k",
+  "entryAddress": 1024,
+  "controlFlags": 1027,
+  "instructionLimit": 0,
+  "memoryWords": [],
+  "bootImage": {
+    "file": "../boot/boot_dispak.b6",
+    "sha256": ""
+  },
+  "readyMarker": "CM1",
+  "devices": {
+    "scratchDrums": [0, 1],
+    "scratchDisks": [
+      { "unit": 6, "volume": 2052 }
+    ],
+    "media": [
+      {
+        "role": "md00-sbor2048",
+        "kind": "disk",
+        "unit": 0,
+        "volumeId": 2048,
+        "file": "../../../besm6-dispak/sbor2048.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "md01-svs2048",
+        "kind": "disk",
+        "unit": 1,
+        "volumeId": 2148,
+        "file": "../../../besm6-dispak/svs2048.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "md02-alt2048",
+        "kind": "disk",
+        "unit": 2,
+        "volumeId": 2248,
+        "file": "../../../besm6-dispak/alt2048.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "md05-krab2063",
+        "kind": "disk",
+        "unit": 5,
+        "volumeId": 2063,
+        "file": "../../../besm6-dispak/krab2063.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      },
+      {
+        "role": "md07-sbor2053",
+        "kind": "disk",
+        "unit": 7,
+        "volumeId": 2053,
+        "file": "../../../besm6-dispak/sbor2053.bin",
+        "sha256": "",
+        "readOnly": false,
+        "allowUnwritten": true
+      }
+    ]
+  }
+}

@@ -35,8 +35,8 @@ internal static class OpcodeTable
         "зп",  "зпм", "рег", "счм", "сл",  "вч",  "вчоб","вчаб",
         "сч",  "и",   "нтж", "слц", "знак","или", "дел", "умн",
         "сбр", "рзб", "чед", "нед", "слп", "вчп", "сд",  "рж",
-        "счрж","счмр","зпп", "счп", "слпа","вчпа","сда", "ржа",
-        "уи",  "уим", "счи", "счим","уии", "сли", "соп", "э47",
+        "счрж","счмр","э32", "увв", "слпа","вчпа","сда", "ржа",
+        "уи",  "уим", "счи", "счим","уии", "сли", "э46", "э47",
         "э50", "э51", "э52", "э53", "э54", "э55", "э56", "э57",
         "э60", "э61", "э62", "э63", "э64", "э65", "э66", "э67",
         "э70", "э71", "э72", "э73", "э74", "э75", "э76", "э77",
@@ -46,7 +46,7 @@ internal static class OpcodeTable
     internal static readonly string[] LongBemsh =
     {
         "э20", "э21", "мода", "мод",  "уиа", "слиа", "по",    "пе",
-        "пб",  "пв",  "выпр", "стоп", "пио", "пино", "втбрз", "цикл",
+        "пб",  "пв",  "выпр", "стоп", "пио", "пино", "э36", "цикл",
     };
 
     /// <summary>
@@ -67,6 +67,25 @@ internal static class OpcodeTable
 
         bool allowMadlen = dialect != AssemblyDialect.Bemsh;
         bool allowBemsh = dialect != AssemblyDialect.Madlen;
+
+        // Legacy Bemsh spellings kept for existing source/tests alongside the
+        // pinned SIMH canonical mnemonics (э32/увв/э46/э36).
+        if (allowBemsh)
+        {
+            int legacy = opname switch
+            {
+                "зпп" => 26,
+                "счп" => 27,
+                "соп" => 38,
+                "втбрз" => 0x80 | (14 << 3),
+                _ => -1,
+            };
+            if (legacy >= 0)
+            {
+                opcode = legacy;
+                return true;
+            }
+        }
 
         if (allowMadlen || allowBemsh)
         {

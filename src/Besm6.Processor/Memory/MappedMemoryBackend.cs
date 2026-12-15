@@ -134,8 +134,20 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         var resolved = AdmitOperand(request, true);
         if (resolved.Kind == MemoryAddressKind.ZeroOperand) return;
         OperandAccessAdmitted?.Invoke(request, true);
+        var entry = new AddressedMemoryBufferEntry(request,
+            MemoryWord50.Form(word, InvertLeftStoreControl, InvertRightStoreControl));
         if (resolved.Kind == MemoryAddressKind.PanelRegister)
         {
+            if (_operands.Persistent)
+            {
+                // SIMH mmu_store (CACHE_ENB) with mmu_is_switch: a switch-register
+                // store always occupies OLDEST (no BAZ match), becomes newest, then
+                // the next oldest dirty BRZ is published. This evicts older cached
+                // addresses (DISPAK clears disk service words then relies on DMA
+                // bypassing BRZ; panel stores flush those stale entries).
+                _operands.StoreSwitch(entry, PublishOperandEntry);
+                return;
+            }
             // Untimed publication sequence: first store starts the sequence, next
             // eight publish BRZ oldest first. No guest write changes a panel register.
             if (_panelStores > 0) FlushOldest();
@@ -143,8 +155,6 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
             return;
         }
         _panelStores = 0;
-        var entry = new AddressedMemoryBufferEntry(request,
-            MemoryWord50.Form(word, InvertLeftStoreControl, InvertRightStoreControl));
         if (_operands.Persistent)
         {
             // SIMH mmu_store (CACHE_ENB): the address matches a BAZ or takes the
@@ -157,6 +167,24 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         if (index < 0 && _operands.IsFull) FlushOldest();
         _operands.Put(entry, index);
         if (_reserveOperandSlot && _operands.IsFull) FlushOldest();
+    }
+
+    /// <summary>
+    /// SIMH mmu_prefetch(addr, 0): fill BRS with the word ahead without updating
+    /// recency on a hit and without protection/fault checks. The supervisor path
+    /// passes a physical-tagged request so instruction fetch ignores RP mapping.
+    /// </summary>
+    public void PrefetchInstruction(uint address)
+    {
+        if (address == 0) return;
+        var request = new MemoryRequestAddress(address, Supervisor);
+        ResolvedMemoryAddress resolved;
+        try { resolved = Assignment.ResolveInstruction(address, Supervisor, false); }
+        catch (MemoryProtectionException) { return; }
+        if (_instructions.Find(request) >= 0) return;
+        var word = resolved.Kind == MemoryAddressKind.PanelRegister
+            ? _panel[address] : PhysicalMemory.ReadRaw(resolved.Address);
+        _instructions.Put(new AddressedMemoryBufferEntry(request, word, resolved.Address), -1);
     }
 
     public Word48 FetchInstruction(uint address, bool rightHalf)
@@ -274,8 +302,12 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
 
     // SIMH mmu_physaddr(BAZ[idx]): the retained virtual tag is re-translated at
     // publication time, not frozen to the store-time page.
-    private void PublishOperandEntry(AddressedMemoryBufferEntry entry) =>
-        PhysicalMemory.WriteRaw(Assignment.TranslateRequest(entry.Request), entry.Word);
+    private void PublishOperandEntry(AddressedMemoryBufferEntry entry)
+    {
+        uint address = Assignment.TranslateRequest(entry.Request);
+        // SIMH mmu_flush: physical panel addresses < 010 are not MRAM writes.
+        if (address >= 8) PhysicalMemory.WriteRaw(address, entry.Word);
+    }
 
     private Word48 PeekPhysical(uint address)
     {
@@ -456,6 +488,8 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         }
         public int SlotAt(int index) => _slots[index];
         public ulong VersionAt(int slot) => _versions[slot];
+        public int FindIndexBySlot(int slot) => IndexOfSlot(slot);
+        public void MarkSlotClean(int slot) => _dirty[slot] = false;
         public int FindRegister(MemoryRequestAddress request)
         {
             int index = Find(request);
@@ -484,6 +518,65 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         {
             for (int slot = 0; slot < capacity; slot++)
                 if (LosesToAll(slot)) { _oldest = slot; return; }
+        }
+
+        /// <summary>SIMH mmu_store + mmu_is_switch: panel writes always occupy
+        /// OLDEST (no BAZ match), become newest, then publish the new OLDEST.</summary>
+        public void StoreSwitch(AddressedMemoryBufferEntry entry, Action<AddressedMemoryBufferEntry> publish)
+        {
+            int slot = _oldest;
+            if (_valid[slot])
+            {
+                if (_dirty[slot]) publish(EntryOfSlot(slot));
+                RemoveSlot(slot);
+            }
+            InsertFront(slot, entry);
+            // Switch/panel registers never live in MRAM; the slot only records
+            // the SIMH mmu_store pseudo-LRU position, so it needs no publication.
+            _dirty[slot] = false;
+            SetWins(slot);
+            UpdateOldest();
+            FlushSlot(_oldest, publish);
+        }
+
+        /// <summary>
+        /// SIMH mmu_store persistent-cache slot/LRU update for the timed hardware
+        /// memory path. Leaves the new OLDEST dirty; the caller publishes it over
+        /// the MRAM port and completes publication before the store retires.
+        /// </summary>
+        public bool StoreHardware(AddressedMemoryBufferEntry entry, bool isSwitch, out int publicationSlot)
+        {
+            publicationSlot = -1;
+            int slot;
+            if (isSwitch)
+            {
+                slot = _oldest;
+                if (_valid[slot]) RemoveSlot(slot);
+                InsertFront(slot, entry);
+                _dirty[slot] = false;
+                SetWins(slot);
+                UpdateOldest();
+                publicationSlot = _oldest;
+                return _valid[publicationSlot];
+            }
+            slot = FindSlot(entry.Request);
+            if (slot >= 0)
+            {
+                Put(entry, Find(entry.Request), true);
+                SetWins(slot);
+                if (slot != _oldest) return false;
+                UpdateOldest();
+                publicationSlot = _oldest;
+                return _valid[publicationSlot];
+            }
+            slot = _oldest;
+            if (_valid[slot]) RemoveSlot(slot);
+            InsertFront(slot, entry);
+            SetWins(slot);
+            if (slot != _oldest) return false;
+            UpdateOldest();
+            publicationSlot = _oldest;
+            return _valid[publicationSlot];
         }
 
         /// <summary>SIMH mmu_store: place the word, then publish the new OLDEST.</summary>

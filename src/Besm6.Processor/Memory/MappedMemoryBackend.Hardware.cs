@@ -30,6 +30,31 @@ public sealed partial class MappedMemoryBackend
         if (!ReferenceEquals(admission.Owner, this) || admission.Epoch != _hardwareStoreEpoch)
             throw new InvalidOperationException("The buffered store admission is no longer active.");
         if (admission.Kind == MemoryAddressKind.ZeroOperand) return BufferedStoreAcceptance.Accepted;
+        if (_operands.Persistent)
+        {
+            bool isSwitch = admission.Kind == MemoryAddressKind.PanelRegister;
+            var entry = new AddressedMemoryBufferEntry(admission.Request, admission.Word);
+            bool hasTarget = _operands.StoreHardware(entry, isSwitch, out int targetSlot);
+            _panelStores = 0;
+            if (!hasTarget) return BufferedStoreAcceptance.Accepted;
+            int index = _operands.FindIndexBySlot(targetSlot);
+            if (index < 0)
+            {
+                _operands.MarkSlotClean(targetSlot);
+                return BufferedStoreAcceptance.Accepted;
+            }
+            var target = _operands.At(index);
+            uint physical = Assignment.TranslateRequest(target.Request);
+            if (physical < 8)
+            {
+                // SIMH mmu_flush does not write panel/switch physical addresses
+                // to MRAM; the BRZ slot simply becomes published/clean.
+                _operands.MarkSlotClean(targetSlot);
+                return BufferedStoreAcceptance.Accepted;
+            }
+            _hardwarePublicationSlot = targetSlot;
+            return BufferedStoreAcceptance.AcceptedWithPublication;
+        }
         if (admission.Kind == MemoryAddressKind.PanelRegister)
         {
             if (_panelStores > 0 && _operands.OldestPendingIndex() >= 0 && !panelPublished)
@@ -38,15 +63,13 @@ public sealed partial class MappedMemoryBackend
             return BufferedStoreAcceptance.Accepted;
         }
         _panelStores = 0;
-        int index = _operands.Find(admission.Request);
-        if (index < 0 && _operands.IsFull)
+        int legacyIndex = _operands.Find(admission.Request);
+        if (legacyIndex < 0 && _operands.IsFull)
         {
-            // The persistent SIMH cache can replace an already-published oldest
-            // entry; only an unpublished dirty word must wait for its MRAM writeback.
             if (_operands.OldestPendingIndex() >= 0) return BufferedStoreAcceptance.WaitingForSlot;
             _operands.RemoveAt(_operands.Count - 1);
         }
-        _operands.Put(new(admission.Request, admission.Word), index);
+        _operands.Put(new(admission.Request, admission.Word), legacyIndex);
         return _reserveOperandSlot && _operands.IsFull ?
             BufferedStoreAcceptance.AcceptedWithPublication : BufferedStoreAcceptance.Accepted;
     }
@@ -66,7 +89,11 @@ public sealed partial class MappedMemoryBackend
     {
         HardwareRequestsInvalidated?.Invoke(writes);
         _hardwareReadEpoch = unchecked(_hardwareReadEpoch + 1);
-        if (writes) _hardwareStoreEpoch = unchecked(_hardwareStoreEpoch + 1);
+        if (writes)
+        {
+            _hardwareStoreEpoch = unchecked(_hardwareStoreEpoch + 1);
+            _hardwarePublicationSlot = -1;
+        }
     }
 
     internal MappedReadAdmission AdmitHardwareRead(uint address, bool instruction, bool rightHalf)
@@ -134,8 +161,19 @@ public sealed partial class MappedMemoryBackend
         return word.Data;
     }
 
+    private int _hardwarePublicationSlot = -1;
     internal MappedWriteAdmission? CaptureOldestHardwareWrite()
     {
+        if (_operands.Persistent && _hardwarePublicationSlot >= 0)
+        {
+            int targetSlot = _hardwarePublicationSlot;
+            _hardwarePublicationSlot = -1;
+            int targetIndex = _operands.FindIndexBySlot(targetSlot);
+            if (targetIndex < 0) return null;
+            var pending = _operands.At(targetIndex);
+            return new(this, pending, Assignment.TranslateRequest(pending.Request), targetSlot,
+                _operands.VersionAt(targetSlot));
+        }
         int index = _operands.OldestPendingIndex();
         if (index < 0) return null;
         var entry = _operands.At(index);
@@ -146,8 +184,11 @@ public sealed partial class MappedMemoryBackend
     internal bool CompleteHardwareWrite(MappedWriteAdmission admission)
     {
         if (!ReferenceEquals(admission.Owner, this)) throw new InvalidOperationException("Foreign memory writeback.");
-        int index = _operands.Find(admission.Entry.Request);
+        int index = _operands.Persistent
+            ? _operands.FindIndexBySlot(admission.Slot)
+            : _operands.Find(admission.Entry.Request);
         if (index < 0 || _operands.SlotAt(index) != admission.Slot ||
+            _operands.At(index).Request != admission.Entry.Request ||
             _operands.VersionAt(admission.Slot) != admission.Version) return false;
         // A new value in the same BRZ must survive an old completion. In the
         // persistent SIMH cache the published register is retained (clean) and

@@ -1,8 +1,10 @@
+using Besm6.Architecture.Machine;
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Supervisor;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Encoding;
 using Besm6.Runtime.Machine;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Besm6.Runtime.Loading;
@@ -14,6 +16,7 @@ public enum NativeOsBootPhase
     PowerOn,
     ClearPageZero,
     Program9,
+    BootImage,
     Dispatcher,
     Operator,
     Planner,
@@ -89,6 +92,10 @@ public sealed class NativeOsBootSession
     public const long DefaultInstructionBudget = 2_000_000_000;
 
     private readonly NativeOsBootOptions _options;
+    private readonly bool _isDispak;
+    private readonly string? _bootImageText;
+    private readonly string? _readyMarker;
+    private readonly uint _fallbackEntry;
     private readonly List<NativeOsBootStep> _completedSteps = new();
     private readonly StringBuilder _consoleBuilder = new();
     private int _decodedConsoleBytes;
@@ -102,15 +109,20 @@ public sealed class NativeOsBootSession
     private bool _prepared;
 
     public NativeOsBootSession(NativeDubnaBoot boot, NativeOsBootOptions? options = null,
-        bool hasCardDeck = false)
+        bool hasCardDeck = false, bool dispak = false, string? bootImageText = null,
+        string? readyMarker = null, uint fallbackEntry = 8)
     {
         Boot = boot ?? throw new ArgumentNullException(nameof(boot));
         Machine = boot.Machine;
         _options = options ?? new NativeOsBootOptions();
         if (_options.PrinterUnits is < 0 or > 2)
             throw new ArgumentOutOfRangeException(nameof(options), "PrinterUnits must be 0, 1 or 2.");
-        HasCardDeck = hasCardDeck;
-        RunCardJob = _options.RunCardJob ?? hasCardDeck;
+        _isDispak = dispak || boot.IsDispak;
+        _bootImageText = bootImageText;
+        _readyMarker = readyMarker;
+        _fallbackEntry = fallbackEntry;
+        HasCardDeck = !_isDispak && hasCardDeck;
+        RunCardJob = _isDispak ? false : (_options.RunCardJob ?? hasCardDeck);
     }
 
     /// <summary>Create a native session from an explicit machine configuration.</summary>
@@ -118,9 +130,21 @@ public sealed class NativeOsBootSession
         NativeOsBootOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        bool dispak = string.Equals(configuration.NativeOs, "dispak", StringComparison.OrdinalIgnoreCase);
         bool drum25 = options?.Drum25 == true || configuration.Drum25;
         var executionModel = options?.ExecutionModel ?? MachineExecutionModel.Functional;
-        var machine = MachineCore.CreateNativeDubna128K();
+        var memory = configuration.MemoryConfiguration.ToLowerInvariant() switch
+        {
+            "simh512k" => Processor.Memory.MemoryConfiguration.Simh512K,
+            // Native OS Dubna historically defaults to 128K when a job omits
+            // memoryConfiguration (the DTO default is classical32k).
+            "dubna128k" or "classical32k" => Processor.Memory.MemoryConfiguration.Dubna128K,
+            _ => throw new ArgumentException("Native OS requires memoryConfiguration 'dubna128k' or 'simh512k'.")
+        };
+        var machine = memory == Processor.Memory.MemoryConfiguration.Simh512K
+            ? new MachineCore(ProcessorProfile.Supervisor, memory)
+            : MachineCore.CreateNativeDubna128K();
+        if (dispak) machine.SupervisorIo!.ConfigureMgEs(true); // DISPAK expects ES-5017 on direction 4.
         if (executionModel == MachineExecutionModel.Hardware)
         {
             var speed = options?.Speed ?? configuration.ParseSpeed();
@@ -128,7 +152,7 @@ public sealed class NativeOsBootSession
             var hardware = HardwareSupervisorDefaults.CreateNativeDubnaOs(speed, limit);
             machine.UseHardwareExecution(hardware.Timing!.Create());
         }
-        var boot = new NativeDubnaBoot(machine, drum25)
+        var boot = new NativeDubnaBoot(machine, drum25, dispak)
         {
             Speed = options?.Speed ?? configuration.ParseSpeed()
         };
@@ -137,7 +161,33 @@ public sealed class NativeOsBootSession
         bool card = configuration.Devices?.Media.Any(entry =>
             string.Equals(entry.Kind, "card", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(entry.Kind, "vu", StringComparison.OrdinalIgnoreCase)) ?? false;
-        return new NativeOsBootSession(boot, options, card);
+        if (!dispak)
+            return new NativeOsBootSession(boot, options, card);
+        if (configuration.BootImage is null)
+            throw new ArgumentException("Native OS 'dispak' requires an explicit bootImage (.b6) configuration.");
+        if (string.IsNullOrWhiteSpace(configuration.ReadyMarker))
+            throw new ArgumentException("Native OS 'dispak' requires an explicit readyMarker console string.");
+        string bootText = System.Text.Encoding.UTF8.GetString(ReadBootImage(configuration));
+        return new NativeOsBootSession(boot, options, false, true, bootText,
+            configuration.ReadyMarker, configuration.EntryAddress);
+    }
+
+    private static byte[] ReadBootImage(MachineJobConfiguration configuration)
+    {
+        var image = configuration.BootImage!;
+        if (string.IsNullOrWhiteSpace(image.File))
+            throw new ArgumentException("bootImage.file must be specified.");
+        string path = Path.GetFullPath(image.File, configuration.AssetDirectory);
+        byte[] bytes = File.ReadAllBytes(path);
+        if (!string.IsNullOrWhiteSpace(image.Sha256))
+        {
+            if (image.Sha256.Length != 64 || !image.Sha256.All(Uri.IsHexDigit))
+                throw new ArgumentException("bootImage.sha256 must be a 64-digit hexadecimal SHA256.");
+            string actual = Convert.ToHexString(SHA256.HashData(bytes));
+            if (!actual.Equals(image.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("bootImage SHA256 mismatch.");
+        }
+        return bytes;
     }
 
     public MachineCore Machine { get; }
@@ -152,8 +202,9 @@ public sealed class NativeOsBootSession
     public bool CardJobStarted { get; private set; }
     public bool CardJobCompleted { get; private set; }
 
-    /// <summary>KOI-7 rendering of the operator (parallel Consul) stream.</summary>
-    public string ConsoleText => Boot.ConsoleText;
+    /// <summary>KOI-7 rendering of the operator console (parallel Consul for Dubna, serial tty1 for DISPAK).</summary>
+    public string ConsoleText => _isDispak ? Boot.SerialText : Boot.ConsoleText;
+    public bool IsDispak => _isDispak;
     /// <summary>KOI-7 rendering of the serial terminal stream.</summary>
     public string SerialText => Boot.SerialText;
     /// <summary>Decoded printer listings captured from АЦПУ unit 0.</summary>
@@ -166,6 +217,7 @@ public sealed class NativeOsBootSession
     {
         if (_prepared) return _completedSteps;
         _completedSteps.Clear();
+        if (_isDispak) return PrepareDispak(progress);
 
         Phase = NativeOsBootPhase.PowerOn;
         progress?.Invoke(new(Phase, 0, "power-on"));
@@ -210,6 +262,47 @@ public sealed class NativeOsBootSession
         return _completedSteps;
     }
 
+    private IReadOnlyList<NativeOsBootStep> PrepareDispak(Action<NativeOsBootProgress>? progress)
+    {
+        Phase = NativeOsBootPhase.PowerOn;
+        progress?.Invoke(new(Phase, 0, "power-on"));
+        Boot.PowerOn();
+        _completedSteps.Add(new("power-on", true, false, 0, Machine.Cpu.K, null));
+
+        Phase = NativeOsBootPhase.ClearPageZero;
+        progress?.Invoke(new(Phase, 0, "clear-page-zero"));
+        var clear = Boot.ClearPageZero();
+        _preparedInstructions += clear.Instructions;
+        _completedSteps.Add(ToStep("clear-page-zero", clear));
+
+        Phase = NativeOsBootPhase.BootImage;
+        progress?.Invoke(new(Phase, _preparedInstructions, "boot-image"));
+        if (_bootImageText is null)
+            throw new InvalidOperationException("DISPAK boot image text is not loaded.");
+        var loaded = Boot.LoadB6Image(_bootImageText);
+        uint entry = loaded.StartAddress ?? _fallbackEntry;
+        Machine.Cpu.StartAt(entry);
+        _completedSteps.Add(new("boot-image", true, false, 0, entry, null));
+
+        Boot.ConfigureConsole(_options.SerialPeriodTicks, _options.TimerPeriodTicks, parallelConsole: false);
+        Machine.SupervisorIo!.CompletionDelayTicks = 20;
+        Machine.SupervisorIo.CardColumnTicks = 2_500;
+        if (_options.PrinterUnits > 0)
+        {
+            Boot.ConfigurePrinter(0);
+            if (_options.PrinterUnits > 1) Boot.ConfigurePrinter(1);
+            Machine.SupervisorIo.PrinterPulseTicks = _options.PrinterPulseTicks;
+            Machine.SupervisorIo.PrinterZeroTicks = _options.PrinterZeroTicks;
+            Machine.SupervisorIo.PrinterSlowStartTicks = 100_000;
+            Machine.SupervisorIo.PrinterFastStartTicks = 1_000;
+        }
+
+        _prepared = true;
+        Phase = NativeOsBootPhase.Operator;
+        progress?.Invoke(new(Phase, _preparedInstructions, "dispак-boot"));
+        return _completedSteps;
+    }
+
     /// <summary>
     /// Run the operator dialog. Stops at the planner unless a card job is requested,
     /// in which case it sends the reference <c>A1P</c> / <c>01В</c> orders and waits
@@ -219,6 +312,7 @@ public sealed class NativeOsBootSession
         Action<NativeOsBootProgress>? progress = null)
     {
         if (!_prepared) throw new InvalidOperationException("Prepare() must run before the operator phase.");
+        if (_isDispak) return RunDispakOperator(instructionBudget, progress);
         long budget = instructionBudget > 0 ? instructionBudget : _options.InstructionBudget;
         if (budget <= 0) budget = DefaultInstructionBudget;
         long total = 0;
@@ -264,6 +358,56 @@ public sealed class NativeOsBootSession
             Phase = total >= budget ? NativeOsBootPhase.Completed : Phase;
         progress?.Invoke(new(Phase, Instructions, StateName(),
             PlannerReached ? null : "planner prompt was not reached"));
+        return last;
+    }
+
+    private LoadResult RunDispakOperator(long instructionBudget,
+        Action<NativeOsBootProgress>? progress)
+    {
+        long budget = instructionBudget > 0 ? instructionBudget : _options.InstructionBudget;
+        if (budget <= 0) budget = DefaultInstructionBudget;
+        string marker = _readyMarker ?? throw new InvalidOperationException("DISPAK ready marker is not configured.");
+        long total = 0;
+        int idleChunks = 0;
+        LoadResult last = LoadResult.Halt(Machine.Cpu.K, 0);
+        Phase = NativeOsBootPhase.Operator;
+        while (total < budget)
+        {
+            long chunk = Math.Min(_options.ChunkInstructions, budget - total);
+            last = RunChunk(chunk);
+            total += last.Instructions;
+            _lastResult = last;
+            idleChunks = last.Instructions == 0 ? idleChunks + 1 : 0;
+            string console = ConsoleText;
+            if (console.Contains(marker, StringComparison.Ordinal) && last.ErrorMessage is null)
+            {
+                PlannerReached = true;
+                Phase = NativeOsBootPhase.Planner;
+                progress?.Invoke(new(Phase, _preparedInstructions + total, "dispак-ready"));
+                break;
+            }
+            if (last.ErrorMessage is not null)
+            {
+                Phase = NativeOsBootPhase.Failed;
+                break;
+            }
+            if (idleChunks >= _options.IdleChunkLimit)
+            {
+                Phase = NativeOsBootPhase.Completed;
+                break;
+            }
+            if (last.Stopped)
+            {
+                Phase = NativeOsBootPhase.Completed;
+                break;
+            }
+            progress?.Invoke(new(Phase, _preparedInstructions + total, "dispак-boot"));
+        }
+        _totalInstructions = total;
+        if (Phase != NativeOsBootPhase.Failed && Phase != NativeOsBootPhase.Planner)
+            Phase = total >= budget ? NativeOsBootPhase.Completed : Phase;
+        progress?.Invoke(new(Phase, Instructions, PlannerReached ? "dispак-ready" : "dispак-boot",
+            PlannerReached ? null : "DISPAK ready marker was not reached"));
         return last;
     }
 

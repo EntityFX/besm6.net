@@ -38,20 +38,22 @@ public sealed class NativeDubnaBoot
     private readonly MachineCore _machine;
     private readonly MappedMemoryBackend _memory;
     private readonly bool _experimentalDrum25;
+    private readonly bool _dispak;
     private readonly List<byte> _serialOutput = new();
     private readonly List<byte> _consoleOutput = new();
     private readonly List<string> _printerLines = new();
     private IReadOnlyList<MachineMediaResolution> _mediaResolutions = Array.Empty<MachineMediaResolution>();
 
-    public NativeDubnaBoot(MachineCore machine, bool experimentalDrum25 = false)
+    public NativeDubnaBoot(MachineCore machine, bool experimentalDrum25 = false, bool dispak = false)
     {
         ArgumentNullException.ThrowIfNull(machine);
         if (machine.Cpu.Profile != ProcessorProfile.Supervisor || machine.MappedMemory is null ||
             machine.SupervisorIo is null)
-            throw new ArgumentException("Native OS Dubna requires the supervisor profile with mapped memory.", nameof(machine));
+            throw new ArgumentException("Native OS boot requires the supervisor profile with mapped memory.", nameof(machine));
         _machine = machine;
         _memory = machine.MappedMemory;
         _experimentalDrum25 = experimentalDrum25;
+        _dispak = dispak;
         // OS Dubna's dispatcher idle delay loop is recognized and skipped, as
         // SIMH does with "set cpu idle=2". The guest timer then advances by
         // scheduled events instead of by millions of idle instructions.
@@ -147,16 +149,19 @@ public sealed class NativeDubnaBoot
             _mediaResolutions = Array.Empty<MachineMediaResolution>();
             return _mediaResolutions;
         }
+        devices.AttachScratch(_machine.SupervisorIo!);
         _mediaResolutions = devices.AttachMedia(_machine.SupervisorIo!, directory);
         return _mediaResolutions;
     }
 
     /// <summary>Power-on reset: supervisor, БлП/БлЗ/… set by CPU reset, RP/RZ cleared.</summary>
+    public bool IsDispak => _dispak;
+
     public void PowerOn()
     {
         _machine.Reset();
         _memory.ResetAssignmentAndProtection();
-        LoadSwitches();
+        if (_dispak) Pult.ClearSwitches(); else LoadSwitches();
         Pult.SelectProgram(0);
     }
 
@@ -178,10 +183,18 @@ public sealed class NativeDubnaBoot
         Pult.SetSwitch(3, program[2].Value);
         _machine.Cpu.StartAt(1);
         LoadResult result = Run(instructionLimit);
-        LoadSwitches();
-        Pult.SelectProgram(0);
+        if (!_dispak)
+        {
+            LoadSwitches();
+            Pult.SelectProgram(0);
+        }
         return result;
     }
+
+    /// <summary>Load a textual .b6 memory image (e.g. DISPAK boot_dispak.b6).</summary>
+    public B6LoadResult LoadB6Image(string source) => B6ImageLoader.Load(source, _memory);
+
+    public B6LoadResult LoadB6File(string path) => B6ImageLoader.LoadFile(path, _memory);
 
     /// <summary>
     /// Step 2: select hardwired program 9 and start at physical 1. The canonical
@@ -282,7 +295,10 @@ public sealed class NativeDubnaBoot
 
     /// <summary>Queue a 7-bit operator line on a parallel Consul (0 = tty25).</summary>
     public void TypeConsoleLine(string text, int channel = 0, ulong charTicks = 100_000)
-        => _machine.SupervisorIo!.TypeConsoleText(channel, text + "\r", charTicks);
+    {
+        if (_dispak) TypeLine(text);
+        else _machine.SupervisorIo!.TypeConsoleText(channel, text + "\r", charTicks);
+    }
 
     /// <summary>Attach the АЦПУ that receives job listings (SIMH prn0).</summary>
     public void ConfigurePrinter(int printer = 0) => _machine.SupervisorIo!.ConfigurePrinter(printer);

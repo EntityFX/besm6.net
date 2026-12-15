@@ -21,6 +21,10 @@ public sealed class MachineJobConfiguration
     public string MemoryConfiguration { get; set; } = "classical32k";
     /// <summary>Optional native OS family for a cold-boot configuration ("dubna" or "dispak").</summary>
     public string? NativeOs { get; set; }
+    /// <summary>Textual .b6 boot image loaded before starting a native OS (e.g. DISPAK boot_dispak.b6).</summary>
+    public MachineBootImage? BootImage { get; set; }
+    /// <summary>Console marker that means a native OS boot reached its ready prompt (e.g. DISPAK "CM1").</summary>
+    public string? ReadyMarker { get; set; }
     /// <summary>Use the SIMH -25 boot plan (pult9-25/boot_dubna-25, DD drum 25).</summary>
     public bool Drum25 { get; set; }
     public uint EntryAddress { get; set; } = 8;
@@ -108,6 +112,13 @@ public sealed class MachineImageWord
     public uint Address { get; set; }
     public ulong Raw50 { get; set; }
     public bool Panel { get; set; }
+}
+
+/// <summary>Explicit textual .b6 boot image reference with optional SHA256 check.</summary>
+public sealed class MachineBootImage
+{
+    public string File { get; set; } = "";
+    public string Sha256 { get; set; } = "";
 }
 
 public sealed class MachineTimingConfiguration

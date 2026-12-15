@@ -22,6 +22,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     public const int FormattedDiskZones = 1015; // DISK_TOTBLK 01767 in pinned SIMH.
     public const ulong Channel3Free = 1UL << 28;
     public const ulong Channel4Free = 1UL << 27;
+    public const ulong PanelRequestInterrupt = 1UL << 31;
     public const ulong TimerInterrupt = 1UL << 39;
     public const ulong SlowClockInterrupt = 1UL << 9;
     public const ulong PeripheralInterrupt = 1UL << 36;
@@ -179,7 +180,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
         var pm = _memory.PhysicalMemory;
         ulong taken = pm.ReadRaw(0x122).Data.Value; // 0442
         if ((taken & (1UL << 46)) == 0 || (taken & (1UL << 6)) != 0) return;
-        if ((ExternalInterruptMask & (1UL << 32)) == 0) return;
+        if ((ExternalInterruptMask & PanelRequestInterrupt) == 0) return;
         ulong mgrpCopy = pm.ReadRaw(0x32D).Data.Value; // 01455
         if (((mgrpCopy >> 21) & 3) == 0)
         {
@@ -209,7 +210,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
                 (ulong)(uint)(now.Minute % 10);
             _memory.SetPanel(5, MemoryWord50.Form(new(time), false, false));
         }
-        RaiseInterrupts(1UL << 32); // GRP_PANEL_REQ
+        RaiseInterrupts(PanelRequestInterrupt); // GRP_PANEL_REQ
     }
 
     public void RaiseInterrupts(ulong bits)

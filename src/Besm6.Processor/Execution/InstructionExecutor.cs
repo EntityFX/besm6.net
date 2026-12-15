@@ -83,6 +83,11 @@ namespace Besm6.Core
             _state.K = ArchitectureConstants.NormalizeAddress(_state.K);
 
             ulong rawWord = transferredWord is { } transfer ? _memory.AcceptTransferredFetch(_state.K, transfer) : _memory.MemFetch(_state.K, _state.IsRightHalf);
+            // SIMH cpu_one_inst mmu_prefetch: two words ahead after a right half,
+            // next word after a left half, before executing the current instruction.
+            if (transferredWord is null)
+                _memory.PrefetchInstruction(ArchitectureConstants.NormalizeAddress(
+                    _state.K + (_state.IsRightHalf ? 2u : 1u)));
             uint rawInstruction = _state.IsRightHalf
                 ? (uint)rawWord
                 : (uint)(rawWord >> 24);

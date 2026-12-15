@@ -123,6 +123,21 @@ public sealed class MachineDeviceConfiguration
     public IReadOnlyList<MachineMediaResolution> AttachMedia(SupervisorIoController io, string directory)
         => AttachResolved(io, ResolveMedia(directory));
 
+    /// <summary>Attach explicit blank-scratch media for native sessions (same
+    /// semantics as <see cref="Prepare"/> without host files, clocks or terminals).</summary>
+    internal void AttachScratch(SupervisorIoController io)
+    {
+        ArgumentNullException.ThrowIfNull(ScratchDrums);
+        ArgumentNullException.ThrowIfNull(ScratchDisks);
+        ValidateUnits(ScratchDrums, 0, 1);
+        var units = new HashSet<int>();
+        foreach (var disk in ScratchDisks)
+            if (disk is null || disk.Unit is < 0 or > 15 || !units.Add(disk.Unit) || disk.Volume is < 2048 or > 4095)
+                throw new ArgumentException("Scratch disk unit/volume is invalid or duplicated.");
+        foreach (int drum in ScratchDrums) io.CreateScratchDrum(drum);
+        foreach (var disk in ScratchDisks) io.CreateScratchDisk(disk.Unit, disk.Volume);
+    }
+
     private List<ResolvedMedia> ResolveMedia(string directory)
     {
         var result = new List<ResolvedMedia>();
