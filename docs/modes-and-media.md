@@ -159,7 +159,8 @@ functional timer tick; drums/disks/Console/printer/card reader through
 `SupervisorIoController`; BRS invalidation on RP/panel changes; DD checksum-word
 patch; device/hosted latency counters; DMA writes MRAM without consuming or
 invalidating the CPU BRZ/BRS buffers (SIMH behaviour); exact SIMH `au_divide`
-(`8bab781`); ES-7032/7033 printer (KUS/state/ДРП/ДРМ, 128-char auto print,
+(`8bab781`; the committed `i312a`/`j531b` CERN printing goldens were refreshed
+to the SIMH division results); ES-7032/7033 printer (KUS/state/ДРП/ДРМ, 128-char auto print,
 reset); FS1500 paper-tape reader text/binary state machine; PI punch-card and
 PL80 tape-punch register/READY2/PRP/timing contracts; CLC plotter register,
 move, status and PRP contract; OSA registers (disabled by default per SIMH);
