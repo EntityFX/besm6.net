@@ -101,7 +101,7 @@ public sealed class NativeOsBootSession
     private int _decodedConsoleBytes;
     private string _consoleSnapshot = "";
     private int _printerLinesSeen;
-    private bool _printerHello;
+    private bool _printerJobEnded;
     private int _operatorState;
     private long _totalInstructions;
     private long _preparedInstructions;
@@ -477,12 +477,12 @@ public sealed class NativeOsBootSession
         if (PrinterLines.Count != _printerLinesSeen)
         {
             for (int i = _printerLinesSeen; i < PrinterLines.Count; i++)
-                _printerHello |= PrinterLines[i].Contains("HELLO", StringComparison.Ordinal);
+                _printerJobEnded |= PrinterLines[i].Contains("\u0417A\u0414A\u0427\u0418", StringComparison.Ordinal);
             _printerLinesSeen = PrinterLines.Count;
         }
-        // The job-end console line (0400-КШ01-...) precedes the buffered listing;
-        // wait for listing content as well, not just task start.
-        return _printerHello && console.Contains("КШ01", StringComparison.Ordinal);
+        // The task-start console line (0400-КШ01-...) precedes the buffered listing;
+        // wait for the guest job-end marker as well, not just task start.
+        return _printerJobEnded && console.Contains("КШ01", StringComparison.Ordinal);
     }
 
     /// <summary>Decode only new console bytes. The operator state machine runs after
