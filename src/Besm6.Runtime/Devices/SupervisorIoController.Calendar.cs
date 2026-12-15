@@ -8,7 +8,7 @@ namespace Besm6.Runtime;
 
 public sealed partial class SupervisorIoController
 {
-    private enum IoEventKind { Exchange, Console, ConsoleTyping, PaperReader, PrinterCharacter, PrinterZero, PrinterSlowStart, PrinterFastStart, Timer, Serial, Card, CardPunch, PaperPunch, Plotter }
+    private enum IoEventKind { Exchange, Console, ConsoleTyping, PaperReader, PrinterCharacter, PrinterZero, PrinterSlowStart, PrinterFastStart, Timer, Serial, Card, CardPunch, PaperPunch, Plotter, MagneticTape }
     private readonly record struct IoEventToken(EventToken? Functional, HardwareEventToken? Hardware);
     private HardwareTimeline? _hardwareTimeline;
     private SupervisorIoHardwareTiming? _hardwareTiming;
@@ -25,6 +25,7 @@ public sealed partial class SupervisorIoController
         _printers.Any(printer => printer.Pending.HasValue) ||
         _cardPunches.Any(unit => unit.Pending.HasValue) ||
         _paperPunches.Any(unit => unit.Pending.HasValue) ||
+        _mgUnits.Any(unit => unit.Pending.HasValue) ||
         _plotterPending.HasValue || _dksPending.HasValue;
 
     internal void EnsureCalendarSwitchAllowed()
@@ -104,6 +105,7 @@ public sealed partial class SupervisorIoController
             IoEventKind.CardPunch => timing.CardPunch,
             IoEventKind.PaperPunch => timing.PaperPunch,
             IoEventKind.Plotter => timing.Plotter,
+            IoEventKind.MagneticTape => timing.MagneticTape,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
         return new(null, timeline.Schedule(delay, Invoke));

@@ -53,11 +53,14 @@ panel-exemption, `0e80df9` corr_stack, `db34625` AVOST, `efe8449`→`16a7854` ta
 - ✅ **CLC / ОСА / DKS / МГ**: CLC register output/move/status/PRP/MPRP-
   unmask; ОСА регистры (disabled default, enabled faults как SIMH); DKS
   RAM/канал/статус/дверной звонок + selectable opcode 032 (`Ext32Enabled`);
-  МГ3–МГ6 статус `0xFF00`, `mg_io/mg_ctl/mg_format`, failure bits, ES-5017
-  register semantics. Физические ленты и DKS-транспорт не моделируются.
+  МГ3–МГ6 и ES-5017: SIMH standard-format tape transport (native 8+1024×50-bit
+  zones, ES packed 6-byte short/long, TMK/moves/WTM/rewind/unload, read-only
+  failure, ES error/count), media `kind:"tape"` unit 0..31. Физические
+  gap/erase, не-SIMH форматы и DKS-транспорт не моделируются.
 - ✅ **Чистые медиа**: SHA256 disk9/disk11/dubdrum1/dubdrum2 совпадают;
   `Use-CleanMedia.ps1 -VerifyOnly` OK.
-- Проверено на ветке фаз 4–5: Processor 1723 / Runtime 1586 / Web 66 / CLI 55,
+- Проверено (ветка фаз 4–5 и последующий MG-транспорт): Processor 1723 /
+  Runtime 1592 / Web 66 / CLI 55,
   0 skipped; functional no-card exit 0 Planner; functional card exit 0
   (`Ш01:HELLO`, `0400-КШ01-00.00.18-НЕLLО`, 77 printer entries, `*NAME HELLO`);
   hardware no-card/card exit 0 (timestamp `.04`/`.18`, 77 entries,

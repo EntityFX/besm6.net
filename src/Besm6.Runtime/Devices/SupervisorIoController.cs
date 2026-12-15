@@ -225,7 +225,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
         {
             2048 => new(0), // 04000: ОС Дубна poll after ДРМ write, SIMH ACC=0
             2051 or 2052 => new(_channels[port - 2051].Status), // 04003/04004
-            2058 => new(0), // 04012: es_count, ES-5017 not attached
+            2058 => new((ulong)(uint)EsCountRegister()), // 04012: ES-5017 words read by last exchange
             2060 or 2061 => new(_paperReaders[port - 2060].Register), // 04014/04015 FS byte
             2072 => new(_peripheral & 0xFFF000), // 04030
             2073 => new(_ready), // 04031: mixed positive FS/negative printer readiness

@@ -71,18 +71,20 @@ Fields:
 
 * `role` — operator label only (e.g. `dd-drum25`, `ms-drums-21-22`,
   `disk3-input-output-catalogs`, `job-drum1`);
-* `kind` — `disk`, `drum` or `tape` (native has no tape controller, so a tape
-  entry is reported as unattached);
-* `unit` — native disk unit `0..15`, drum controller `0..1` (`033 1`/`033 2`);
+* `kind` — `disk`, `drum`, `tape` or `card` (`vu`); tape entries are SIMH
+  standard-format images attached to MG/ES-5017 units `0..31`
+  (`controller*8+unit`, MG3=0..7, MG4=8..15, MG5=16..23, MG6=24..31);
+* `unit` — native disk unit `0..15`, drum controller `0..1`, MG tape unit
+  `0..31`, card reader `0..1` (`033 1`/`033 2`);
 * `volumeId` — reported logical volume/role identifier;
 * `file` — relative to the machine JSON directory, or absolute;
 * `sha256` — optional integrity check;
 * `readOnly` — **drums/disks used for cold boot must be writable**;
 * `allowUnwritten` — accept raw-zero (SIMH parity class 0) slots.
 
-Missing files, out-of-range units and tape entries do not throw or silently
-fall back: `NativeDubnaBoot.MediaResolutions` reports each role with
-`Attached=false` and a reason. `NativeDubnaBoot.FindOsDubnaMediaDirectory()` is
+Missing files, invalid images and out-of-range units do not silently fall back:
+`NativeDubnaBoot.MediaResolutions` reports each role with `Attached=false` and
+a reason. `NativeDubnaBoot.FindOsDubnaMediaDirectory()` is
 only an optional discovery helper; it contains no image filenames.
 
 Example: [`examples/machines/native-dubna-media.json`](../examples/machines/native-dubna-media.json).
@@ -173,10 +175,14 @@ boot/job timestamps match functional and SIMH (`.04` boot, `.18` job-end;
 **Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
 are serialized rather than overlapped; no P&R timing; SIMH idle tty ticks
 coalesce with the 250 Hz clock while active serial bits use 300 Hz, whereas C#
-uses one periodic serial event (console/card text is identical). Physical tape
-transports (MG/ES-5017) and the DKS terminal concentrator transport/ring
-service are not modelled; their register/absent-controller contracts are
-covered. Native DISPAK cold boot remains blocked by the absence of DISPAK
+uses one periodic serial event (console/card text is identical). MG/ES-5017
+tape transport now reads/writes SIMH standard-format records: native 8+1024
+50-bit-word zones, ES 6-byte-per-word packed short/long records, tape marks,
+forward/backspace/group moves, WTM/rewind/unload, read-only protection,
+failure/ES error/count registers and media `kind:"tape"` attachment. Physical
+gap/erase and non-SIMH tape formats are not modelled. The DKS terminal
+concentrator transport/ring service remains unmodelled beyond the DKS register
+and memory model. Native DISPAK cold boot remains blocked by the absence of DISPAK
 system images/boot configuration in the repository (DISPAK `.dub` jobs work in
 hosted/user mode). Exact SIMH wall-clock tachyon/tty calibration is
 host-nondeterministic, so phase-independent/model-time invariants are used.
@@ -323,7 +329,7 @@ conformance). Processor 1723 / Runtime 1586 / Web 66 / CLI 55 tests, 0 skipped.
 | Multiplexer (TMGU/КАДОПАМ) | 🟡 partial | mux/TMGU ports `0143/0141/0176/04143` no-op/0 per SIMH (`345c4f1`); terminal transport not modelled |
 | Plotter (ПЛ / CalComp / CLC) | ✅ register-level | `002 035` output, `033 0152` move, `04153` status, PRP bit 7 ready/busy, newly-opened MPRP (`033 034`) `clc_unmasked`; file/plotter rendering is host-side |
 | OSA (ОСА) | ✅ register-level | disabled default (reads 0, writes ignored); enabled registers `0200-0237`/`04200-04237` with `04230` request/mask/desc/count/control and SIMH unimplemented-register faults; adapter transport not modelled |
-| Magnetic tape (МГ / ES-5017) | ✅ register-level absent semantics | MG3..MG6 status `0xFF00`, `033 005/006` `mg_io`, `0100-0137` `mg_ctl` failure/clear-interrupt, `0141` format, `04103-04106`, `04115/04117/04012`, failure bits in `04035`; physical tape transport not attached |
+| Magnetic tape (МГ / ES-5017) | ✅ functional | MG3..MG6 units 0..31, SIMH standard tape attach via `kind:"tape"`; native 8+1024×50-bit zone read/write, ES-5017 packed 6-byte short/long read/write, TMK/space/group moves/WTM/rewind/unload, read-only failure, `04035`, `04103-04106`, `04115/04117/04012`; gap/erase and non-SIMH formats out of scope |
 | DKS / КАДОПАМ | ✅ register-level | opcode 032 selectable (`ext32` default on for OS Dubna), DKS RAM/channel/status/doorbell model and tests; terminal-concentrator transport/ring service unmodelled |
 | `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, `035` plotter output wired to CLC (absent no-op) |
 

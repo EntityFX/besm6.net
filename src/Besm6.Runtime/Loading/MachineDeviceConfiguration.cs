@@ -217,9 +217,18 @@ public sealed class MachineDeviceConfiguration
                     attached[(entry.Kind, item.Unit)] = (true, 0, null);
                     result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, true, null, 0));
                 }
+                else if (entry.Kind == "tape")
+                {
+                    if (item.Unit is < 0 or > 31)
+                        throw new ArgumentOutOfRangeException(nameof(item.Unit),
+                            "Native MG tape units are 0..31 (controller*8+unit).");
+                    io.AttachSimhTape(item.Unit, entry.Bytes, item.ReadOnly);
+                    attached[(entry.Kind, item.Unit)] = (true, 0, null);
+                    result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, true, null, 0));
+                }
                 else
                 {
-                    const string reason = "native supervisor has no tape controller; tape media are not attached";
+                    const string reason = "unsupported native media kind";
                     attached[(entry.Kind, item.Unit)] = (false, 0, reason);
                     result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, false, reason, 0));
                 }
