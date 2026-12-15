@@ -55,12 +55,15 @@ panel-exemption, `0e80df9` corr_stack, `db34625` AVOST, `efe8449`→`16a7854` ta
   RAM/канал/статус/дверной звонок + selectable opcode 032 (`Ext32Enabled`);
   МГ3–МГ6 и ES-5017: SIMH standard-format tape transport (native 8+1024×50-bit
   zones, ES packed 6-byte short/long, TMK/moves/WTM/rewind/unload, read-only
-  failure, ES error/count), media `kind:"tape"` unit 0..31. Физические
-  gap/erase, не-SIMH форматы и DKS-транспорт не моделируются.
+  failure, ES error/count, MG6 format modes 2 erase-runoff / 3 synchrotrack and
+  pending-zone write), media `kind:"tape"` unit 0..31. DKS: полный ring/
+  BUFH/BUFS/system-request/terminal-area протокол, connect/disconnect, ввод/
+  эхо/вывод через host API, `mux_clear` DKS semantics; сокеты/TMGU-транспорт
+  не открываются. Физические gap/erase и не-SIMH форматы лент не моделируются.
 - ✅ **Чистые медиа**: SHA256 disk9/disk11/dubdrum1/dubdrum2 совпадают;
   `Use-CleanMedia.ps1 -VerifyOnly` OK.
-- Проверено (ветка фаз 4–5 и последующий MG-транспорт): Processor 1723 /
-  Runtime 1592 / Web 66 / CLI 55,
+- Проверено (ветка фаз 4–5, MG-транспорт, MG-форматирование и DKS ring):
+  Processor 1723 / Runtime 1595 / Web 66 / CLI 55,
   0 skipped; functional no-card exit 0 Planner; functional card exit 0
   (`Ш01:HELLO`, `0400-КШ01-00.00.18-НЕLLО`, 77 printer entries, `*NAME HELLO`);
   hardware no-card/card exit 0 (timestamp `.04`/`.18`, 77 entries,

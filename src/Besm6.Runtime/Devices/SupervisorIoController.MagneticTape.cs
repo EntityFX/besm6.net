@@ -169,16 +169,36 @@ public sealed partial class SupervisorIoController
     private void MgFormat(uint op)
     {
         var c = _mgControllers[3];
-        int previous = c.Format;
         c.Format = (int)(op & 3);
-        if (c.Format == 2 && previous != 0 && c.LastMoving >= 0)
+        if (c.LastMoving < 0) return;
+        int unit = 24 + c.LastMoving;
+        var state = _mgUnits[unit];
+        bool moving = (c.Status & (1u << c.LastMoving)) != 0;
+        if (c.Format == 2)
         {
-            int unit = 24 + c.LastMoving;
-            var state = _mgUnits[unit];
-            if (state.Attached && (c.Status & (1u << c.LastMoving)) != 0)
+            // SIMH mg_format case 2: erasure runoff after 50 ms; mode 1 only logs.
+            if (state.Attached && moving)
                 ScheduleMg(unit, _mgEraseDelayTicks, () => MgEvent(unit));
+            return;
         }
-        // Format 3 (synchrotrack) is self-sustaining in SIMH and schedules no end event.
+        if (c.Format != 3 || !state.Attached || !moving) return;
+        // SIMH mg_format case 3: cancel the timed movement, write the pending
+        // write exchange zone (or a zero synchrotrack), and self-sustain.
+        CancelMgPending(unit);
+        state.InIo = false;
+        if (c.LastMoving == c.Dev && c.Armed && (c.Op & MgReadCommand) == 0)
+        {
+            state.Cmd = c.Op;
+            c.Armed = false;
+            MgWrite(unit);
+            _interrupts |= c.MaskFree;
+        }
+        else if (state.Tape is not null)
+        {
+            var status = state.Tape.WriteRecord(new byte[MgZoneBytes]);
+            if (status != SimhTapeStatus.Ok) _mgFail |= c.MaskFail;
+        }
+        NotifyInterrupts();
     }
 
     private void MgCtl(int unit, uint op)

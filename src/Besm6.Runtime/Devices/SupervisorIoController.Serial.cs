@@ -135,6 +135,10 @@ public sealed partial class SupervisorIoController
     /// </summary>
     public void ClearMuxInterface()
     {
+        // With DKS enabled, bits 8-5 of PRP are DKS channel interrupts; SIMH
+        // mux_clear clears only the mux register state and returns before
+        // touching PRP_MUX_INPUT/PRP_MUX_DONE (besm6_tty.c mux_clear).
+        if (_dksEnabled) return;
         _peripheral &= ~MuxInput;
         _peripheral |= MuxDone;
         NotifyInterrupts();

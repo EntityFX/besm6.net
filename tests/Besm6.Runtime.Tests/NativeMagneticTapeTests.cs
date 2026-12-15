@@ -216,6 +216,39 @@ public sealed class NativeMagneticTapeTests
     }
 
     [TestMethod]
+    public void Mg6FormatMode3WritesPendingZoneOrZeroSynchrotrack()
+    {
+        var (memory, scheduler, io) = Create();
+        io.AttachSimhTape(24, Array.Empty<byte>(), readOnly: false); // controller 3 (MG6), unit 0
+        memory.PhysicalMemory.WriteRaw(0x30, MemoryWord50.Form(new(0x11), true, true)); // sysdata 060
+        memory.PhysicalMemory.WriteRaw(1024, MemoryWord50.Form(new(0x333), true, true));
+        io.WriteDevice(6, new(1024UL << 2)); // 033 6: write page 04000 on pair 2/3
+        io.WriteDevice(97, new(2)); // 0141: erasing format
+        io.WriteDevice(88, new(1)); // 0130 (0100+24): MG6 unit 0 move -> format2 runoff pending
+        Assert.AreNotEqual(0UL, io.ReadDevice(2118).Value & 1UL); // controller 3 moving bit 0
+        io.WriteDevice(97, new(3)); // write pending zone + synchrotrack, self-sustaining
+        var records = io.SnapshotMagneticTapeRecords(24);
+        Assert.AreEqual(1, records.Count);
+        Assert.AreEqual((8 + 1024) * 8, records[0]!.Length);
+        Assert.AreEqual(0x11UL, ReadWord(records[0]!, 0) & Word48.Mask48);
+        Assert.AreEqual(0x333UL, ReadWord(records[0]!, 8) & Word48.Mask48);
+        Assert.AreNotEqual(0UL, io.ExternalInterrupts & (1UL << 25)); // MG6 CHAN6_FREE
+        Assert.AreEqual(0UL, io.ExternalInterrupts & (1UL << 32)); // self-sustaining: no DONE yet
+        scheduler.AdvanceTo(100_000);
+        Assert.AreNotEqual(0UL, io.ReadDevice(2118).Value & 1UL); // still moving (no runoff event)
+
+        // Without an armed write, mode 3 writes a zero synchrotrack zone.
+        io.WriteDevice(6, new(0x20000UL | (1024UL << 2))); // read flag: not a pending write
+        io.WriteDevice(97, new(2));
+        io.WriteDevice(97, new(3));
+        var all = io.SnapshotMagneticTapeRecords(24);
+        Assert.AreEqual(2, all.Count);
+        Assert.AreEqual(0UL, ReadWord(all[1]!, 8) & Word48.Mask48);
+        io.WriteDevice(97, Word48.Zero);
+        Assert.AreEqual(0UL, io.ReadDevice(2077).Value); // mg_io/format path latched no failure
+    }
+
+    [TestMethod]
     public void MachineConfigurationAttachesTapeMediaAndReportsResolution()
     {
         string directory = Path.Combine(Path.GetTempPath(), "besm6-mg-" + Guid.NewGuid().ToString("N"));

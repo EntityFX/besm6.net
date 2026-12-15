@@ -179,10 +179,13 @@ uses one periodic serial event (console/card text is identical). MG/ES-5017
 tape transport now reads/writes SIMH standard-format records: native 8+1024
 50-bit-word zones, ES 6-byte-per-word packed short/long records, tape marks,
 forward/backspace/group moves, WTM/rewind/unload, read-only protection,
-failure/ES error/count registers and media `kind:"tape"` attachment. Physical
-gap/erase and non-SIMH tape formats are not modelled. The DKS terminal
-concentrator transport/ring service remains unmodelled beyond the DKS register
-and memory model. Native DISPAK cold boot remains blocked by the absence of DISPAK
+failure/ES error/count registers, MG6 format modes 2 (erase runoff) / 3
+(synchrotrack/pending-zone write) and media `kind:"tape"` attachment. Physical
+gap/erase media effects and non-SIMH tape formats are not modelled. DKS includes
+the SIMH ring/terminal-area protocol (`dks_process`, BUFH/BUFS rings, connect/
+disconnect requests, input/output areas and local line editing/echo) through
+host line/output APIs; socket/TMGU multiplexer transport is not opened. Native
+DISPAK cold boot remains blocked by the absence of DISPAK
 system images/boot configuration in the repository (DISPAK `.dub` jobs work in
 hosted/user mode). Exact SIMH wall-clock tachyon/tty calibration is
 host-nondeterministic, so phase-independent/model-time invariants are used.
@@ -330,7 +333,7 @@ conformance). Processor 1723 / Runtime 1586 / Web 66 / CLI 55 tests, 0 skipped.
 | Plotter (ПЛ / CalComp / CLC) | ✅ register-level | `002 035` output, `033 0152` move, `04153` status, PRP bit 7 ready/busy, newly-opened MPRP (`033 034`) `clc_unmasked`; file/plotter rendering is host-side |
 | OSA (ОСА) | ✅ register-level | disabled default (reads 0, writes ignored); enabled registers `0200-0237`/`04200-04237` with `04230` request/mask/desc/count/control and SIMH unimplemented-register faults; adapter transport not modelled |
 | Magnetic tape (МГ / ES-5017) | ✅ functional | MG3..MG6 units 0..31, SIMH standard tape attach via `kind:"tape"`; native 8+1024×50-bit zone read/write, ES-5017 packed 6-byte short/long read/write, TMK/space/group moves/WTM/rewind/unload, read-only failure, `04035`, `04103-04106`, `04115/04117/04012`; gap/erase and non-SIMH formats out of scope |
-| DKS / КАДОПАМ | ✅ register-level | opcode 032 selectable (`ext32` default on for OS Dubna), DKS RAM/channel/status/doorbell model and tests; terminal-concentrator transport/ring service unmodelled |
+| DKS / КАДОПАМ | ✅ functional | opcode 032 selectable (`ext32` default on for OS Dubna), DKS RAM/channel/status/doorbell, full SIMH ring/BUFH/BUFS/system-request protocol, terminal areas, connect/disconnect, line input/echo/output and `mux_clear` DKS semantics; host supplies lines (no sockets) |
 | `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, `035` plotter output wired to CLC (absent no-op) |
 
 ### CPU / ISA / memory fidelity (native Dubna)
