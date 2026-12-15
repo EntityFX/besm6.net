@@ -102,6 +102,14 @@ public partial class MachineCore
         return HardwareModel.AdvanceAutomaticTo(new(ulong.MaxValue), 1);
     }
 
+    private bool HardwarePendingInterruptBlocksIdleSkip()
+    {
+        if (SupervisorIo is not { } io || Cpu.Supervisor is not { } supervisor) return false;
+        return (io.PendingExternalInterrupts != 0 || io.PendingPeripheralInterrupt) &&
+            (supervisor.Status.Flags & Besm6.Architecture.State.ControlUnitFlags.ExternalInterruptsBlocked) == 0 &&
+            supervisor.AcceptsExternalInterrupt;
+    }
+
     internal MachineExecutionResult RunHardwareInstructions(long instructionLimit, ExecutionSpeed speed,
         bool collectStatistics, IExecutionTimeSource? suppliedTime = null, Action<long>? executionCheckpoint = null, long wallClockLimitMs = 0)
     {
@@ -165,7 +173,12 @@ public partial class MachineCore
                     // guarded pre-planner shape loop, wait directly for the next
                     // hardware calendar event instead of spinning instruction by instruction.
                     SupervisorIo?.CheckInitialSetup();
-                    if (model.Timeline.NextEventTime is { } next && next.Nanoseconds > model.Timeline.Now.Nanoseconds)
+                    // An event delivered while the idle-return instruction was retiring may
+                    // have raised an acceptable interrupt. Do not jump over it to the next
+                    // calendar event: that can coalesce two same-source interrupts and lose
+                    // a card column/timer edge. Let the next fetch accept the interrupt.
+                    if (!HardwarePendingInterruptBlocksIdleSkip() &&
+                        model.Timeline.NextEventTime is { } next && next.Nanoseconds > model.Timeline.Now.Nanoseconds)
                         model.Timeline.AdvanceTo(next);
                 }
                 if (pacer is not null)

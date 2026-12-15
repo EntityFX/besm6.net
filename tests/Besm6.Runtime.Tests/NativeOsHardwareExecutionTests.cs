@@ -1,9 +1,13 @@
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
+using Besm6.Architecture.Numerics;
+using Besm6.Architecture.State;
 using Besm6.Processor.Memory;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
 using Besm6.Runtime.Machine;
+using Besm6.Runtime.Timing;
+using Besm6.Runtime.Timing.Calendar;
 using Besm6.Runtime.Timing.Memory;
 
 namespace Besm6.Runtime.Tests;
@@ -83,6 +87,79 @@ public sealed class NativeOsHardwareExecutionTests
         var hardware = job.Timing.Create();
         Assert.IsNotNull(hardware);
         Assert.AreEqual(MramBanking.LogicalLowThreeBits, hardware.Memory.Banking);
+    }
+
+    private const uint IdleLoopAddress = 0x100;
+    private const ulong FarCalendarEventNs = 5_000_000;
+
+    private static MachineCore CreateHardwareIdleLoopMachine(bool scheduleCalendarEvent)
+    {
+        var machine = MachineCore.CreateNativeDubna128K();
+        var job = HardwareSupervisorDefaults.CreateNativeDubnaOs(ExecutionSpeed.Max, 100);
+        machine.UseHardwareExecution(job.Timing!.Create());
+        machine.Simulation.EnableDubnaIdleSkip = true;
+        machine.Cpu.Supervisor!.Status = new ControlUnitStatus(ControlUnitFlags.None);
+
+        var load = InstructionCodec.EncodeHalf(
+            new DecodedInstruction(0, Opcode.Xta, 0x200, InstructionFormat.Short));
+        var arx = InstructionCodec.EncodeHalf(
+            new DecodedInstruction(0, Opcode.Arx, 0x1EF, InstructionFormat.Short));
+        var atx = InstructionCodec.EncodeHalf(
+            new DecodedInstruction(0, Opcode.Atx, 0x200, InstructionFormat.Short));
+        var aex = InstructionCodec.EncodeHalf(
+            new DecodedInstruction(0, Opcode.Aex, 0x201, InstructionFormat.Short));
+        var branch = InstructionCodec.EncodeHalf(
+            new DecodedInstruction(0, Opcode.U1a, (ushort)IdleLoopAddress, InstructionFormat.Long));
+        machine.Memory.Write(0x1EF, new Word48(1));
+        machine.Memory.Write(0x200, new Word48(1));
+        machine.Memory.Write(0x201, new Word48(1));
+        machine.LoadProgram(
+        [
+            new Word48(((ulong)load << 24) | arx),
+            new Word48(((ulong)atx << 24) | aex),
+            new Word48((ulong)branch << 24)
+        ], (int)IdleLoopAddress);
+
+        // The external-interrupt vector must terminate deterministically if entered.
+        var stop = InstructionCodec.EncodeHalf(
+            new DecodedInstruction(0, Opcode.Stop, 0, InstructionFormat.Long));
+        machine.Memory.Write(0x141, new Word48((ulong)stop << 24));
+        if (scheduleCalendarEvent)
+            machine.HardwareTimeline.ScheduleAt(new HardwareInstant(FarCalendarEventNs), static () => { });
+        return machine;
+    }
+
+    [TestMethod]
+    public void HardwareIdleSkipWaitsForNextCalendarEventWithoutPendingInterrupt()
+    {
+        var machine = CreateHardwareIdleLoopMachine(scheduleCalendarEvent: true);
+        machine.RunInstructions(5, ExecutionSpeed.Max);
+        Assert.AreEqual(FarCalendarEventNs, machine.HardwareTimeline.Now.Nanoseconds);
+    }
+
+    [TestMethod]
+    public void HardwareIdleSkipDoesNotBypassPendingExternalInterrupt()
+    {
+        var machine = CreateHardwareIdleLoopMachine(scheduleCalendarEvent: true);
+        machine.SupervisorIo!.WriteRegister(30, new Word48(SupervisorIoController.TimerInterrupt));
+        bool interruptRaised = false;
+        ulong? vectorEntryNs = null;
+        machine.Cpu.TraceInstruction = (k, right, _, opcode) =>
+        {
+            if (!right && k == IdleLoopAddress + 2 && (Opcode)opcode == Opcode.U1a && !interruptRaised)
+            {
+                interruptRaised = true;
+                machine.SupervisorIo.RaiseInterrupts(SupervisorIoController.TimerInterrupt);
+            }
+            else if (!right && k == 0x141 && vectorEntryNs is null)
+            {
+                vectorEntryNs = machine.HardwareTimeline.Now.Nanoseconds;
+            }
+        };
+        machine.RunInstructions(6, ExecutionSpeed.Max);
+        Assert.IsTrue(interruptRaised);
+        Assert.IsNotNull(vectorEntryNs);
+        Assert.IsTrue(vectorEntryNs.Value < FarCalendarEventNs, $"vector entry at {vectorEntryNs} ns");
     }
 
     [TestMethod]
