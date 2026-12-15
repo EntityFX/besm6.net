@@ -36,11 +36,11 @@ def main():
     parity = load(work/"original-mode-validation.json")
     if len(manifest) != 41 or len(host_rows) != 11 or len(parity) != 12 or not all(p["equal"] for p in parity):
         raise RuntimeError("Incomplete manifest, timings, or original-mode validation")
-    all_rows = []; model_rows = {}; simh_rows = []; gdr_rows = []
-    def pick_simh(case, translator):
+    all_rows = []; model_rows = {}; reference_rows = []; gdr_rows = []
+    def pick_reference(case, translator):
         prefix = case["id"] + ("-fortran" if translator == "fortran" else "")
         candidates = []
-        for path in sorted((work/"simh-runs").glob(prefix+"-attempt-*/result.json")):
+        for path in sorted((work/"reference-runs").glob(prefix+"-attempt-*/result.json")):
             row = load(path)
             if row["sourceSha256"] == case["sourceSha256"] and row.get("translatorControlCard", "ftn") == translator:
                 candidates.append(row)
@@ -55,22 +55,22 @@ def main():
         if compare(case["expected"], extract_results(model["output"])): raise RuntimeError("Model control mismatch: "+case["id"])
         if not native[case["id"]]["verified"] or native[case["id"]]["sourceSha256"] != case["sourceSha256"]:
             raise RuntimeError("Invalid native control: "+case["id"])
-        simh = pick_simh(case, "fortran")
-        if simh is None or not simh["verified"]: raise RuntimeError("SIMH check is not complete: "+case["id"])
-        gdr = pick_simh(case, "ftn")
-        simh_rows.append(simh)
+        reference = pick_reference(case, "fortran")
+        if reference is None or not reference["verified"]: raise RuntimeError("reference check is not complete: "+case["id"])
+        gdr = pick_reference(case, "ftn")
+        reference_rows.append(reference)
         if gdr: gdr_rows.append(gdr)
         model_rows[case["id"]] = model
-        all_rows.append({**case, **{k:model[k] for k in ("originalModelSeconds", "beforeProgramSeconds", "computeSeconds", "computeInstructions", "computeFraction", "completedInstructions", "allocatedUserWordsFromLinkMap")}, "verifiedPython": True, "verifiedGnuFortran": True, "verifiedSimhDubna": True})
+        all_rows.append({**case, **{k:model[k] for k in ("originalModelSeconds", "beforeProgramSeconds", "computeSeconds", "computeInstructions", "computeFraction", "completedInstructions", "allocatedUserWordsFromLinkMap")}, "verifiedPython": True, "verifiedGnuFortran": True, "verifiedReferenceDubna": True})
         if args.include_evidence:
             for directory in ("jobs", "native"):
                 target = out/directory/source.with_suffix(".dub" if directory=="jobs" else ".f").name
                 target.parent.mkdir(exist_ok=True)
                 shutil.copy2(work/directory/target.name, target)
             save(out/"model-profiles"/(case["id"]+".json"), model)
-            shutil.copytree(Path(simh["runDirectory"]), out/"simh-fortran"/case["id"], dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.bin", "boot_dispak.b6"))
+            shutil.copytree(Path(reference["runDirectory"]), out/"reference-fortran"/case["id"], dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.bin", "boot_dispak.b6"))
             if gdr:
-                shutil.copytree(Path(gdr["runDirectory"]), out/"simh-gdr"/case["id"], dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.bin", "boot_dispak.b6"))
+                shutil.copytree(Path(gdr["runDirectory"]), out/"reference-gdr"/case["id"], dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.bin", "boot_dispak.b6"))
     rows = []
     for algorithm, name, identifier in zip(ORDER, NAMES, OLD_IDS):
         selected = max((case for case in manifest if case["algorithm"] == algorithm), key=lambda c:c["level"])
@@ -83,7 +83,7 @@ def main():
                "besm_instructions_per_pass":m["computeInstructions"], "besm_compute_fraction":m["computeFraction"], "loaded_user_words":m["allocatedUserWordsFromLinkMap"],
                "python_solve_s":h["pythonComputeSeconds"], "python_process_s":h["pythonProcessSeconds"],
                "fortran_solve_s":h["fortranComputeSeconds"], "fortran_process_s":h["fortranProcessSeconds"], "fortran_compile_s":h["fortranCompilationSeconds"],
-               "verified_python":True, "verified_gfortran":True, "verified_simh_dubna":True}
+               "verified_python":True, "verified_gfortran":True, "verified_reference_dubna":True}
         for key, numerator, denominator in [
             ("speedup_besm_python_solve","besm_compute_s","python_solve_s"),
             ("speedup_besm_fortran_solve","besm_compute_s","fortran_solve_s"),
@@ -97,7 +97,7 @@ def main():
     comparison = {"schema":"besm6.ai-comparison.scaled-linux.v1", "generated_at":datetime.now(timezone.utc).isoformat(), "dataset":"ai-scaling-linux-2026-11-23", "host":host["metadata"],
                   "runtime_base_commit":"737349e10e87f339cec369340be384a531edfb8a", "runtime_assembly_sha256":hashlib.sha256((work/"probe"/"Besm6.Runtime.dll").read_bytes()).hexdigest(), "model":"HostedOriginalTiming, originalTimeFactor=0.670839, originalMathFactor=1.769005", "windows_pilots_included":False,
                   "methods":{"besm":"model time at program entry, first formatted output, and halt; includes data setup and control totals", "modern_kernel":"process CPU time; median of five adaptive repetition series", "modern_process":"wall time; median of ten starts", "native_compile":"wall time; median of three -O0 compilations and links"},
-                  "verification":{"cases":41,"besm_python":41,"gnu_python":41,"simh_dubna_python":41,"gdr_cases":len(gdr_rows),"gdr_matches":sum(r["verified"] for r in gdr_rows),"original_mode_pairs":len(parity)}, "summary":summary,"rows":rows}
+                  "verification":{"cases":41,"besm_python":41,"gnu_python":41,"reference_dubna_python":41,"gdr_cases":len(gdr_rows),"gdr_matches":sum(r["verified"] for r in gdr_rows),"original_mode_pairs":len(parity)}, "summary":summary,"rows":rows}
     save(out/"comparison.json", comparison)
     with (out/"comparison.csv").open("w",encoding="utf-8",newline="") as stream:
         fields=["id","case_id","name","besm_preparation_s","besm_compute_s","besm_io_s","besm_total_s","besm_compute_fraction","python_solve_s","fortran_solve_s","python_process_s","fortran_process_s","fortran_compile_s","speedup_besm_python_solve","speedup_besm_fortran_solve"]
@@ -108,9 +108,9 @@ def main():
     save(out/"native-results.json", list(native.values()))
     save(out/"host-benchmark-results.json", host)
     def compact_check(row):
-        return {key:row[key] for key in ("id","algorithm","level","parameters","sourceSha256","expected","observed","verified","problems","simhCommit","translatorControlCard","compilerDates") if key in row}
-    save(out/"simh-fortran-results.json", list(map(compact_check,simh_rows)))
-    save(out/"simh-gdr-results.json", list(map(compact_check,gdr_rows)))
+        return {key:row[key] for key in ("id","algorithm","level","parameters","sourceSha256","expected","observed","verified","problems","referenceCommit","translatorControlCard","compilerDates") if key in row}
+    save(out/"reference-fortran-results.json", list(map(compact_check,reference_rows)))
+    save(out/"reference-gdr-results.json", list(map(compact_check,gdr_rows)))
     paired=[]
     for pair in parity:
         record={"id":pair["id"],"equal":pair["equal"]}
@@ -121,7 +121,7 @@ def main():
         paired.append(record)
     save(out/"original-mode-validation.json", paired)
     save(out/"environment.json", {**host["metadata"],"dotnetRuntime":"8.0.21","evidenceStoredOutsideGit":True})
-    for name in ("image-sha256.txt","simh-commit.txt"):
+    for name in ("image-sha256.txt","reference-commit.txt"):
         shutil.copy2(work/name, out/name)
     if args.include_evidence:
         for source in (work/"profiles").glob("*-original.json"):
@@ -131,8 +131,8 @@ def main():
         shutil.copytree(work/"host-benchmark",out/"host-kernels",dirs_exist_ok=True,ignore=shutil.ignore_patterns("*.o","program","driver"))
     if (work/"diagnostics").exists():
         if args.include_evidence:
-            shutil.copytree(work/"diagnostics"/"simh-runs",out/"diagnostics"/"simh-runs",dirs_exist_ok=True,ignore=shutil.ignore_patterns("*.bin","boot_dispak.b6"))
-        path=work/"diagnostics"/"simh-results.json"
+            shutil.copytree(work/"diagnostics"/"reference-runs",out/"diagnostics"/"reference-runs",dirs_exist_ok=True,ignore=shutil.ignore_patterns("*.bin","boot_dispak.b6"))
+        path=work/"diagnostics"/"reference-results.json"
         if path.exists(): save(out/"diagnostic-results.json",list(map(compact_check,load(path))))
     frozen = {str(path.relative_to(out)):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(out.rglob("*")) if path.is_file() and path.name!="sha256.json"}
     save(out/"sha256.json", frozen)

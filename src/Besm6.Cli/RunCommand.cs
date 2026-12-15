@@ -115,7 +115,7 @@ namespace Besm6.Cli
                 {
                     regsWriter = new StreamWriter(regsFile, false, new UTF8Encoding(false));
                     Action<string> sink = line => regsWriter!.WriteLine(line);
-                    loader.CppInstructionTrace = (k, rf, rk, op) =>
+                    loader.InstructionTraceHook = (k, rf, rk, op) =>
                         sink(RunOutput.OctK(k) + " " + (rf ? "R" : "L") + ": " + RunOutput.OctalInstr(rk));
                     loader.RegisterTrace = (name, val) => sink(RunOutput.RegLine(name, val));
                 }

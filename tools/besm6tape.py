@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Дизассемблер и анализатор лент БЭСМ-6 (SIMH-образ: 6 байт на 48-битное слово).
+Дизассемблер и анализатор лент БЭСМ-6 (reference-образ: 6 байт на 48-битное слово).
 
 Использование:
   python3 tools/besm6tape.py info   tapes/monsys.9
@@ -64,7 +64,7 @@ _GOST = {
 
 
 def load_words(path):
-    """Читает SIMH-образ: 6 байт на слово, big-endian."""
+    """Читает reference-образ: 6 байт на слово, big-endian."""
     data = open(path, "rb").read()
     if len(data) % 6:
         raise SystemExit("размер не кратен 6: %d байт" % len(data))

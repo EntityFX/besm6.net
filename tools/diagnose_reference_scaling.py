@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Small, independently specified controls for SIMH/compiler discrepancies."""
+"""Small, independently specified controls for reference/compiler discrepancies."""
 import argparse
 import hashlib
 import json
@@ -18,10 +18,10 @@ def main():
     root = work / "diagnostics"
     for name in ("native", "jobs"):
         (root / name).mkdir(parents=True, exist_ok=True)
-    for name in ("simh-source", "images", "tools", "cli", "probe"):
+    for name in ("reference-source", "images", "tools", "cli", "probe"):
         target = root / name
         if not target.exists(): target.symlink_to(work / name, target_is_directory=True)
-    shutil.copy2(work / "simh-commit.txt", root)
+    shutil.copy2(work / "reference-commit.txt", root)
     manifest = []
     def native_source(name):
         frozen = work / "scaling-inputs-final.tar.gz"

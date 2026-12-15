@@ -95,7 +95,7 @@ public sealed class ArithmeticResultPublicationTests
     public void RoundPreservesUpperYBits()
     {
         // Rounding is published through NormalizationAndRounding with the previous
-        // RMR as the source of bits 41..48 (SIMH normalize_and_round).
+        // RMR as the source of bits 41..48 (reference normalize_and_round).
         var previousY = new Word48(0xC61234567890);
         var result = NormalizationAndRounding.Evaluate(new(64, Half), 0, false, 0, previousY);
         Assert.AreEqual(0xC60000000000UL, result.Y.Value);

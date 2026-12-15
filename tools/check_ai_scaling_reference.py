@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run scaled Fortran programs under SIMH/DISPAK, using private disk copies.
+"""Run scaled Fortran programs under reference/DISPAK, using private disk copies.
 
-Requires a work directory containing simh-source/, images/, jobs/, native/ and
+Requires a work directory containing reference-source/, images/, jobs/, native/ and
 manifest-0-1-2-3.json. No runtime installation or privileged operation is needed.
 """
 from __future__ import annotations
@@ -36,17 +36,17 @@ def main():
     parser.add_argument("--translator", choices=("ftn", "fortran"), default="ftn")
     args = parser.parse_args()
     work = args.work.resolve()
-    src = work / "simh-source" / "BESM6"
-    executable = work / "simh-source" / "BIN" / "besm6"
+    src = work / "reference-source" / "BESM6"
+    executable = work / "reference-source" / "BIN" / "besm6"
     levels = {int(v) for v in args.levels.split(",")}
     algorithms = set(filter(None, args.algorithms.split(",")))
-    summary_name = "simh-results"
+    summary_name = "reference-results"
     if args.translator != "ftn": summary_name += "-" + args.translator
     if algorithms:
         summary_name += "-" + "-".join(sorted(algorithms))
     manifest = json.loads((work / "manifest-0-1-2-3.json").read_text())
     selected = [c for c in manifest if c["level"] in levels and (not algorithms or c["algorithm"] in algorithms)]
-    root = work / "simh-runs"
+    root = work / "reference-runs"
     root.mkdir(exist_ok=True)
     template = (src / "input.txt").read_text(encoding="utf-8")
     prefix = template.split("*NAME", 1)[0]
@@ -61,7 +61,7 @@ def main():
     # buffer. Drain scheduled device events before quitting the simulator.
     driver = driver.replace("echo Done", "noexpect\nstep 100000000\necho AI_SCALING_DRIVER_COMPLETE")
     images = ["sbor2048.bin", "sbor2053.bin", "svs2048.bin", "alt2048.bin"]
-    simh_commit = (work / "simh-commit.txt").read_text().strip()
+    reference_commit = (work / "reference-commit.txt").read_text().strip()
     results = []
     for case in selected:
         prefix_name = case["id"] + ("-" + args.translator if args.translator != "ftn" else "")
@@ -102,10 +102,10 @@ def main():
         printer = (folder / "output.txt").read_text(encoding="utf-8", errors="replace") if (folder / "output.txt").exists() else ""
         observed = extract_results(normalize(printer))
         problems = compare(case["expected"], observed)
-        if timed_out: problems.append("SIMH host timeout")
-        if returncode not in (0, None): problems.append(f"SIMH exit {returncode}")
+        if timed_out: problems.append("reference host timeout")
+        if returncode not in (0, None): problems.append(f"reference exit {returncode}")
         if "AI_SCALING_DRIVER_COMPLETE" not in console: problems.append("Driver did not reach its completion marker")
-        result = {**case, "backend": "SIMH/DISPAK/" + args.translator.upper(), "simhCommit": simh_commit, "translatorControlCard": args.translator,
+        result = {**case, "backend": "reference/DISPAK/" + args.translator.upper(), "referenceCommit": reference_commit, "translatorControlCard": args.translator,
                   "observed": observed, "verified": not problems, "problems": problems,
                   "hostSeconds": time.monotonic()-started, "returncode": returncode,
                   "packetSha256": hashlib.sha256(packet.encode()).hexdigest(),

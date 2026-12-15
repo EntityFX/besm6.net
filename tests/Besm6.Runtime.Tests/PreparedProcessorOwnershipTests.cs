@@ -117,7 +117,7 @@ public sealed class PreparedProcessorOwnershipTests
         Assert.AreEqual(7u, machine.Cpu.GetM(1));
         Assert.AreEqual(8u, machine.Cpu.K);
         Assert.IsTrue(machine.Cpu.RightInstruction);
-        // SIMH op_int_2 accepts an external interrupt only at a left-half
+        // reference op_int_2 accepts an external interrupt only at a left-half
         // boundary; finish the pending right half before entering 00501.
         var right = machine.Cpu.PrepareInstruction();
         machine.Cpu.CompleteInstruction(in right);

@@ -8,7 +8,7 @@ namespace Besm6.Runtime.Devices
 {
     public enum PuncherTextFormat { Braille, Grid, Ascii }
     /// <summary>
-    /// Вывод перфокарт (порт dubna/puncher.cpp).
+    /// Вывод перфокарт (порт reference model).
     /// Каждая перфокарта занимает 24 слова (144 байта). Диапазон слов
     /// разбивается на целое число карточек; каждая карточка выдаётся в
     /// текстовом формате (punch.out, по умолчанию Braille), а если это "стандартный массив" (колонка

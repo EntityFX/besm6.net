@@ -292,7 +292,7 @@ public sealed class MappedMemoryTests
         memory.EnableSupervisorWritePublication();
         memory.Assignment.SetPhysicalPage(1, 8);
         for (uint i = 0; i < 8; i++) memory.Write(1032 + i, new(100 + i));
-        // SIMH besm6_mmu.c mmu_store: filling the last free BRZ selects the new
+        // reference MMU store path: filling the last free BRZ selects the new
         // OLDEST and publishes it, but keeps BAZ/BRZ (ТО-2 2.12).
         Assert.AreEqual(7, memory.PendingWriteCount);
         Assert.AreEqual(8, memory.GetOperandSnapshot().Length);

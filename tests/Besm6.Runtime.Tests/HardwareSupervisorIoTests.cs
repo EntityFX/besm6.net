@@ -333,7 +333,7 @@ public sealed class HardwareSupervisorIoTests
     [TestMethod]
     public void ExpandedRawDmaSharesHighAddressBankWithCpuAndSurvivesReset()
     {
-        var machine = new MachineCore(ProcessorProfile.Supervisor, MemoryConfiguration.Simh512K);
+        var machine = new MachineCore(ProcessorProfile.Supervisor, MemoryConfiguration.Extended512K);
         var timing = PortTiming() with { Banking = MramBanking.LogicalLowThreeBits };
         machine.UseHardwareDeviceTiming(timing, DeviceTiming());
         var port = machine.HardwareModel.CreateMemoryPort(timing); var dma = new TimedSupervisorDma(port, new(0));

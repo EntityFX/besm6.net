@@ -1,14 +1,14 @@
 namespace Besm6.Runtime.Devices;
 
 /// <summary>
-/// Plain Consul-254 conversions ported from SIMH <c>besm6_tty.c</c>:
+/// Plain Consul-254 conversions ported from reference <c>reference model</c>:
 /// <c>koi7_to_consul()</c> for keyboard input and <c>consul_putc()</c> for
 /// output. A Videoton (VIDI) line never uses these tables: it passes KOI-7
 /// through <c>vt_fix()</c> and adds even parity instead.
 /// </summary>
 internal static class ConsulEncoding
 {
-    // SIMH besm6_tty.c: CONSUL_LF 020, CONSUL_CR 037, CONSUL_CANCEL 0141,
+    // reference model: CONSUL_LF 020, CONSUL_CR 037, CONSUL_CANCEL 0141,
     // CONSUL_NOGLYPH 0172 (octal).
     internal const int LineFeed = 0x10;
     internal const int CarriageReturn = 0x1F;
@@ -18,7 +18,7 @@ internal static class ConsulEncoding
 
     /// <summary>
     /// A KOI-7 keystroke as the Consul key that produces it, or -1 when the
-    /// Consul has no such key (SIMH <c>koi7_to_consul</c>).
+    /// Consul has no such key (reference <c>koi7_to_consul</c>).
     /// </summary>
     internal static int Koi7ToConsul(int c)
     {
@@ -44,7 +44,7 @@ internal static class ConsulEncoding
 
     /// <summary>
     /// Consul output code as the KOI-7 bytes the host console stream carries.
-    /// SIMH <c>consul_putc</c> writes Unicode directly; this keeps the C#
+    /// reference <c>consul_putc</c> writes Unicode directly; this keeps the C#
     /// <c>ConsoleOutput</c> contract by converting the same GOST glyph to KOI-7.
     /// </summary>
     internal static IEnumerable<byte> Putc(int c)
@@ -75,7 +75,7 @@ internal static class ConsulEncoding
         yield return (byte)(koi7 < 0 ? '?' : koi7 & 0x7F);
     }
 
-    /// <summary>SIMH <c>unicode_to_gost</c> from <c>besm6_punch.c</c>.</summary>
+    /// <summary>reference <c>unicode_to_gost</c> from <c>reference model</c>.</summary>
     internal static int UnicodeToGost(ushort value)
     {
         switch (value >> 8)
@@ -207,7 +207,7 @@ internal static class ConsulEncoding
         0x042C, 0x042B, 0x0417, 0x0428, 0x042D, 0x0429, 0x0427,
     ];
 
-    // SIMH gost_to_consul[0140] (96 entries).
+    // reference gost_to_consul[0140] (96 entries).
     private static readonly int[] GostToConsul =
     [
         // 000-007
@@ -236,7 +236,7 @@ internal static class ConsulEncoding
         89, 96, 88, 128, 128, 128, 128, 128,
     ];
 
-    // SIMH consul_to_gost[128].
+    // reference consul_to_gost[128].
     private static readonly int[] ConsulToGost =
     [
         // 000-007
@@ -273,7 +273,7 @@ internal static class ConsulEncoding
         26, 27, 128, 81, 79, 87, 70, 128,
     ];
 
-    // SIMH gost_to_unicode_cyr[256] (besm6_printer.c); only the first 96 entries
+    // reference gost_to_unicode_cyr[256] (reference model); only the first 96 entries
     // are assigned, the remainder are zero. Cyrillic is the printer default.
     private static readonly ushort[] GostToUnicodeCyr =
     [

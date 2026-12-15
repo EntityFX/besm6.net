@@ -15,7 +15,7 @@ try {
     if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a fresh output directory.' }
     New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
     $culture = [Globalization.CultureInfo]::InvariantCulture
-    # Independent binary64 evaluation of the upstream kernels, IX100=100,
+    # Independent binary64 evaluation of the reference kernels, IX100=100,
     # IXTRA=8. Guest REAL has a 40-bit mantissa; accumulated tolerance 1E-6.
     $reference = @(-1.1333333305905169,-1.1333332861052487,1,12,0.50000005785011914,0.99999980904064234,3,0.75792040197524879)
     $work = @(153600,1075200,828000,2520000,665600,4315200,1478400,297600)

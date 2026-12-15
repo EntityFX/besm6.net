@@ -11,7 +11,7 @@ namespace Besm6.Runtime;
 
 /// <summary>
 /// Selected DISPAK configuration: two drums, two KMD channels, sixteen disks and two byte
-/// consoles. Register/port layouts follow pinned SIMH BESM6 (9e318d16), not its
+/// consoles. Register/port layouts follow pinned reference BESM6 (9e318d16), not its
 /// host-time scheduling. CompletionDelayTicks is a functional delay, not hardware time.
 /// DMA bypasses RP/RZ and both CPU buffers, as an external physical memory request.
 /// </summary>
@@ -19,7 +19,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
 {
     public SupervisorIoController HardwareController => this;
     public const int ZoneWords = 1032;
-    public const int FormattedDiskZones = 1015; // DISK_TOTBLK 01767 in pinned SIMH.
+    public const int FormattedDiskZones = 1015; // DISK_TOTBLK 01767 in pinned reference.
     public const ulong Channel3Free = 1UL << 28;
     public const ulong Channel4Free = 1UL << 27;
     public const ulong PanelRequestInterrupt = 1UL << 31;
@@ -42,7 +42,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     private ulong _interrupts;
     private uint _peripheral;
     private uint _peripheralMask;
-    private uint _panelTableau; // 033 0177 write / 04177 read (SIMH tableau)
+    private uint _panelTableau; // 033 0177 write / 04177 read (reference tableau)
     private uint _ready = 3U << 18; // Negative printer readiness: one means disconnected.
 
     public ulong ExternalInterrupts => _interrupts;
@@ -140,7 +140,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     }
 
     /// <summary>
-    /// SIMH cpu_reset clears GRP and MGRP; the attach-time drum-free bit is
+    /// reference cpu_reset clears GRP and MGRP; the attach-time drum-free bit is
     /// therefore dropped before the dispatcher starts and the OS re-asserts it
     /// through the drum exchange. PRP/MPRP are device-driven and are not
     /// cleared here, exactly as in cpu_reset.
@@ -167,7 +167,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     }
 
     /// <summary>
-    /// Selected SIMH <c>check_initial_setup</c>: answer the OS operator-panel
+    /// Selected reference <c>check_initial_setup</c>: answer the OS operator-panel
     /// setup request. The OS exposes the setup cells TAKEN 0442 (bit 46
     /// enabled, bit 6 all done), MGRP_COPY 01455 and YEAR 0221; while the
     /// dispatcher's panel-request mask bit (GRP bit 32) is enabled, install the
@@ -224,20 +224,20 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
         uint port = address & 0x8FF; // Aex & 04377
         return port switch
         {
-            2048 => new(0), // 04000: ОС Дубна poll after ДРМ write, SIMH ACC=0
+            2048 => new(0), // 04000: ОС Дубна poll after ДРМ write, reference ACC=0
             2051 or 2052 => new(_channels[port - 2051].Status), // 04003/04004
             2058 => new((ulong)(uint)EsCountRegister()), // 04012: ES-5017 words read by last exchange
             2060 or 2061 => new(_paperReaders[port - 2060].Register), // 04014/04015 FS byte
             2072 => new(_peripheral & 0xFFF000), // 04030
             2073 => new(_ready), // 04031: mixed positive FS/negative printer readiness
-            2076 => new((_peripheral & 0xFFF) | 0x1F), // 04034: SIMH forced low bits 0..4
+            2076 => new((_peripheral & 0xFFF) | 0x1F), // 04034: reference forced low bits 0..4
             2077 => new(_diskErrors | _drumErrors | _mgFail), // 04035
             2071 => new(ReadEsDrp()), // 04027: ДРП of both АЦПУ ЕС
             2104 or 2105 => new(ReadEsPrinter((int)(port - 2104))), // 04070/04071: АЦПУ ЕС state byte
             2112 => new(_serialIn), // 04100: multiplexed serial input bits
             2114 => ReadReady2(), // 04102: card reader / punch READY2
             2115 or 2116 or 2117 or 2118 => new(MgState((int)(port - 2115))), // 04103..04106: mg_state
-            2119 => new(0), // 04107: ML write-control status, SIMH ACC=0
+            2119 => new(0), // 04107: ML write-control status, reference ACC=0
             2125 => new((ulong)(uint)EsStatusRegister()), // 04115: es_status, ES-5017 not attached
             2127 => new((ulong)(uint)EsErrorsRegister()), // 04117: es_errors
             2147 => new(0), // 04143: mux_read, no mux syllable pending
@@ -249,8 +249,8 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             >= 2176 and <= 2207 => new(OsaRead((int)(port - 2176))), // 04200..04237: OSA read
             2172 or 2173 => ReadConsoleInput((int)(port - 2172)), // 04174/04175
             2175 => ReadPanelTableau(), // 04177: display panel tableau
-            2054 or 2055 => throw UnimplementedDevice(address), // 04006/04007: SIMH STOP_UNIMPLEMENTED
-            >= 2144 and <= 2159 => throw UnimplementedDevice(address), // 04140..04157: SIMH STOP_UNIMPLEMENTED (unhandled cases above)
+            2054 or 2055 => throw UnimplementedDevice(address), // 04006/04007: reference STOP_UNIMPLEMENTED
+            >= 2144 and <= 2159 => throw UnimplementedDevice(address), // 04140..04157: reference STOP_UNIMPLEMENTED (unhandled cases above)
             _ => throw Unsupported("device read", address)
         };
     }
@@ -261,7 +261,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
         uint command = (uint)value.Value;
         switch (port)
         {
-            case 0: break; // Momentary printer solenoid release: completed strikes are retained, as in pinned SIMH.
+            case 0: break; // Momentary printer solenoid release: completed strikes are retained, as in pinned reference.
             case 1: case 2: TransferDrum((int)port - 1, command); break;
             case 3: case 4: SetupDisk((int)port - 3, command); break;
             case 5: case 6: MgIo((int)port - 3, command); break; // 005/006: mg_io (low 32 bits)
@@ -274,7 +274,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             case 25: RaiseInterrupts((ulong)(command & 0xFFFFFF) << 24); break; // 031
             case 28:
             {
-                // SIMH 033 034: clc_unmasked fires when the plotter bit is newly unmasked.
+                // reference 033 034: clc_unmasked fires when the plotter bit is newly unmasked.
                 uint previousMask = _peripheralMask;
                 bool plotterNewlyUnmasked = ((command & ~previousMask) & PlotterPrpBit) != 0;
                 _peripheralMask = command & 0xFFFFFF;
@@ -287,7 +287,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             case 98: _peripheral |= command & 0xFFFFFF; NotifyInterrupts(); break; // 0142 software set of PRP bits
             case 103: break; // 0147 power supply control has no simulated observable effect
             case 106: PlotterMove(value.Value); break; // 0152: CalComp direct pen move (full 48-bit ACC)
-            case 107: ClearMuxInterface(); break; // 0153: гашение аппаратуры сопряжения (SIMH mux_clear)
+            case 107: ClearMuxInterface(); break; // 0153: гашение аппаратуры сопряжения (reference mux_clear)
             case 124: case 125: PrintConsole((int)port - 124, (byte)command); break;
             case 127:
                 _panelTableau = command & 0xFFFFFF;
@@ -298,7 +298,7 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
             case 108: case 109: ControlCardPunch((int)port - 108, command & 0xFFFFFF); break; // 0154/0155: pi_control
             case >= 112 and <= 119: CardPunchWrite((int)port - 112, command & 0xFFFFF); break; // 0160..0167: pi_write
             case 120: case 121: ControlPaperTapePunch((int)port - 120, command & 0xFF); break; // 0170/0171: pl_control
-            case 122: case 123: break; // 0172/0173: potential plotter output, debug only in SIMH
+            case 122: case 123: break; // 0172/0173: potential plotter output, debug only in reference
             case 126: break; // 0176: tmgu_input_ack, no TMGU byte pending
             default:
                 if (port is >= 32 and <= 47) { StrikePrinter(port >= 40 ? 1 : 0, (int)(port & 7), command & 65535); break; }
@@ -341,13 +341,13 @@ public sealed partial class SupervisorIoController : IHardwareSupervisorIo
     private void NotifyInterrupts()
     {
         // PRP pending is an external-interrupt source, but it is not a live
-        // bit of GRP. SIMH op_int_2 latches GRP_SLAVE only when the CPU
+        // bit of GRP. reference op_int_2 latches GRP_SLAVE only when the CPU
         // actually accepts the external interrupt; a normal REG 037 read sees
         // only GRP.
         _interruptChanged();
     }
 
-    /// <summary>SIMH op_int_2: a pending PRP request latches GRP_SLAVE on
+    /// <summary>reference op_int_2: a pending PRP request latches GRP_SLAVE on
     /// external-interrupt entry so the handler can identify the cause.</summary>
     public void LatchPeripheralInterrupt()
     {

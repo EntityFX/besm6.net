@@ -13,7 +13,7 @@ public readonly record struct MramReadReservation(int Bank, HardwareInstant Star
 /// Classical eight-bank read reservation, TO-4 §1.1–1.2, sheet3. The source
 /// specifies a minimum2us bank cycle and approximately0.9us data return.
 /// No request queue/arbitration, write visibility or CPU integration is inferred.
-/// Expanded SIMH storage requires an explicit logical banking choice; its wiring is not inferred.
+/// Expanded reference storage requires an explicit logical banking choice; its wiring is not inferred.
 /// </summary>
 public sealed class MramReadTiming
 {

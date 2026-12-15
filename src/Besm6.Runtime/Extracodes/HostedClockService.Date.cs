@@ -5,8 +5,8 @@ internal sealed partial class HostedClockService
     {
         //   если machine.is_entropy_enabled() — реальное текущее местное
         //   время (localtime), иначе фиксированная дата для тестов.
-        // только -r отключает её (ref/main.cpp:193-196).
-        // Раскладка union E50_Date_Time (ref/extracode.h):
+        // только явный флаг отключает её (режим работы).
+        // Раскладка union E50_Date_Time (формат E50_Date_Time):
         //   decisec  b0-3,  sec_lo  b4-7,  sec_hi  b8-11, min_lo  b12-15,
         //   min_hi   b16-19, hour_lo b20-23, hour_hi b24-25 (2 бита),
         //   year_lo  b26-29, year_hi b30-33, month_lo b34-37, month_hi b38-41,

@@ -261,7 +261,7 @@ public sealed class HardwareAutomaticExecutionTests
     {
         MachineCore Create()
         {
-            var machine = new MachineCore(ProcessorProfile.Supervisor, MemoryConfiguration.Simh512K);
+            var machine = new MachineCore(ProcessorProfile.Supervisor, MemoryConfiguration.Extended512K);
             machine.Cpu.Supervisor!.Mode = SupervisorMode.Mathematical;
             machine.Cpu.Supervisor.Status = new(ControlUnitFlags.ProtectionBlocked | ControlUnitFlags.ExternalInterruptsBlocked);
             machine.MappedMemory!.Assignment.SetPhysicalPage(0, 511);

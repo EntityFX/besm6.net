@@ -7,7 +7,7 @@ namespace Besm6.Runtime.Extracodes
 {
     internal sealed partial class HostedStorageService
     {
-        // ─── E57: монтаж лент / файлов (порт dubna/e57.cpp) ───────────────────
+        // ─── E57: монтаж лент / файлов (порт reference model) ───────────────────
         internal void E57()
         {
             var cpu = _cpu;

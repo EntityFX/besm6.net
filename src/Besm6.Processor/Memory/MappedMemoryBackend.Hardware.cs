@@ -47,7 +47,7 @@ public sealed partial class MappedMemoryBackend
             uint physical = Assignment.TranslateRequest(target.Request);
             if (physical < 8)
             {
-                // SIMH mmu_flush does not write panel/switch physical addresses
+                // reference mmu_flush does not write panel/switch physical addresses
                 // to MRAM; the BRZ slot simply becomes published/clean.
                 _operands.MarkSlotClean(targetSlot);
                 return BufferedStoreAcceptance.Accepted;
@@ -191,7 +191,7 @@ public sealed partial class MappedMemoryBackend
             _operands.At(index).Request != admission.Entry.Request ||
             _operands.VersionAt(admission.Slot) != admission.Version) return false;
         // A new value in the same BRZ must survive an old completion. In the
-        // persistent SIMH cache the published register is retained (clean) and
+        // persistent reference cache the published register is retained (clean) and
         // becomes the oldest; the legacy pending-list policy releases the slot.
         if (_operands.Persistent) _operands.RetainCompleted(index);
         else _operands.RemoveAt(index);

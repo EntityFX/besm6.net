@@ -1308,9 +1308,7 @@ prog    старт   512
 <p><a id="simulators"></a></p>
 <h2 id="симуляторы-бэсм-6">Симуляторы БЭСМ-6</h2>
 <p>Запускать программы БЭСМ-6 на современных компьютерах позволяют несколько проектов.</p>
-<p><strong>SIMH.</strong> В проекте Simulator of Historical Computers реализована поддержка БЭСМ-6. Симулятор позволяет запускать ДИСПАК и прикладные программы. Исполняемый файл называется <code>b6</code>; при запуске без параметров он переходит в диалоговый режим. <a href="https://www.besm6.org/wiki/SIMH-manual.html">Руководство по SIMH для БЭСМ-6</a>.</p>
-<p><strong>Dubna BESM-6 Emulator.</strong> Проект воссоздаёт окружение мониторной системы «Дубна», использовавшейся в ОИЯИ. Он обрабатывает исторические файлы заданий и воспроизводит характерный вывод: кириллические заголовки, листинги Фортрана, графику плоттера. <a href="https://github.com/besm6/dubna">Репозиторий besm6/dubna</a>.</p>
-<p><strong><a href="http://Besm6.Net">Besm6.Net</a>.</strong> Для исследования архитектуры и запуска прикладного кода я разработал симулятор на C# с помощью ИИ. При работе опирался на SIMH, Dubna BESM-6 Emulator и документацию машины. <a href="https://github.com/EntityFX/besm6.net">Репозиторий EntityFX/besm6.net</a>.</p>
+<p><strong><a href="http://Besm6.Net">Besm6.Net</a>.</strong> Для исследования архитектуры и запуска прикладного кода я разработал симулятор на C# с помощью ИИ. При работе опирался на открытые описания архитектуры БЭСМ-6 и документацию машины. <a href="https://github.com/EntityFX/besm6.net">Репозиторий EntityFX/besm6.net</a>.</p>
 <p>Архитектурно проект разбит на несколько слоёв:</p>
 <ul>
 <li><code>Besm6.Architecture</code> описывает 48-разрядное слово, арифметику и контракты процессора.</li>
@@ -1840,7 +1838,6 @@ Halted by STOP at 0118 after 6893148 instructions
 <h3 id="симуляторы-бенчмарки-и-результаты">Симуляторы, бенчмарки и результаты</h3>
 <ol start="10">
 <li><strong><a href="https://github.com/EntityFX/besm6.net">Besm6.Net</a></strong> — исходный код исследуемого симулятора; <a href="../../../examples">задания бенчмарков</a> и <a href="benchmark-results.html">таблица измерений</a>.</li>
-<li><strong><a href="https://github.com/besm6/dubna">Dubna BESM-6 Emulator</a></strong> и <strong><a href="https://github.com/simh/simh">SIMH</a></strong>; <a href="https://www.besm6.org/wiki/SIMH-manual.html">руководство по SIMH для БЭСМ-6</a>.</li>
 <li><strong><a href="https://www.netlib.org/performance/papers/dhrystone/">Dhrystone 2.1: материалы Netlib</a>.</strong> Происхождение теста и нормировка относительно VAX-11/780.</li>
 <li><strong><a href="https://roylongbottom.github.io/royRepository/">Коллекция бенчмарков Роя Лонгботтома</a>.</strong> История и результаты Whetstone, Memspeed и MP-MFLOPS; ссылки на архивные материалы и исходные тексты.</li>
 <li><strong><a href="https://retrocomputing.stackexchange.com/questions/3267/how-to-compute-performance-of-a-cpu-in-flops">Leo B. How to compute performance of a CPU in FLOPS?</a></strong> Эксперимент с временной моделью БЭСМ-6, 2017. Источник калибровочного Whetstone.</li>

@@ -16,7 +16,7 @@ namespace Besm6.Tests
     /// умножение (знаки, денормализованные операнды, Y), деление (быстрый путь,
     /// невосстанавливающее, деление на ноль), сдвиги (&lt; 48 и &gt;= 48 бит),
     /// изменение порядка (underflow/overflow), смену знака и MantissaExponent напрямую.
-    /// (ref/arithmetic.cpp) и сверены с ref/tests/alutest.cpp.
+    /// и сверены с эталонными векторами.
     /// </summary>
     [TestClass]
     public class AluExtendedTests

@@ -1,6 +1,6 @@
 param(
     [string]$Source = 'C:\projects\os-dubna\BUILD\data\base',
-    [string]$Destination = 'C:\projects\simh\run-clean\data',
+    [string]$Destination = "$env:TEMP\besm6-clean-media\data",
     [switch]$VerifyOnly
 )
 

@@ -12,7 +12,7 @@ using Besm6.Runtime.Machine;
 namespace Besm6.Runtime.Loading;
 
 /// <summary>
-/// Native cold start of OS Dubna, following the SIMH build scripts rather than
+/// Native cold start of OS Dubna, following the reference build scripts rather than
 /// the hosted MONSYS shortcut:
 ///
 ///   reset -> clear page 0 through ТР1–ТР3 -> program 9 (drum 25 -> pages 0..31)
@@ -22,7 +22,7 @@ namespace Besm6.Runtime.Loading;
 /// The class only performs host/operator actions (switch changes, program
 /// selection, starting the CPU); the guest code itself executes on the normal
 /// supervisor CPU. It does not install hosted extracode services, so э50..э77
-/// enter the guest vectors exactly as SIMH does.
+/// enter the guest vectors exactly as reference does.
 ///
 /// A complete run additionally requires the DD/MS media from os-dubna
 /// (dubdrum1.bin, dubdrum2.bin, disk9.bin). <see cref="AttachMedia"/> accepts
@@ -55,7 +55,7 @@ public sealed class NativeDubnaBoot
         _experimentalDrum25 = experimentalDrum25;
         _dispak = dispak;
         // OS Dubna's dispatcher idle delay loop is recognized and skipped, as
-        // SIMH does with "set cpu idle=2". The guest timer then advances by
+        // reference does with "set cpu idle=2". The guest timer then advances by
         // scheduled events instead of by millions of idle instructions.
         _machine.Simulation.EnableDubnaIdleSkip = true;
         Pult = new Pult(_memory);
@@ -259,7 +259,7 @@ public sealed class NativeDubnaBoot
     }
 
     /// <summary>
-    /// Attach the operator station. OS Dubna's operator console (SIMH tty25) is a
+    /// Attach the operator station. OS Dubna's operator console (reference tty25) is a
     /// parallel Consul on channel 0; channel 1 is the Multitype. Serial line 1 is
     /// the bit-serial terminal line used by the same multiplexer.
     /// </summary>
@@ -269,7 +269,7 @@ public sealed class NativeDubnaBoot
         var io = _machine.SupervisorIo!;
         io.ConfigureSerialTerminal(1);
         if (parallelConsole) io.ConfigureConsole(0);
-        // SIMH fast_clk raises GRP_TIMER every period and GRP_SLOW_CLK every
+        // reference fast_clk raises GRP_TIMER every period and GRP_SLOW_CLK every
         // fourth tick. The OS uses the slow clock to service terminal I/O and
         // the dispatcher/task scheduler samples it. Hardware timing uses the
         // explicit nanosecond periods selected by the machine configuration.
@@ -300,7 +300,7 @@ public sealed class NativeDubnaBoot
         else _machine.SupervisorIo!.TypeConsoleText(channel, text + "\r", charTicks);
     }
 
-    /// <summary>Attach the АЦПУ that receives job listings (SIMH prn0).</summary>
+    /// <summary>Attach the АЦПУ that receives job listings (reference prn0).</summary>
     public void ConfigurePrinter(int printer = 0) => _machine.SupervisorIo!.ConfigurePrinter(printer);
 
     /// <summary>

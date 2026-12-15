@@ -5,7 +5,7 @@ Python kernels are extracted from the independently checked literal reference
 implementations, excluding Fortran source generation. GNU Fortran kernels use
 the same source as the guest with output removed, called from a separate driver.
 Both kernel clocks measure process CPU time. Process/compilation times use wall
-time. Never run this alongside SIMH or other experiments on the benchmark host.
+time. Never run this alongside reference or other experiments on the benchmark host.
 """
 from __future__ import annotations
 import argparse

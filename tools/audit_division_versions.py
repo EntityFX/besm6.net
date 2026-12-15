@@ -1,8 +1,8 @@
-"""Compare the current ALU with the pinned upstream division candidate.
+"""Compare the current ALU with the pinned reference division candidate.
 
 The candidate table is software evidence, not an independently verified hardware
 oracle. --check reproduces recorded current bits without downloading anything.
-Initial capture: --upstream-table path/to/pinned/alu_test.cpp --output report.json
+Initial capture: --reference-table path/to/pinned/table.txt --output report.json
 """
 import argparse
 import csv
@@ -70,23 +70,23 @@ def run_probe(rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--upstream-table", type=Path)
+    parser.add_argument("--reference-table", type=Path)
     parser.add_argument("--output", type=Path, default=REPORT)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    if args.check and args.upstream_table:
-        parser.error("--check uses the recorded table; do not supply --upstream-table")
-    if args.upstream_table:
-        if hashlib.sha256(args.upstream_table.read_bytes()).hexdigest() != TABLE_SHA256:
-            raise ValueError("The input is not the pinned upstream table")
-        source = args.upstream_table.read_text(encoding="utf-8")
-        table = source.split("TEST_F(dubna_machine, alu_div_table)", 1)[1].split("};", 1)[0]
+    if args.check and args.reference_table:
+        parser.error("--check uses the recorded table; do not supply --reference-table")
+    if args.reference_table:
+        if hashlib.sha256(args.reference_table.read_bytes()).hexdigest() != TABLE_SHA256:
+            raise ValueError("The input is not the pinned reference table")
+        source = args.reference_table.read_text(encoding="utf-8")
+        table = re.search(r"alu_div_table[^{]*\{(.*?)\};", source, re.S).group(1)
         rows = [dict(dividend=f"{int(a, 8):016o}", divisor=f"{int(b, 8):016o}", candidate=f"{int(c, 8):016o}")
                 for a, b, c in re.findall(r"\{\s*(0[0-7]+),\s*(0[0-7]+),\s*(0[0-7]+)\s*\}", table)]
         if len(rows) != 200:
             raise ValueError(f"Expected pinned 200-row table, found {len(rows)}")
-        report = dict(candidate_commit=COMMIT, candidate_url=f"https://github.com/besm6/dubna/commit/{COMMIT}",
-                      candidate_table_sha256=hashlib.sha256(args.upstream_table.read_bytes()).hexdigest(),
+        report = dict(candidate_commit=COMMIT,
+                      candidate_table_sha256=hashlib.sha256(args.reference_table.read_bytes()).hexdigest(),
                       classification="Software-version difference; hardware source not yet independently verified",
                       rau=6, vectors=rows)
     else:

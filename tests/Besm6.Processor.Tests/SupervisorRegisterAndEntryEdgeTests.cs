@@ -13,7 +13,7 @@ using Processor = global::Besm6.Processor.Cpu.Processor;
 
 /// <summary>
 /// Interrupt entry/return saved-status fields, M20 modification restoration,
-/// and the 002 special-register range. These pin the documented TO-8/SIMH
+/// and the 002 special-register range. These pin the documented TO-8/reference
 /// encodings without changing product behavior.
 /// </summary>
 [TestClass]

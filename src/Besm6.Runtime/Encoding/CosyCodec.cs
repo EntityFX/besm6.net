@@ -5,7 +5,7 @@ namespace Besm6.Runtime.Encoding
 {
     /// <summary>
     /// Кодировка COSY и таблицы ГОСТ-10859 / KOI-7 / TEXT.
-    /// Порт dubna/cosy.cpp + dubna/encoding.cpp + dubna/gost10859.h.
+    /// Порт кодировок COSY и KOI-7.
     /// Реализация делегирует в namespace Besm6.Runtime.Encoding.
     /// </summary>
     public static class CosyCodec
@@ -18,7 +18,7 @@ namespace Besm6.Runtime.Encoding
         public static readonly byte[] CosyEndFileLegacy = EncodingTables.CosyEndFileLegacy;
 
         /// <summary>
-        /// Кодирование строки в формат COSY (порт encode_cosy из dubna/cosy.cpp).
+        /// Кодирование строки в формат COSY (порт encode_cosy из reference model).
         /// Входная строка уже должна быть в KOI-7. Выход — последовательность байт,
         /// кратно 6 (одно слово = 6 байт).
         /// </summary>
@@ -64,7 +64,7 @@ namespace Besm6.Runtime.Encoding
         }
 
         /// <summary>
-        /// Конвертация строки UTF-8 в KOI-7 (порт utf8_to_koi7 из dubna/encoding.cpp).
+        /// Конвертация строки UTF-8 в KOI-7 (порт utf8_to_koi7 из reference model).
         /// </summary>
         public static string Utf8ToKoi7(string input, int maxLen = int.MaxValue) =>
             Koi7Codec.Utf8ToKoi7(input, maxLen);
@@ -90,7 +90,7 @@ namespace Besm6.Runtime.Encoding
         }
 
         /// <summary>
-        /// Таблица ALLTOISO: 128 записей по 48 бит (порт all_to_iso из dubna/encoding.cpp).
+        /// Таблица ALLTOISO: 128 записей по 48 бит (порт all_to_iso из reference model).
         /// Используется экстракодом *65 для адресов 06000..06000+127.
         /// </summary>
         public static readonly long[] AllToIso = EncodingTables.AllToIso;

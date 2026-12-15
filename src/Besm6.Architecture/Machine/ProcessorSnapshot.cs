@@ -6,9 +6,9 @@ namespace Besm6.Architecture.Machine
     /// Неизменяемый снимок регистров процессора до или после инструкции.
     /// </summary>
     /// <remarks>
-    /// Naming: C (C#) = M20/MOD (octal 020; decimal register 16) = SIMH M[MOD].
+    /// Naming: C (C#) = M20/MOD (octal 020; decimal register 16) = reference M[MOD].
     /// CActive = RUU_MOD_RK (saved-flags bit 0x10). A probe that prints decimal
-    /// M[13] is showing SIMH M15 (octal 017), not M13.
+    /// M[13] is showing reference M15 (octal 017), not M13.
     /// </remarks>
     public sealed class ProcessorSnapshot : IProcessorState
     {
@@ -43,7 +43,7 @@ namespace Besm6.Architecture.Machine
         /// <summary>Регистр режима R.</summary>
         public uint R { get; }
 
-        /// <summary>Регистр модификации адреса: M20/MOD (octal 020), SIMH M[MOD].</summary>
+        /// <summary>Регистр модификации адреса: M20/MOD (octal 020), reference M[MOD].</summary>
         public uint C { get; }
 
         /// <summary>Признак модификации RUU_MOD_RK (saved-flags bit 0x10).</summary>

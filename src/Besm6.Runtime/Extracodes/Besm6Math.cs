@@ -15,7 +15,7 @@ namespace Besm6.Runtime.Extracodes
 
         // ─── Публичные конверсии ─────────────────────────────────────────────
         //
-        // Точный порт dubna/besm6_arch.cpp: besm6_to_ieee / ieee_to_besm6.
+        // Точный порт reference model: besm6_to_ieee / ieee_to_besm6.
         // Число БЭСМ-6: биты 47..41 — порядок (bias=64), биты 40..0 —
         // мантисса в ДОПОЛНИТЕЛЬНОМ коде (знак в бите 40).
         // value = mantissa / 2^40 * 2^(exponent - 64), где mantissa — знаковое

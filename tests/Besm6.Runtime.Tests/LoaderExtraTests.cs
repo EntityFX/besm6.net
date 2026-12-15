@@ -283,7 +283,7 @@ namespace Besm6.Tests
             var machine = new MachineCore();
             var handler = MakeHandler(machine);
 
-            // 067 oct (55 dec) = DATE*. Раскладка union E50_Date_Time (ref/extracode.h):
+            // 067 oct (55 dec) = DATE*. Раскладка union E50_Date_Time:
             //   decisec b0-3, sec_lo b4-7, sec_hi b8-11, min_lo b12-15, min_hi b16-19,
             //   hour_lo b20-23, hour_hi b24-25, year_lo b26-29, year_hi b30-33,
             //   month_lo b34-37, month_hi b38-41, day_lo b42-45, day_hi b46-47.

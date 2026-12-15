@@ -54,7 +54,7 @@ internal sealed class HostedSupervisorBridge(MachineCore machine, ExtracodeHandl
         var instruction = InstructionCodec.DecodeHalf((uint)(right ? payload : payload >> 24) & 0xFFFFFF);
         LastOpcode = instruction.Opcode;
         var supervisor = machine.Cpu.Supervisor!;
-        // In a real mathematical-mode job, STOP follows SIMH CPU semantics
+        // In a real mathematical-mode job, STOP follows reference CPU semantics
         // (no-op with ПоК or Э63 vector without it). The hosted OS bridge treats
         // that job-level STOP as the end of the hosted run after executing the
         // instruction, matching the monitor service convention.

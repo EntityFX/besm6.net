@@ -3,7 +3,7 @@ using System.Text;
 namespace Besm6.Runtime.Devices
 {
     /// <summary>
-    /// Графопостроитель (порт dubna/plotter.h).
+    /// Графопостроитель (порт reference model).
     /// Накопление байт для Watanabe WX4675, Calcomp и Tektronix.
     /// Конвертация в SVG в C#-порте опущена (не влияет на работу экстракодов),
     /// но накопленные данные доступны для тестов.

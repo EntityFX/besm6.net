@@ -33,7 +33,7 @@ modeled service latency is **0 ticks** (`ExtracodeHandler.Latency`, sample
 This path is still the default for `DubnaLoader` jobs; the existing hosted
 MONSYS/job reference is unchanged.
 
-## 3. Guest/service path (SIMH-style)
+## 3. Guest/service path (reference model)
 
 When the machine is the native supervisor profile and no host dispatcher is
 installed, э50..э77 enter the guest vector `0x140 + opcode` (e.g. E70 → `0x178`,

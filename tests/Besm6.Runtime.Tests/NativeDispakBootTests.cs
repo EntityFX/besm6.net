@@ -20,7 +20,7 @@ public sealed class NativeDispakBootTests
     }
 
     [TestMethod]
-    public void DispakHardwareSessionUsesSimh512KGeometryAndHardwareTiming()
+    public void DispakHardwareSessionUsesExtended512KGeometryAndHardwareTiming()
     {
         var configuration = LoadDispakConfig();
         configuration.Devices = null; // Geometry/boot-image check only; no external media needed.
@@ -32,7 +32,7 @@ public sealed class NativeDispakBootTests
             PrinterUnits = 1
         });
 
-        Assert.AreEqual(MemoryConfiguration.Simh512K,
+        Assert.AreEqual(MemoryConfiguration.Extended512K,
             session.Machine.MappedMemory!.PhysicalMemory.Configuration);
         Assert.AreEqual(512U * 1024, session.Machine.MappedMemory.PhysicalMemory.CapacityWords);
         Assert.AreEqual(MachineExecutionModel.Hardware, session.Machine.ExecutionModel);
@@ -64,7 +64,7 @@ public sealed class NativeDispakBootTests
             ChunkInstructions = 100_000,
             PrinterUnits = 1
         });
-        Assert.AreEqual(MemoryConfiguration.Simh512K,
+        Assert.AreEqual(MemoryConfiguration.Extended512K,
             session.Machine.MappedMemory!.PhysicalMemory.Configuration);
         Assert.IsTrue(session.DisksAttached);
 

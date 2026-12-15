@@ -15,9 +15,9 @@ namespace Besm6.Processor.Supervisor;
 /// This is not a model of overlapped RK/RR acceptance or asynchronous arithmetic unit execution.
 /// </summary>
 /// <remarks>
-/// Naming: C (C#) = M20/MOD (octal 020; decimal register 16) = SIMH M[MOD];
+/// Naming: C (C#) = M20/MOD (octal 020; decimal register 16) = reference M[MOD];
 /// CActive (ProcessorState) = RUU_MOD_RK. A probe printing decimal M[13]
-/// shows SIMH M15 (octal 017), not M13.
+/// shows reference M15 (octal 017), not M13.
 /// </remarks>
 public sealed class SupervisorControl : ISupervisorControl
 {
@@ -56,7 +56,7 @@ public sealed class SupervisorControl : ISupervisorControl
     public uint SavedFlags => _special[23];
     public bool IsSupervisor => Mode != SupervisorMode.Mathematical;
     public bool ArithmeticStopBlocked { get; private set; } = true;
-    private bool _internalInterruptGuard; // SIMH iintr: 1 until one instruction completes
+    private bool _internalInterruptGuard; // reference iintr: 1 until one instruction completes
     public bool AcceptsExternalInterrupt => !_internalInterruptGuard;
     /// <summary>Host panel configuration, not a guest M17 flag (TO-8 §3.61).</summary>
     public bool PanelStopEnabled { get; set; } = true;
@@ -70,7 +70,7 @@ public sealed class SupervisorControl : ISupervisorControl
         _internalInterruptGuard = false;
         _instructionWatchActive = _operandWatchActive = false;
         _instructionWatchDelay = 0;
-        // SIMH besm6_cpu.c reset: M[PSW] = MMAP|PROT|INTR_HALT|CHECK_HALT|INTR_DISABLE
+        // reference model reset: M[PSW] = MMAP|PROT|INTR_HALT|CHECK_HALT|INTR_DISABLE
         // (0o2017 = 0x40F), M[SPSW] = MMAP|PROT|EXTRACODE|INTR_DISABLE
         // (0o2007 = 0x407), RUU = RUU_EXTRACODE | RUU_AVOST_DISABLE.
         Status = new((ControlUnitFlags)0x40F);
@@ -163,7 +163,7 @@ public sealed class SupervisorControl : ISupervisorControl
 
     public void CompletedInstruction()
     {
-        _internalInterruptGuard = false; // SIMH iintr = 0 after cpu_one_inst
+        _internalInterruptGuard = false; // reference iintr = 0 after cpu_one_inst
         if (_instructionWatchDelay > 0) _instructionWatchDelay--;
     }
 
@@ -187,7 +187,7 @@ public sealed class SupervisorControl : ISupervisorControl
             0x88 => 0x171,
             _ => throw new ArgumentOutOfRangeException(nameof(opcode))
         };
-        // SIMH stop_as_extracode: SPSW keeps only PSW{INTR,MMAP,PROT}_DISABLE
+        // reference stop_as_extracode: SPSW keeps only PSW{INTR,MMAP,PROT}_DISABLE
         // plus the current supervisor mode; right half and M16 modification are
         // deliberately not saved. ERET is the next word, M14 receives Aex.
         _special[23] = CaptureStatusAndSupervisor();
@@ -200,7 +200,7 @@ public sealed class SupervisorControl : ISupervisorControl
     {
         if (Io is { PendingPeripheralInterrupt: true }) Io.LatchPeripheralInterrupt();
         TraceEntry("external", 0);
-        // SIMH op_int_2: SPSW keeps the PSW address-control bits, the current
+        // reference op_int_2: SPSW keeps the PSW address-control bits, the current
         // supervisor mode and MOD_RK. It does not save the right-half flag,
         // because external interrupts are accepted only at a left-half boundary.
         _special[23] = CaptureStatusAndSupervisor() |
@@ -221,7 +221,7 @@ public sealed class SupervisorControl : ISupervisorControl
         InternalInterruptAccepted?.Invoke(signal, returnWord, savedFlags);
         bool arithmetic = (signal & (3UL << 21)) != 0;
         bool control = (signal & ((1UL << 20) | (1UL << 14))) != 0;
-        // SIMH STOP_OPERAND_PROT deliberately ignores PSW_INTR_HALT (ПоП):
+        // reference STOP_OPERAND_PROT deliberately ignores PSW_INTR_HALT (ПоП):
         // ДИСПАК keeps ПоП set, and SERP touches a foreign page on start.
         bool operandProtection = (signal & (1UL << 19)) != 0 && (signal & (1UL << 20)) == 0;
         ControlUnitFlags stop = arithmetic ? ControlUnitFlags.StopOnInternalInterrupt | ControlUnitFlags.StopOnControlInterrupt :
@@ -249,15 +249,15 @@ public sealed class SupervisorControl : ISupervisorControl
     {
         if (!IsSupervisor) throw new ProcessorException("Return from interrupt requires supervisor mode.");
         uint saved = _special[23];
-        // SIMH iret: keep only PSW_WRITE_WATCH from the current PSW; the saved
+        // reference iret: keep only PSW_WRITE_WATCH from the current PSW; the saved
         // SPSW supplies the address-control bits and the supervisor mode.
         Status = new((ControlUnitFlags)((Status.EncodedControls & (uint)ControlUnitFlags.MatchWriteAddress) |
             (saved & ControlUnitStatus.AddressControlMask)));
         Mode = (SupervisorMode)((saved >> 2) & 3);
-        // SIMH PC = M[(reg & 3) | 030]: M030..M033 select ERET/IRET/IBP/DWP.
+        // reference PC = M[(reg & 3) | 030]: M030..M033 select ERET/IRET/IBP/DWP.
         _state.K = _special[24 + ((int)instructionRegister & 3)];
         _state.IsRightHalf = (saved & SavedRightHalf) != 0;
-        // SIMH restores next_mod = M[MOD] for SPSW_MOD_RK; a zero value clears
+        // reference restores next_mod = M[MOD] for SPSW_MOD_RK; a zero value clears
         // MOD_RK at the end of the instruction (addr 0 is not a modifier).
         _state.CActive = (saved & SavedAddressModification) != 0 && _state.C != 0;
     }
@@ -267,11 +267,11 @@ public sealed class SupervisorControl : ISupervisorControl
         RequireSupervisor();
         uint register = address & 0x7F;
         if (register < 8)
-            // SIMH mmu_getcache returns BRZ[i] & BITS48 with no control check.
+            // reference mmu_getcache returns BRZ[i] & BITS48 with no control check.
             return _memory.ReadOperandBufferRegister((int)register).Data;
         if (register == 0x1F)
             return new(InternalInterrupts | (Io?.ReadRegister(register).Value ?? 0));
-        // SIMH cmd_002 treats every other read selector as an invalid special
+        // reference cmd_002 treats every other read selector as an invalid special
         // register and leaves ACC unchanged (including 0230/0231).
         return _state.A;
     }
@@ -326,11 +326,11 @@ public sealed class SupervisorControl : ISupervisorControl
             Io?.WriteRegister(register, value);
             return;
         }
-        // 010-017 and all other addresses not listed by SIMH cmd_002 are silent no-ops.
+        // 010-017 and all other addresses not listed by reference cmd_002 are silent no-ops.
     }
 
     /// <summary>
-    /// SIMH SPSW base: (M[PSW] & (INTR|MMAP|PROT)_DISABLE) | IS_SUPERVISOR(RUU).
+    /// reference SPSW base: (M[PSW] & (INTR|MMAP|PROT)_DISABLE) | IS_SUPERVISOR(RUU).
     /// The caller adds the half/next/M16 bits that the specific entry keeps.
     /// </summary>
     private uint CaptureStatusAndSupervisor() =>

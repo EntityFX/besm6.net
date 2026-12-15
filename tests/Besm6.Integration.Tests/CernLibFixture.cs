@@ -7,11 +7,10 @@ using System.Text.Json;
 namespace Besm6.Tests
 {
     /// <summary>
-    /// Порт CERNlib-фикстуры (ref/tests/fixture_machine.h:96-143,
-    /// cernlib_test.cpp:100-129): собирает job-файл «пролог + ref/tests/libN/{name}.f
+    /// CERNlib-фикстура: собирает job-файл «пролог + libN/{name}.f
     /// + *end file», грузит на барабан #1, бутит MONSYS, компилирует FORTRAN,
     /// линкует CERN-библиотеку с ленты 012 (librar.12), исполняет и строго
-    /// сравнивает stdout с ref/tests/libN/expect_{name}.txt.
+    /// сравнивает stdout с expect_{name}.txt.
     /// Артефакты случая (Task A2): tests-run/cernlib/lib{N}/{name}/{actual.txt,diff.txt,run.json}.
     /// Консольная редирекция всегда восстанавливается (finally в Run / Cleanup).
     /// </summary>
@@ -21,12 +20,12 @@ namespace Besm6.Tests
         private TextWriter? _savedOut;
         private MachineCore _machine = null!;
         private DubnaLoader _loader = null!;
-        private string? _root; // каталог с ref/ и tests-run/
+        private string? _root; // каталог с данными и tests-run/
         private readonly string? _rootOverride;
 
         /// <summary>
         /// Создаёт фикстуру. <paramref name="rootOverride"/> — корневой каталог с
-        /// ref/tests (изолированные тесты используют синтетический корень); null — автопоиск.
+        /// каталог с данными (изолированные тесты используют синтетический корень); null — автопоиск.
         /// </summary>
         public CernLibFixture(string? rootOverride = null) => _rootOverride = rootOverride;
 
@@ -74,7 +73,7 @@ namespace Besm6.Tests
             {
                 // Explicit override (dev/CI/test knob): a directory that already contains
                 // lib{N}/{name}.f + expect_{name}.txt. Highest priority so a specific CERN
-                // data set can be forced without touching the local ref/tests corpus.
+                // data set can be forced without touching the local test corpus.
                 string? env = Environment.GetEnvironmentVariable("BESM6_CERN_DATA");
                 if (!string.IsNullOrWhiteSpace(env) && Directory.Exists(env))
                     return env;
@@ -83,7 +82,6 @@ namespace Besm6.Tests
                 string[] candidates =
                 {
                     Path.Combine(root, "ref", "tests"),             // full corpus (dev / local snapshot)
-                    Path.Combine(root, "ref", "dubna", "tests"),    // alt local layout
                     Path.Combine(root, "examples", "cernlib"),       // committed beacon subset (present in CI)
                 };
                 foreach (string c in candidates)
@@ -306,7 +304,7 @@ namespace Besm6.Tests
             string jobPath = WriteJobFile(lib, name, src);
 
             var traceWriter = new StreamWriter(tracePath, false, new UTF8Encoding(false));
-            _loader.CppInstructionTrace = (k, rightFlag, rk, opcode) =>
+            _loader.InstructionTraceHook = (k, rightFlag, rk, opcode) =>
             {
                 if (IsExtracodeTraced(opcode))
                     traceWriter.WriteLine(OctK(k) + " " + (rightFlag ? "R" : "L") + ": " + OctalInstr(rk));
@@ -318,7 +316,7 @@ namespace Besm6.Tests
             }
             finally
             {
-                _loader.CppInstructionTrace = null;
+                _loader.InstructionTraceHook = null;
                 traceWriter.Flush();
                 traceWriter.Close();
             }
@@ -341,7 +339,7 @@ namespace Besm6.Tests
         private static string Oct(int x, int width) => Convert.ToString(x, 8).PadLeft(width, '0');
 
         /// <summary>
-        /// besm6_print_instruction_octal (ref/besm6_arch.cpp:280):
+        /// Формат вывода инструкции:
         /// reg(2) + [длинная: mid(2) addr(5)] | [короткая: op(3) addr(4)].
         /// </summary>
         private static string OctalInstr(uint rk)
@@ -390,8 +388,8 @@ namespace Besm6.Tests
         private static string FindRoot()
         {
             // Anchor on TRACKED markers (examples/ + src/) so a clean CI checkout — where the
-            // gitignored CERN corpus ref/ is absent — still resolves the repo root. The CERN
-            // data directory itself is resolved separately in RefTestsDir (ref/tests ->
+            // local CERN corpus is absent — still resolves the repo root. The CERN
+            // data directory itself is resolved separately in RefTestsDir (test data ->
             // examples/cernlib -> sentinel). Falls back to CWD instead of throwing: a missing
             // corpus then surfaces as MissingSource (a graceful skip), never a crash at discovery.
             string? dir = Directory.GetCurrentDirectory();

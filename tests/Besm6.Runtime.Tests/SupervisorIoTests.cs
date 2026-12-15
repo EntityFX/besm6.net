@@ -50,7 +50,7 @@ public sealed class SupervisorIoTests
         Assert.AreEqual(29UL, io.ReadDevice(2060).Value);
     }
     [TestMethod]
-    public void SimhEsStatusPollReturnsZeroForBothConfigurations()
+    public void ReferenceEsStatusPollReturnsZeroForBothConfigurations()
     {
         var classical = Create();
         classical.Io.RaiseInterrupts(123);
@@ -59,7 +59,7 @@ public sealed class SupervisorIoTests
         Assert.AreEqual(flags, classical.Io.ExternalInterrupts);
         Assert.AreEqual(0, classical.Io.CompletedTransfers);
 
-        var memory = new MappedMemoryBackend(MemoryConfiguration.Simh512K);
+        var memory = new MappedMemoryBackend(MemoryConfiguration.Extended512K);
         var scheduler = new EventScheduler();
         var io = new SupervisorIoController(memory, scheduler, () => { });
         io.RaiseInterrupts(123);
@@ -70,7 +70,7 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void SimhCmd033ReadsReturnStatusInsteadOfHostExceptions()
+    public void ReferenceCmd033ReadsReturnStatusInsteadOfHostExceptions()
     {
         var (_, _, io) = Create();
         foreach (uint address in new uint[] { 2048, 2058, 2119, 2125, 2127, 2147, 2168, 2169, 2170, 2171 })
@@ -83,7 +83,7 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void SimhUnimplementedCmd033ReadsStopAsGuestFaults()
+    public void ReferenceUnimplementedCmd033ReadsStopAsGuestFaults()
     {
         var (_, _, io) = Create();
         uint[] unimplemented = [2054, 2055, 2144, 2145, 2146, 2148, 2149, 2150, 2151, 2153, 2154, 2157, 2158, 2159];
@@ -95,7 +95,7 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void SimhCmd033NoOpWritesDoNotThrowOrDisturbState()
+    public void ReferenceCmd033NoOpWritesDoNotThrowOrDisturbState()
     {
         var (_, scheduler, io) = Create();
         io.RaiseInterrupts(0x123);
@@ -203,7 +203,7 @@ public sealed class SupervisorIoTests
         io.AttachDisk(0, image);
         io.WriteRegister(30, new(SupervisorIoController.Channel3Free));
         Request(io, 0x60000 | (3U << 12), 1);
-        // SIMH disk_read moves media into MRAM at the command; the ready/GRP
+        // reference disk_read moves media into MRAM at the command; the ready/GRP
         // completion is what waits for the 20-usec event.
         Assert.AreEqual(image[1040].Data.Value, memory.PhysicalMemory.ReadRaw(3072).Data.Value);
         Assert.AreEqual(image[1032].Data.Value, memory.PhysicalMemory.ReadRaw(24).Data.Value);
@@ -292,9 +292,9 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void Simh512DiskDmaUsesAllNineteenPhysicalAddressBits()
+    public void Extended512DiskDmaUsesAllNineteenPhysicalAddressBits()
     {
-        var memory = new MappedMemoryBackend(MemoryConfiguration.Simh512K);
+        var memory = new MappedMemoryBackend(MemoryConfiguration.Extended512K);
         var scheduler = new EventScheduler();
         var io = new SupervisorIoController(memory, scheduler, () => { });
         var image = Image();
@@ -317,9 +317,9 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void Simh512DrumDmaIncludesLastPhysicalSectorWithoutWrapping()
+    public void Extended512DrumDmaIncludesLastPhysicalSectorWithoutWrapping()
     {
-        var memory = new MappedMemoryBackend(MemoryConfiguration.Simh512K);
+        var memory = new MappedMemoryBackend(MemoryConfiguration.Extended512K);
         var scheduler = new EventScheduler();
         var io = new SupervisorIoController(memory, scheduler, () => { });
         var image = Image(256);
@@ -402,7 +402,7 @@ public sealed class SupervisorIoTests
         io.WriteDevice(19, new(1024)); // Literal octal02000: selection strobe with empty mask.
         Assert.AreEqual(SupervisorIoController.TimerInterrupt, io.ExternalInterrupts);
         Assert.AreEqual(0UL, io.ReadDevice(2077).Value);
-        io.WriteDevice(19, new(9)); // Low status with dev=-1 returns SIMH ~0.
+        io.WriteDevice(19, new(9)); // Low status with dev=-1 returns reference ~0.
         Assert.AreEqual(0xFFFFFFFFUL, io.ReadDevice(2051).Value);
         io.WriteDevice(19, new(25)); // High status with dev=-1 leaves the latched low word.
         Assert.AreEqual(0xFFFFFFFFUL, io.ReadDevice(2051).Value);
@@ -443,7 +443,7 @@ public sealed class SupervisorIoTests
         Assert.AreEqual(image[8], memory.PhysicalMemory.ReadRaw(1024));
 
         // Literal 0o11050 resets group/unit, clears GRP immediately and re-raises
-        // it from SIMH's scheduled disk_event 20 ticks later.
+        // it from reference's scheduled disk_event 20 ticks later.
         io.RaiseInterrupts(SupervisorIoController.TimerInterrupt);
         io.WriteDevice(19, new(0x1228));
         Assert.AreEqual(SupervisorIoController.TimerInterrupt, io.ExternalInterrupts);
@@ -485,7 +485,7 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void SelectedSimhCompareCodesStrobeHasNoObservableEffectOrDma()
+    public void SelectedReferenceCompareCodesStrobeHasNoObservableEffectOrDma()
     {
         var (memory, scheduler, io) = Create();
         var image = Image();
@@ -529,7 +529,7 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void OptionalSimhSlowClockRaisesLiteralBitTenOnFourthPulseAndRestartResetsPhase()
+    public void OptionalReferenceSlowClockRaisesLiteralBitTenOnFourthPulseAndRestartResetsPhase()
     {
         var memory = new MappedMemoryBackend();
         var scheduler = new EventScheduler();
@@ -581,7 +581,7 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void ConsoleReadyBitsAndStatusLowBitsMatchSimh()
+    public void ConsoleReadyBitsAndStatusLowBitsMatchReference()
     {
         var (_, _, io) = Create();
         io.ConfigureConsole(0);
@@ -619,7 +619,7 @@ public sealed class SupervisorIoTests
     {
         var (_, _, io) = Create();
         io.ConfigureConsole(0);
-        // SIMH attach tty25 console selects TTY_VT340_STATE on a fresh unit, so
+        // reference attach tty25 console selects TTY_VT340_STATE on a fresh unit, so
         // card-run.ini's tty25 is a VIDI line: KOI-7 plus even parity.
         Assert.AreEqual(ConsoleTerminalMode.Vidi, io.ConsoleTerminal(0));
         Assert.IsTrue(io.ConsoleAuthenticBackspace(0));
@@ -738,7 +738,7 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void EsPrinterSkipOverprintAndFormFeedProduceSimhText()
+    public void EsPrinterSkipOverprintAndFormFeedProduceReferenceText()
     {
         var (_, _, io) = Create();
         io.ConfigurePrinter(0, es: true);
@@ -765,13 +765,13 @@ public sealed class SupervisorIoTests
     }
 
     [TestMethod]
-    public void SimhSemanticTagsAreTranslatedToPayloadDependentRealControls()
+    public void ReferenceSemanticTagsAreTranslatedToPayloadDependentRealControls()
     {
         var (memory, scheduler, io) = Create();
         var bytes = new byte[SupervisorIoController.ZoneWords * 8];
         for (int i = 0; i < SupervisorIoController.ZoneWords; i++)
             BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(i * 8, 8), (uint)i | ((ulong)(uint)((i & 1) + 1) << 48));
-        io.AttachSimhDiskImage(0, bytes);
+        io.AttachDiskImage(0, bytes);
         Request(io, 0x60000 | (1U << 12), 0);
         scheduler.AdvanceTo(20);
         for (int i = 0; i < 1024; i++)
@@ -782,7 +782,7 @@ public sealed class SupervisorIoTests
             Assert.AreEqual((i & 1) == 0, word.HasValidInstructionControl(true));
         }
         Array.Clear(bytes);
-        Assert.ThrowsExactly<ArgumentException>(() => io.AttachSimhDiskImage(0, bytes));
+        Assert.ThrowsExactly<ArgumentException>(() => io.AttachDiskImage(0, bytes));
     }
 
     [TestMethod]
@@ -790,12 +790,12 @@ public sealed class SupervisorIoTests
     {
         var (_, _, io) = Create();
         Assert.AreEqual(0xC0000UL, io.ReadDevice(2073).Value);
-        Assert.AreEqual(0xFF00UL, io.ReadDevice(2115).Value); // SIMH mg_state: all units offline
+        Assert.AreEqual(0xFF00UL, io.ReadDevice(2115).Value); // reference mg_state: all units offline
         Assert.ThrowsExactly<NotSupportedException>(() => io.ReadDevice(2049));
         Assert.AreEqual(Word48.Zero, io.ReadDevice(2125)); // 04115 es_status, ES-5017 absent
-        io.WriteDevice(5, Word48.Zero); // 033 005: mg_io exists in SIMH (controller 2) and is not a fault.
+        io.WriteDevice(5, Word48.Zero); // 033 005: mg_io exists in reference (controller 2) and is not a fault.
         io.ConfigureSerialTerminal(1);
-        io.WriteDevice(107, Word48.Zero); // Explicit selected-SIMH functional adapter behavior.
+        io.WriteDevice(107, Word48.Zero); // Explicit selected-reference functional adapter behavior.
         Assert.ThrowsExactly<NotSupportedException>(() => io.WriteRegister(35, Word48.Zero));
     }
 
@@ -1015,7 +1015,7 @@ public sealed class SupervisorIoTests
         io.SerialOutput += (_, value) => output.Add(value);
         io.WriteDevice(96, new(1U << 23));
         scheduler.AdvanceTo(3); // Start bit on both directions.
-        io.WriteDevice(107, Word48.Zero); // UVV 0153: pinned SIMH leaves the streams intact.
+        io.WriteDevice(107, Word48.Zero); // UVV 0153: pinned reference leaves the streams intact.
         Assert.AreEqual(1UL << 23, io.ReadDevice(2112).Value);
         for (int bit = 0; bit < 7; bit++)
         {

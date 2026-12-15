@@ -435,7 +435,7 @@ public sealed class ProcessorExtracodeTests
 
     private static uint EncodeInstruction(int opcode, int register, int address)
     {
-        // Реальный ассемблер проекта (порт dubna/assembler.cpp) — второго
+        // Реальный ассемблер проекта (порт reference model) — второго
         // энкодера в тестах нет. Мнемоника берётся из OpcodeTable (Bemsh):
         string mnemonic = OpcodeTable.GetOpNameBemsh(opcode);
         string oct = Convert.ToString(address, 8);

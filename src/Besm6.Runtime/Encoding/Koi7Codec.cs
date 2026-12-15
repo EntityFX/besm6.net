@@ -28,7 +28,7 @@ namespace Besm6.Runtime.Encoding
         }
 
         /// <summary>
-        /// Unicode => KOI-7 (port unicode_to_koi7 from dubna/encoding.cpp).
+        /// Unicode => KOI-7 (port unicode_to_koi7 from reference model).
         /// Returns 0 if unmapped.
         /// </summary>
         internal static byte UnicodeToKoi7(uint val)

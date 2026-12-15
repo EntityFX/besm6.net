@@ -54,7 +54,7 @@ SDD охватывает все функциональные компонент�
 
 1. ТО-8, система команд БЭСМ-6. — [Энциклопедия БЭСМ-6 (besm6.org)](https://www.besm6.org/), [Документация (besm6.org)](https://www.besm6.org/doc/), [Система команд (mailcom.com)](http://www.mailcom.com/besm6/instset_ru.shtml), [Краткий перечень команд (besm6.org)](https://www.besm6.org/wiki/CmdSheet.html).
 2. Салтыков А.И., Макаренко Г.И., «Программирование на языке Фортран», «Наука», 1976. — [libex.ru](https://www.libex.ru/detail/book805964.html), [sovietime.ru](https://sovietime.ru/informatika-i-vychislitelnaya-tekhnika/programmirovanie-na-yazyke-fortran-1976).
-3. Документация по архитектуре БЭСМ-6, доступная в открытых источниках. — [Википедия: БЭСМ-6](https://ru.wikipedia.org/wiki/%D0%91%D0%AD%D0%A1%D0%9C-6), [Энциклопедия БЭСМ-6 (web.archive.org)](https://web.archive.org/web/20221104123210/https:/www.besm6.org/), [Музей вычислительной техники: БЭСМ-6](https://www.computer-museum.ru/biblioteka/publication/1422/), [BESM-6 Instruction Set (github.com/besm6)](https://github.com/besm6/v7besm/blob/main/doc/Besm6_Instruction_Set.md).
+3. Документация по архитектуре БЭСМ-6, доступная в открытых источниках. — [Википедия: БЭСМ-6](https://ru.wikipedia.org/wiki/%D0%91%D0%AD%D0%A1%D0%9C-6), [Энциклопедия БЭСМ-6 (web.archive.org)](https://web.archive.org/web/20221104123210/https:/www.besm6.org/), [Музей вычислительной техники: БЭСМ-6](https://www.computer-museum.ru/biblioteka/publication/1422/), BESM-6 Instruction Set.
 4. Материалы по Dhrystone 2.1 — описание бенчмарка. — [ACM: Dhrystone 2.1 rationale](https://dlnext.acm.org/doi/10.1145/47907.47911), [GitHub: dhrystone v2.1](https://github.com/Keith-S-Thompson/dhrystone/tree/master/v2.1).
 
 ---
@@ -602,7 +602,7 @@ M17 содержит не абстрактные «БлП/БлЗ/БлПр», а 
 
 - Размер физической памяти: 524288 слов
 - Математический адрес остаётся **15-битным**: 32 математические страницы по 1024 слова
-- Расширение выполняется таблицей приписки: математическая страница → физическая страница. В конфигурации `simh512k` доступны 512 физических страниц
+- Расширение выполняется таблицей приписки: математическая страница → физическая страница. В конфигурации `extended512k` доступны 512 физических страниц
 - Число физических банков, участвующих в совмещении, по-прежнему ограничено восемью; старшие разряды физического адреса выбирают страницу, а не расширяют K или M
 - **M17, M28–M31 не являются полями банка/страницы.** Утверждение о 19-битном адресе и битах банка в M17 было ошибкой предыдущей редакции SDD
 - Используется для супервизорных программ и больших задач; это отдельная конфигурация памяти, а не свойство базовой БЭСМ-6
@@ -1268,7 +1268,7 @@ M17 содержит не абстрактные «БлП/БлЗ/БлПр», а 
 
 1. ТО-8, система команд БЭСМ-6. — Основной источник информации о системе команд. — [Энциклопедия БЭСМ-6 (besm6.org)](https://www.besm6.org/), [Документация (besm6.org)](https://www.besm6.org/doc/), [Система команд (mailcom.com)](http://www.mailcom.com/besm6/instset_ru.shtml), [Краткий перечень команд (besm6.org)](https://www.besm6.org/wiki/CmdSheet.html).
 2. Салтыков А.И., Макаренко Г.И., «Программирование на языке Фортран», «Наука», 1976. — Описание языка Фортран для БЭСМ-6. — [libex.ru](https://www.libex.ru/detail/book805964.html), [sovietime.ru](https://sovietime.ru/informatika-i-vychislitelnaya-tekhnika/programmirovanie-na-yazyke-fortran-1976).
-3. Документация по архитектуре БЭСМ-6, доступная в открытых источниках. — Общая информация об архитектуре. — [Википедия: БЭСМ-6](https://ru.wikipedia.org/wiki/%D0%91%D0%AD%D0%A1%D0%9C-6), [Энциклопедия БЭСМ-6 (web.archive.org)](https://web.archive.org/web/20221104123210/https:/www.besm6.org/), [Музей вычислительной техники: БЭСМ-6](https://www.computer-museum.ru/biblioteka/publication/1422/), [BESM-6 Instruction Set (github.com/besm6)](https://github.com/besm6/v7besm/blob/main/doc/Besm6_Instruction_Set.md).
+3. Документация по архитектуре БЭСМ-6, доступная в открытых источниках. — Общая информация об архитектуре. — [Википедия: БЭСМ-6](https://ru.wikipedia.org/wiki/%D0%91%D0%AD%D0%A1%D0%9C-6), [Энциклопедия БЭСМ-6 (web.archive.org)](https://web.archive.org/web/20221104123210/https:/www.besm6.org/), [Музей вычислительной техники: БЭСМ-6](https://www.computer-museum.ru/biblioteka/publication/1422/), BESM-6 Instruction Set.
 4. Материалы по Dhrystone 2.1 — описание бенчмарка. — [ACM: Dhrystone 2.1 rationale](https://dlnext.acm.org/doi/10.1145/47907.47911), [GitHub: dhrystone v2.1](https://github.com/Keith-S-Thompson/dhrystone/tree/master/v2.1).
 
 ---

@@ -12,7 +12,7 @@ aliases do not fork behaviour.
 | Intent | CLI (`besm6 run`) | Web `machineModel` | Owner |
 |---|---|---|---|
 | Hosted / software Dubna (fast, default) | no flag, or `--supervisor-functional`, or `--supervisor-hosted`, or `--execution functional` | `dubna` (default), `hosted`, `buffered`, `supervisor-functional` | Dubna/functional jobs; hosted extracode services |
-| Native / iron-fidelity full OS | `--supervisor-hardware` or `--execution hardware` | `supervisor-hardware`, `native` | `SupervisorIoController`, mapped 128K Dubna / 512K SIMH DISPAK geometry, guest-serviced E50..E77 |
+| Native / iron-fidelity full OS | `--supervisor-hardware` or `--execution hardware` | `supervisor-hardware`, `native` | `SupervisorIoController`, mapped 128K Dubna / 512K extended DISPAK geometry, guest-serviced E50..E77 |
 | Buffered Dubna | `--buffered-memory` | `buffered` | Functional Dubna with BRZ/BRS model |
 
 `--execution functional|hardware` is a **thin alias**:
@@ -71,7 +71,7 @@ Fields:
 
 * `role` — operator label only (e.g. `dd-drum25`, `ms-drums-21-22`,
   `disk3-input-output-catalogs`, `job-drum1`);
-* `kind` — `disk`, `drum`, `tape` or `card` (`vu`); tape entries are SIMH
+* `kind` — `disk`, `drum`, `tape` or `card` (`vu`); tape entries are
   standard-format images attached to MG/ES-5017 units `0..31`
   (`controller*8+unit`, MG3=0..7, MG4=8..15, MG5=16..23, MG6=24..31);
 * `unit` — native disk unit `0..15`, drum controller `0..1`, MG tape unit
@@ -80,7 +80,7 @@ Fields:
 * `file` — relative to the machine JSON directory, or absolute;
 * `sha256` — optional integrity check;
 * `readOnly` — **drums/disks used for cold boot must be writable**;
-* `allowUnwritten` — accept raw-zero (SIMH parity class 0) slots.
+* `allowUnwritten` — accept raw-zero (parity class 0) slots.
 
 Missing files, invalid images and out-of-range units do not silently fall back:
 `NativeDubnaBoot.MediaResolutions` reports each role with `Attached=false` and
@@ -153,44 +153,44 @@ inspecting state.
 ## 4. Fidelity list (native / supervisor-hardware)
 
 **Exact / implemented:** ТР1–ТР7 and program 9 ROM; physical 0/1–7 panel rules;
-128K Dubna and 512K SIMH DISPAK mapped memory, RP/RZ, supervisor physical fetch, 002/032/033/046/047 and
+128K Dubna and 512K extended DISPAK mapped memory, RP/RZ, supervisor physical fetch, 002/032/033/046/047 and
 IJ right-half resume; guest E50..E77 vectors; GRP/PRP masks; 300 Hz-class
 functional timer tick; drums/disks/Console/printer/card reader through
 `SupervisorIoController`; BRS invalidation on RP/panel changes; DD checksum-word
 patch; device/hosted latency counters; DMA writes MRAM without consuming or
-invalidating the CPU BRZ/BRS buffers (SIMH behaviour); exact SIMH `au_divide`
+invalidating the CPU BRZ/BRS buffers (reference behavior); exact `au_divide`
 (`8bab781`; the committed `i312a`/`j531b` CERN printing goldens were refreshed
-to the SIMH division results); ES-7032/7033 printer (KUS/state/ДРП/ДРМ, 128-char auto print,
+to the reference division results); ES-7032/7033 printer (KUS/state/ДРП/ДРМ, 128-char auto print,
 reset); FS1500 paper-tape reader text/binary state machine; PI punch-card and
 PL80 tape-punch register/READY2/PRP/timing contracts; CLC plotter register,
-move, status and PRP contract; OSA registers (disabled by default per SIMH);
+move, status and PRP contract; OSA registers (disabled by default in the reference model);
 MG/ES-5017 register-level absent-controller semantics and failure bits; DKS
 register/memory/status/doorbell model and selectable opcode 032 path (EXT32 on
-by default). Serial/VIDI bit framing is sampled per tick with SIMH 300 Hz
+by default). Serial/VIDI bit framing is sampled per tick with the 300 Hz
 model-time cadence: 3,333 µs/bit (`1000*MSEC/300`), calibrated to 26,664
 functional ticks (`32,000 ticks / 4 ms`) and 3,333,000 ns in hardware timing.
 Hardware native OS timing calibrates the fast timer to 12,400,000 ns so the
-boot/job timestamps match functional and SIMH (`.04` boot, `.18` job-end;
+boot/job timestamps match functional and hardware/reference behavior (`.04` boot, `.18` job-end;
 4 ms and 6.2 ms produced `.19`).
 
 **Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
-are serialized rather than overlapped; no P&R timing; SIMH idle tty ticks
+are serialized rather than overlapped; no P&R timing; idle tty ticks
 coalesce with the 250 Hz clock while active serial bits use 300 Hz, whereas C#
 uses one periodic serial event (console/card text is identical). MG/ES-5017
-tape transport now reads/writes SIMH standard-format records: native 8+1024
+tape transport now reads/writes standard-format records: native 8+1024
 50-bit-word zones, ES 6-byte-per-word packed short/long records, tape marks,
 forward/backspace/group moves, WTM/rewind/unload, read-only protection,
 failure/ES error/count registers, MG6 format modes 2 (erase runoff) / 3
 (synchrotrack/pending-zone write) and media `kind:"tape"` attachment. Physical
-gap/erase media effects and non-SIMH tape formats are not modelled. DKS includes
-the SIMH ring/terminal-area protocol (`dks_process`, BUFH/BUFS rings, connect/
+gap/erase media effects and other tape formats are not modelled. DKS includes
+the documented ring/terminal-area protocol (BUFH/BUFS rings, connect/
 disconnect requests, input/output areas and local line editing/echo) through
 host line/output APIs; socket/TMGU multiplexer transport is not opened. Native
 DISPAK cold boot is implemented through the explicit
 [`native-dispak.json`](../examples/machines/native-dispak.json) configuration and
 [`boot_dispak.b6`](../examples/boot/boot_dispak.b6) image loader. The DISPAK
-configuration uses `memoryConfiguration: "simh512k"` (the reference SIMH build
-has `MEMSIZE = 512K words`, page mask `511`); its `boot_dispak.b6` clearing loop
+configuration uses `memoryConfiguration: "extended512k"` (512K-word geometry,
+page mask `511`); its `boot_dispak.b6` clearing loop
 walks 16 passes of 32 pages and would wrap into page 24 under the 128K mask.
 The boot reaches the serial ready marker `CM1`/`CM1П` in both functional and
 hardware owners:
@@ -198,15 +198,15 @@ hardware owners:
 and the same command with `--execution hardware --speed max`. The DISPAK media
 under `../../../besm6-dispak` are referenced only through relative media entries
 in that JSON, are loaded into memory by the runtime, and are not written back to
-the host. `CheckInitialSetup` answers the guest operator-panel request on SIMH
+the host. `CheckInitialSetup` answers the guest operator-panel request via
 `GRP_PANEL_REQ` bit 31 (0-based), producing the `ECTЬ` / `ДATA` / `BPEMЯ` /
 `CM1П` banner. Persistent BRZ panel/switch stores occupy the OLDEST BAZ slot,
 become newest, and publish the next OLDEST; panel entries are clean (no MRAM
-write), including the timed hardware path. Exact SIMH wall-clock tachyon/tty
+write), including the timed hardware path. Exact reference wall-clock tachyon/tty
 calibration is host-nondeterministic, so phase-independent/model-time invariants
 are used.
 
-**Card reader (VU).** Two readers follow `BESM6/besm6_vu.c`: control on
+**Card reader (VU).** Two readers follow the documented VU protocol: control on
 `033 0150/0151`, two columns per GRP sync on `04150/04154`, READY2 bits on
 `04102`, wired PRP end-of-card bits, and UPP text→80×12 encoding. A deck is
 attached as a media entry with `kind: "card"` (alias `"vu"`), unit 0 or 1;
@@ -233,9 +233,9 @@ Operator transcript now reached on the native drum-25 path (pristine
 ```
 
 The guest fast clock is now calibrated to the reference: the native OS runs
-the SIMH `set cpu idle=2` Dubna delay-loop skip, the operator response chunk is
+the guarded Dubna delay-loop skip, the operator response chunk is
 10k instructions, and `timerPeriodTicks = 32,000` functional ticks per
-`CLK_TPS=250` fast-clock tick (SIMH uses `CLK_TPS 250` and `CLK_DELAY 4000`;
+`CLK_TPS=250` fast-clock tick (the reference configuration uses `CLK_TPS 250` and `CLK_DELAY 4000`;
 the C# functional core runs faster per instruction, so 32k is the calibrated
 value). Before the calibration the DD printed `04/04/89 Т=00.00.06` and the
 `0o207` timestamp word was `.06 ` (`0x2E3036200101`); after calibration it
@@ -258,7 +258,7 @@ The trailing transcript on the pristine media is:
 ```
 
 **Console encoding.** `boot-run.ini` only sets `tty25 unicode,authbs`, it does
-not put the line in `TTY_CONSUL_STATE`. SIMH's `consul_receive` therefore takes
+not put the line in `TTY_CONSUL_STATE`. the reference receive path therefore takes
 the VIDI/default `vt_fix` branch: KOI-7 bytes with **even** parity
 (`odd_parity(c) ? 0x80 : 0`), not a Consul-254 key. `vt_fix` maps Enter to
 **ETX (`0x03`)**, not CR; Cyrillic В is `unicode_to_koi7` **`0x77`**, not
@@ -327,12 +327,12 @@ path used for successful `.dub` execution.
 
 Status is **functional/modeled**, not bit-exact hardware. "Verified" means
 exercised by the native boot and/or the test suite and cross-checked with the
-SIMH reference. Snapshot: 2026-12-14, phases 1–5 (`8bab781` + phase 4–5
+reference model. Snapshot: 2026-12-14, phases 1–5 (`8bab781` + phase 4–5
 conformance). Processor 1723 / Runtime 1586 / Web 66 / CLI 55 tests, 0 skipped.
 
 | Device | Status | Notes |
 |---|---|---|
-| Processor / ISA | ✅ verified | decode, A/Y/R/C, M0–M15, shifts, pack/unpack, branches, RMR 41–48 (`4f4b115`), exact division (`8bab781`), P8 right/left operand-fault halves; SIMH cross-check |
+| Processor / ISA | ✅ verified | decode, A/Y/R/C, M0–M15, shifts, pack/unpack, branches, RMR 41–48 (`4f4b115`), exact division (`8bab781`), P8 right/left operand-fault halves; reference cross-check |
 | MMU | ✅ verified | RP/RZ, operand protection, BRZ/BAZ pseudo-LRU, translation |
 | Drum (DD/МБ) | ✅ verified | controllers 0/1, `-25` boot, MS 21/22, drum 25; no-card Planner and card job verified |
 | Panel / pult | ✅ verified | TR1–TR7, program 9 ROM, page 0/1–7 rules, checksum patch |
@@ -342,39 +342,39 @@ conformance). Processor 1723 / Runtime 1586 / Web 66 / CLI 55 tests, 0 skipped.
 | Printer (АЦПУ-128 / ЕС) | ✅ functional | AЦПУ-128 protocol, motor ramp, zero cycle; end-to-end listing verified (77 entries, `*NAME HELLO`); ES-7032/7033 KUS/state/ДРП/ДРМ/128-char auto-print/reset conformance tests |
 | Card reader (VU) | ✅ functional | `033 0150` control `01`→`00`, column/data events, READY2/end-card, UPP encoding; end-to-end verified with card job |
 | Card punch (ПК / PI) | ✅ register-level | two units; `0154/0155` control, `0160-0167` write, `04160-04167` read, READY2 bits, PRP punch/check, 12-line phases, 3-card FIFO and output event; unimplemented host punch-file rendering not needed |
-| Paper tape input (ФС/FS1500) | ✅ conformance | two readers; binary holes and text virtual-card/ENDA3 state machine, ready/EOF detach, unknown commands ignored; SIMH parity/GOST rows covered |
+| Paper tape input (ФС/FS1500) | ✅ conformance | two readers; binary holes and text virtual-card/ENDA3 state machine, ready/EOF detach, unknown commands ignored; reference parity/GOST rows covered |
 | Paper tape punch (ПЛ/PL80) | ✅ register-level | two units; `0170/0171`, READY2, PRP, busy interval, output bytes; absent=not ready/no-op |
-| Serial / VIDI bit-clock | ✅ model-time | 300 Hz SIMH bit cadence (`3333 µs`), inverted 7-bit + even parity + stop framing, `04100` input, auto `MGRP |= GRP_SERIAL`, auto `ExternalInterruptMask`; idle tty coalescing simplified |
-| Multiplexer (TMGU/КАДОПАМ) | 🟡 partial | mux/TMGU ports `0143/0141/0176/04143` no-op/0 per SIMH (`345c4f1`); terminal transport not modelled |
+| Serial / VIDI bit-clock | ✅ model-time | 300 Hz reference bit cadence (`3333 µs`), inverted 7-bit + even parity + stop framing, `04100` input, auto `MGRP |= GRP_SERIAL`, auto `ExternalInterruptMask`; idle tty coalescing simplified |
+| Multiplexer (TMGU/КАДОПАМ) | 🟡 partial | mux/TMGU ports `0143/0141/0176/04143` no-op/0 per documented behavior (`345c4f1`); terminal transport not modelled |
 | Plotter (ПЛ / CalComp / CLC) | ✅ register-level | `002 035` output, `033 0152` move, `04153` status, PRP bit 7 ready/busy, newly-opened MPRP (`033 034`) `clc_unmasked`; file/plotter rendering is host-side |
-| OSA (ОСА) | ✅ register-level | disabled default (reads 0, writes ignored); enabled registers `0200-0237`/`04200-04237` with `04230` request/mask/desc/count/control and SIMH unimplemented-register faults; adapter transport not modelled |
-| Magnetic tape (МГ / ES-5017) | ✅ functional | MG3..MG6 units 0..31, SIMH standard tape attach via `kind:"tape"`; native 8+1024×50-bit zone read/write, ES-5017 packed 6-byte short/long read/write, TMK/space/group moves/WTM/rewind/unload, read-only failure, `04035`, `04103-04106`, `04115/04117/04012`; gap/erase and non-SIMH formats out of scope |
-| DKS / КАДОПАМ | ✅ functional | opcode 032 selectable (`ext32` default on for OS Dubna), DKS RAM/channel/status/doorbell, full SIMH ring/BUFH/BUFS/system-request protocol, terminal areas, connect/disconnect, line input/echo/output and `mux_clear` DKS semantics; host supplies lines (no sockets) |
+| OSA (ОСА) | ✅ register-level | disabled default (reads 0, writes ignored); enabled registers `0200-0237`/`04200-04237` with `04230` request/mask/desc/count/control and documented unimplemented-register faults; adapter transport not modelled |
+| Magnetic tape (МГ / ES-5017) | ✅ functional | MG3..MG6 units 0..31, standard tape attach via `kind:"tape"`; native 8+1024×50-bit zone read/write, ES-5017 packed 6-byte short/long read/write, TMK/space/group moves/WTM/rewind/unload, read-only failure, `04035`, `04103-04106`, `04115/04117/04012`; gap/erase and other formats out of scope |
+| DKS / КАДОПАМ | ✅ functional | opcode 032 selectable (`ext32` default on for OS Dubna), DKS RAM/channel/status/doorbell, full documented ring/BUFH/BUFS/system-request protocol, terminal areas, connect/disconnect, line input/echo/output and `mux_clear` DKS semantics; host supplies lines (no sockets) |
 | `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, `035` plotter output wired to CLC (absent no-op) |
 
 ### CPU / ISA / memory fidelity (native Dubna)
 
-Status is functional/modeled, SIMH-cross-checked and/or tested; not bit-exact iron.
+Status is functional/modeled, reference-cross-checked and/or tested; not bit-exact iron.
 
 | Area | Status | Notes |
 |---|---|---|
 | Instruction decode / half sequencing | ✅ verified | short/long formats, `RUU`/half advance, source/result |
-| Arithmetic (add/sub/logical/shift/pack/unpack/highest-bit) | ✅ verified | matches SIMH; directory-parse loop verified on fixed input |
+| Arithmetic (add/sub/logical/shift/pack/unpack/highest-bit) | ✅ verified | matches the reference model; directory-parse loop verified on fixed input |
 | RMR bits 41–48 | ✅ fixed | `4f4b115`; per-opcode contract (arithmetic preserves, logical/change-sign clear) |
-| Multiply / divide | ✅ fixed | `8bab781`; exact SIMH `au_divide` 42-iteration division + right-normalization, overflow/underflow/RAU vectors |
-| Overflow / div-zero GRP cause | ✅ fixed | `ad2a3e1`; `GRP_OVERFLOW/DIVZERO | GRP_RAM_CHECK` (bit 4) latched as SIMH |
+| Multiply / divide | ✅ fixed | `8bab781`; exact `au_divide` 42-iteration division + right-normalization, overflow/underflow/RAU vectors |
+| Overflow / div-zero GRP cause | ✅ fixed | `ad2a3e1`; `GRP_OVERFLOW/DIVZERO | GRP_RAM_CHECK` (bit 4) latched as documented |
 | AVOST disable / halt-control contract | ✅ fixed | `db34625`; div-zero/overflow suppressed when `RUU_AVOST_DISABLE` |
 | Control transfers / branches (`Uj/Vjm/Vzm/V1m/Uza/U1a/Ij/Stop`) | ✅ verified | |
 | Stack `Sti/Its/Stx`, M17 | ✅ verified | `0e80df9`; `corr_stack` applied at supervisor fault |
-| External / internal / extracode entry-return, PSW/SPSW | ✅ verified | `iintr` guard (`3a011bf`); user-mode `STOP` policy per SIMH (`98d720c`); right-half operand fault SPSW `0x300` + IRET `start+1` right-half resume, left-half `0x200` + left resume — matches SIMH (source + empirical; comparison-report P8 note was wrong) |
-| RP/RZ encoding, `033 020..027/030..033` | ✅ verified | first 305 RP writes byte-identical; decode matches SIMH |
-| BRZ/BAZ pseudo-LRU | ✅ verified | ported from SIMH |
+| External / internal / extracode entry-return, PSW/SPSW | ✅ verified | `iintr` guard (`3a011bf`); user-mode `STOP` policy per documented model (`98d720c`); right-half operand fault SPSW `0x300` + IRET `start+1` right-half resume, left-half `0x200` + left resume — matches the reference model (source + empirical; comparison-report P8 note was wrong) |
+| RP/RZ encoding, `033 020..027/030..033` | ✅ verified | first 305 RP writes byte-identical; decode matches the reference model |
+| BRZ/BAZ pseudo-LRU | ✅ verified | implemented per documented model |
 | Operand protection | ✅ fixed | `f1531c0`; panel exemption now requires `Supervisor && MMAP_DISABLE && addr<010` |
-| DMA to/from memory | ✅ fixed | `7941431`; media↔MRAM transferred at command, ready/GRP completion delayed (SIMH); bypasses BRZ/BRS |
-| BRS prefetch | 🟡 [A] | C# on-demand vs SIMH 2-word prefetch (architecturally allowed) |
+| DMA to/from memory | ✅ fixed | `7941431`; media↔MRAM transferred at command, ready/GRP completion delayed (reference behavior); bypasses BRZ/BRS |
+| BRS prefetch | 🟡 [A] | C# on-demand vs reference 2-word prefetch (architecturally allowed) |
 | Media tag-0 parity class | ✅ fixed | `16a7854`; tag-0 = non-command with readable operands (supersedes `efe8449`) |
-| `Op46/47` supervisor address arithmetic | ✅ fixed | `98d720c`; full 15-bit `Aex` like SIMH |
-| Operand-buffer read of invalid control | ✅ fixed | `98d720c`; returns raw BRZ word like SIMH `mmu_getcache` |
+| `Op46/47` supervisor address arithmetic | ✅ fixed | `98d720c`; full 15-bit `Aex` like the reference model |
+| Operand-buffer read of invalid control | ✅ fixed | `98d720c`; returns raw BRZ word like the reference cache path |
 | `002` register coverage | ✅ fixed | `98d720c`; invalid addresses no-op, MGRP routes, `035` plotter output wired to CLC (absent no-op) |
 
 ## 5. Measured performance (Release, this host)

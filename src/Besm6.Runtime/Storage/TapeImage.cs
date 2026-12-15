@@ -6,9 +6,9 @@ using System.Linq;
 namespace Besm6.Runtime.Storage
 {
     /// <summary>
-    /// Образ ленты/диска в SIMH-формате.
+    /// Образ ленты/диска в стандартном формате.
     /// Каждые 6 байт — одно 48-битное слово (big-endian).
-    /// Порт dubna/disk.cpp (simh_to_memory / memory_to_simh) + dubna/besm6_arch.h.
+    /// Порт standard 6-byte big-endian image layout.
     /// </summary>
     public sealed class TapeImage
     {
@@ -54,7 +54,7 @@ namespace Besm6.Runtime.Storage
         }
 
         /// <summary>
-        /// Загрузить образ ленты из файла SIMH-формата.
+        /// Загрузить образ ленты из файла reference-формата.
         /// </summary>
         public static TapeImage LoadFromFile(long volumeId, string path, bool readOnly = true)
         {
@@ -67,7 +67,7 @@ namespace Besm6.Runtime.Storage
         }
 
         /// <summary>
-        /// Чтение зоны/сектора с диска в память (порт simh_to_memory).
+        /// Чтение зоны/сектора с диска в память (порт ReadDiskZone).
         /// Сектор = 1/4 страницы (256 слов).
         /// </summary>
         public void ReadToMemory(IMemory memory, uint zone, uint sector, int addr, int nwords)
@@ -90,7 +90,7 @@ namespace Besm6.Runtime.Storage
         }
 
         /// <summary>
-        /// Запись из памяти в образ диска (порт memory_to_simh).
+        /// Запись из памяти в образ диска (порт WriteDiskZone).
         /// </summary>
         public void WriteFromMemory(IMemory memory, uint zone, uint sector, int addr, int nwords)
         {
@@ -194,7 +194,7 @@ namespace Besm6.Runtime.Storage
             return TapeIdByName(name);
         }
         /// <summary>
-        /// Найти файл образа по tape-id в каталоге dubna/tapes (или BESM6_PATH).
+        /// Найти файл образа по tape-id в каталоге tapes (или BESM6_PATH).
         /// </summary>
         public static string? FindImagePath(long tapeId, string? tapesDir = null)
         {
@@ -245,9 +245,6 @@ namespace Besm6.Runtime.Storage
                 string refCandidate = Path.Combine(dir, "ref", "tapes");
                 if (Directory.Exists(refCandidate))
                     return refCandidate;
-                string dubnaRefCandidate = Path.Combine(dir, "ref", "dubna", "tapes");
-                if (Directory.Exists(dubnaRefCandidate))
-                    return dubnaRefCandidate;
                 dir = Path.GetDirectoryName(dir);
                 depth++;
             }

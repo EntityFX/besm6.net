@@ -10,7 +10,7 @@ public readonly record struct ResolvedMemoryAddress(MemoryAddressKind Kind, uint
 
 /// <summary>
 /// Default 32K page assignment/protection: TO-8, §4.19, §4.21–4.28.
-/// Explicit Simh512K uses the selected simulator's expanded RP fields only.
+/// Explicit Extended512K uses the selected simulator's expanded RP fields only.
 /// Host setters specify page numbers, not an assumed encoding of privileged registers.
 /// Accumulator import follows the printed RP/RZ tables; CPU reset defaults, buffers,
 /// register instruction execution and device protection are not inferred.
@@ -33,7 +33,7 @@ public sealed class PageAssignment
         {
             MemoryConfiguration.Classical32K => PageCount,
             MemoryConfiguration.Dubna128K => 128,
-            MemoryConfiguration.Simh512K => 512,
+            MemoryConfiguration.Extended512K => 512,
             _ => throw new ArgumentOutOfRangeException(nameof(configuration))
         };
         Configuration = configuration;
@@ -92,13 +92,12 @@ public sealed class PageAssignment
         for (int field = 0; field < 4; field++)
         {
             uint page = (uint)((accumulator.Value >> (field * 5)) & 31);
-            if (Configuration is MemoryConfiguration.Dubna128K or MemoryConfiguration.Simh512K)
+            if (Configuration is MemoryConfiguration.Dubna128K or MemoryConfiguration.Extended512K)
             {
-                // https://github.com/simh/simh/blob/9e318d16a203a3efae3420ea3f5700a8d7e3bec3/BESM6/besm6_mmu.c#L691
-                // Selected SIMH mmu_setrp: low five bits in1..20,
+                                // Selected reference mmu_setrp: low five bits in1..20,
                 // successive page bits interleaved in29..48; the page mask is
                 // (MEMSIZE>>10)-1 (127 for the native 128K Dubna image, 511
-                // for the experimental 512K SIMH compatibility geometry).
+                // for the experimental 512K reference compatibility geometry).
                 // The tenth encoded bit is discarded by that mask.
                 for (int bit = 5; bit < 10; bit++)
                     page |= (uint)((accumulator.Value >> (28 + (bit - 5) * 4 + field)) & 1) << bit;

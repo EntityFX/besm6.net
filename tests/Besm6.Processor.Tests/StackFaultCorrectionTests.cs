@@ -11,7 +11,7 @@ using Processor = global::Besm6.Processor.Cpu.Processor;
 /// <summary>
 /// Stack correction on the fault path. Normal push/pop is covered by
 /// ProcessorStackSemanticsTests; this file pins what the supervisor fault path
-/// does with corr_stack today and records the SIMH difference explicitly.
+/// does with corr_stack today and records the reference difference explicitly.
 /// </summary>
 [TestClass]
 [TestCategory("Supervisor")]
@@ -49,7 +49,7 @@ public sealed class StackFaultCorrectionTests
         Assert.IsFalse(cpu.Step());
         Assert.AreEqual(0x140u, cpu.K, "internal interrupt entry");
         Assert.AreEqual(0x401u, cpu.GetM(15),
-            "SIMH applies corr_stack to M[017] at the fault itself");
+            "reference applies corr_stack to M[017] at the fault itself");
 
         cpu.StackCorrection();
         Assert.AreEqual(0x401u, cpu.GetM(15),

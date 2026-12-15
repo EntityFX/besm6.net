@@ -115,7 +115,7 @@ public sealed class ExtracodeLatencyTests
         machine.Cpu.Supervisor!.Status = new(ControlUnitFlags.AssignmentBlocked |
             ControlUnitFlags.ProtectionBlocked | ControlUnitFlags.ExternalInterruptsBlocked);
         machine.SupervisorIo!.ConfigurePrinter(0);
-        var resetMode = machine.Cpu.Supervisor!.Mode; // SIMH resets in extracode mode.
+        var resetMode = machine.Cpu.Supervisor!.Mode; // reference resets in extracode mode.
 
         // 033 0 (printer solenoid release, no state change) in the left half;
         // the right half UJ must execute immediately, unlike whole-word *50..*77.

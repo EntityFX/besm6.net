@@ -13,7 +13,7 @@ namespace Besm6.Runtime.Extracodes
         private static bool IsDigit(byte c) => c >= (byte)'0' && c <= (byte)'9';
         private static bool IsChar(byte c) => (c >= 65 && c <= 90) || (c >= 96 && c <= 126); // A-Z or ` to ~
         /// <summary>
-        /// E50 014: распознаватель текстовой строки (порт dubna/e50.cpp e50_parse).
+        /// E50 014: распознаватель текстовой строки (порт reference model e50_parse).
         /// Вывод: A = значение (число/идент), M[14] = тип (0..6), Y = детали.
         /// </summary>
         private void E50Parse()
@@ -262,7 +262,7 @@ namespace Besm6.Runtime.Extracodes
             cpu.SetA((ulong)a);
         }
 
-        // ─── E50 017: format real number (порт dubna/e50.cpp e50_format_real) ──
+        // ─── E50 017: format real number (порт reference model e50_format_real) ──
         private void E50Format()
         {
             var cpu = _cpu;

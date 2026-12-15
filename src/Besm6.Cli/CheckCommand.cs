@@ -18,7 +18,7 @@ namespace Besm6.Cli
 
         public int Execute(string[] args)
         {
-            string dir = args.Length >= 1 ? args[0] : "dubna/examples";
+            string dir = args.Length >= 1 ? args[0] : "examples";
             long limit = 0;
             string? configPath = null;
 

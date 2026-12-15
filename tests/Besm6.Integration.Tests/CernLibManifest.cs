@@ -7,7 +7,7 @@ namespace Besm6.Tests
 {
     /// <summary>
     /// Один активный CERNlib-случай: номер библиотеки (1 или 2) и имя теста
-    /// (соответствует ref/tests/lib{Library}/{Name}.f и expect_{Name}.txt).
+    /// (соответствует lib{Library}/{Name}.f и expect_{Name}.txt).
     /// </summary>
     public sealed record CernLibCase(int Library, string Name)
     {
@@ -18,10 +18,9 @@ namespace Besm6.Tests
     /// Активная CERNlib-матрица (183 + 214 = 397 случаев), зафиксированная
     /// коммиченным файлом cernlib_manifest.json.
     ///
-    /// Manifest генерируется из эталона ref/tests/cernlib_test.cpp скриптом
-    /// plans/_count_cernlib.ps1 и обновляется только при изменении эталона.
-    /// Состав тестов берётся из коммиченного manifest; импортированный ref/tests
-    /// дополнительно проверяет соответствие C++-эталону и наличие .f/expect-файлов.
+    /// Manifest генерируется из эталонного списка и обновляется только при его
+    /// изменении. Состав тестов берётся из коммиченного manifest; импортированный
+    /// корпус дополнительно проверяет наличие .f/expect-файлов.
     /// </summary>
     public static class CernLibManifest
     {
@@ -29,7 +28,7 @@ namespace Besm6.Tests
 
         /// <summary>
         /// Непустая последовательность из 397 активных случаев
-        /// (183 в lib1, 214 в lib2), в порядке эталонного cernlib_test.cpp.
+        /// (183 в lib1, 214 в lib2), в эталонном порядке.
         /// </summary>
         public static IReadOnlyList<CernLibCase> ActiveCases
         {

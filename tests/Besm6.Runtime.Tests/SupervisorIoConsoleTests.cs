@@ -12,7 +12,7 @@ public sealed class SupervisorIoConsoleTests
         var io = new MachineCore(ProcessorProfile.Supervisor).SupervisorIo!;
         io.ConfigureConsole(0);
 
-        // SIMH tty_reset asserts CONS_CAN_PRINT[0]=0o1000 and [1]=0o400,
+        // reference tty_reset asserts CONS_CAN_PRINT[0]=0o1000 and [1]=0o400,
         // and CONS_READY[0]=0o200 / CONS_READY[1]=0o40 in READY2.
         Assert.AreEqual(0x200u, io.PeripheralInterrupts & 0x200u);
         Assert.AreEqual(0x100u, io.PeripheralInterrupts & 0x100u);
@@ -28,7 +28,7 @@ public sealed class SupervisorIoConsoleTests
         io.WriteDevice(0x62, new(1U << 6)); // PRP_MUX_INPUT (bit 6)
         Assert.AreNotEqual(0u, io.PeripheralInterrupts & (1U << 6));
 
-        // увв 0153: гашение аппаратуры сопряжения (SIMH mux_clear).
+        // увв 0153: гашение аппаратуры сопряжения (reference mux_clear).
         io.WriteDevice(0x6B, new(0));
         Assert.AreEqual(0u, io.PeripheralInterrupts & (1U << 6));   // PRP_MUX_INPUT released
         Assert.AreNotEqual(0u, io.PeripheralInterrupts & (1U << 5)); // PRP_MUX_DONE re-asserted

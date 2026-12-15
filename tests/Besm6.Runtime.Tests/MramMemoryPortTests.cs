@@ -131,7 +131,7 @@ public sealed class MramMemoryPortTests
         Assert.AreEqual(default, port.AvailableAt(8));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => port.Read(32768, _ => { }));
         Assert.ThrowsExactly<ArgumentNullException>(() => port.Read(8, null!));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramMemoryPort(new(MemoryConfiguration.Simh512K), new(), Configuration()));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramMemoryPort(new(MemoryConfiguration.Extended512K), new(), Configuration()));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramMemoryPort(new(), new(), Configuration() with { WriteVisibility = new(2001) }));
     }
     [TestMethod]
@@ -139,7 +139,7 @@ public sealed class MramMemoryPortTests
     [DataRow(MramReadSampling.AtDataReturn)]
     public void ExpandedPortPreservesRawWordAndSharesBanksWithLowAddresses(MramReadSampling sampling)
     {
-        var memory = new PhysicalMemory(MemoryConfiguration.Simh512K); var timeline = new HardwareTimeline();
+        var memory = new PhysicalMemory(MemoryConfiguration.Extended512K); var timeline = new HardwareTimeline();
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramMemoryPort(memory, timeline, Configuration(sampling)));
         var port = new MramMemoryPort(memory, timeline, Configuration(sampling) with { Banking = MramBanking.LogicalLowThreeBits });
         var raw = new MemoryWord50(MemoryWord50.Mask50); var replies = new List<MramTransfer>();

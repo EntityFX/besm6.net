@@ -54,7 +54,7 @@ internal static class RunOutput
         }
 
         /// <summary>
-        /// Дамп ОЗУ в SIMH-формате (6 байт на 48-битное слово) — вход для
+        /// Дамп ОЗУ в стандартном формате (6 байт на 48-битное слово) — вход для
         /// tools/besm6tape.py, которым дизассемблируется образ ОС «Дубна».
         /// </summary>
         internal static ulong[] DumpMemory(MachineCore machine, string path, int count, bool decode = true)

@@ -2,7 +2,7 @@ namespace Besm6.Architecture.State
 {
     /// <summary>
     /// Флаги регистра режима арифметического устройства R (РАУ).
-    /// Порт флагов регистра режима из dubna/processor.cpp.
+    /// Флаги регистра режима.
     /// </summary>
     [Flags]
     public enum RFlags : byte

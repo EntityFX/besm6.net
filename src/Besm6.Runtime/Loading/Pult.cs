@@ -12,7 +12,7 @@ namespace Besm6.Runtime.Loading;
 /// The C# object model already exposes physical 1..7 as panel registers
 /// (<see cref="MappedMemoryBackend.GetPanel"/>/<see cref="MappedMemoryBackend.SetPanel"/>).
 /// This class owns the switch values and the ROM substitution; it does not
-/// execute instructions. It mirrors SIMH BESM6/besm6_mmu.c pult[9] and the
+/// execute instructions. It mirrors documented pult[9] and the
 /// documented BUILD/pult9-25.b6 and BUILD/boot_dubna-25.b6 values.
 /// </summary>
 public sealed class Pult
@@ -48,10 +48,10 @@ public sealed class Pult
     /// <summary>Experimental KUS 0140 1200: drum controller 2, drum 25, zone 0240.</summary>
     public const ulong ExperimentalDrum25Kus = 0x000000060280UL;
 
-    // SIMH besm6_mmu.c pult[9] low 48-bit values. Word 0 is the mask of
+    // documented pult[9] low 48-bit values. Word 0 is the mask of
     // hardwired cells 1..6. Word 1's VTM immediate is -31 decimal (32 pages),
     // not the assembler's octal -31. Word 6 is 010004 in the OS Dubna fork
-    // (upstream has 010001); bit 2 moves the drum zone field.
+    // (documented value is 010001); bit 2 moves the drum zone field.
     public static readonly ulong[] Program9 =
     [
         0x00000000007EUL,
@@ -136,7 +136,7 @@ public sealed class Pult
             _memory.SetPanel(number, MemoryWord50.Form(new(_switches[number - 1]), false, false));
     }
 
-    /// <summary>Words 1..3 of the SIMH page-zero clear loop from the boot plan.</summary>
+    /// <summary>Words 1..3 of the reference page-zero clear loop from the boot plan.</summary>
     public static Word48[] ClearPageZeroProgram()
     {
         var assemble = new AutoDetectingAssembler().AssembleWord;

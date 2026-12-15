@@ -3,9 +3,9 @@ using Besm6.Runtime.Devices;
 namespace Besm6.Runtime;
 
 /// <summary>
-/// Supervisor punch-card output (PI, SIMH besm6_punchcard.c) and paper-tape
-/// punch (PL80, SIMH besm6_punch.c). The register, READY2, PRP and timing
-/// contracts follow SIMH; a device that was never configured stays not ready
+/// Supervisor punch-card output (PI, reference model) and paper-tape
+/// punch (PL80, reference model). The register, READY2, PRP and timing
+/// contracts follow reference; a device that was never configured stays not ready
 /// and ignores writes.
 /// </summary>
 public sealed partial class SupervisorIoController
@@ -26,17 +26,17 @@ public sealed partial class SupervisorIoController
 
     private readonly CardPunchUnit[] _cardPunches = [new(), new()];
     private readonly PaperPunchUnit[] _paperPunches = [new(), new()];
-    private ulong _cardPunchTicks = 20_000; // SIMH PI_RATE = 20 ms.
-    private ulong _paperPunchTicks = 12_500; // SIMH PL_RATE = 12.5 ms.
+    private ulong _cardPunchTicks = 20_000; // reference PI_RATE = 20 ms.
+    private ulong _paperPunchTicks = 12_500; // reference PL_RATE = 12.5 ms.
 
-    /// <summary>One card-punch line cycle (functional ticks; SIMH PI_RATE 20 ms).</summary>
+    /// <summary>One card-punch line cycle (functional ticks; reference PI_RATE 20 ms).</summary>
     public ulong CardPunchTicks
     {
         get => _cardPunchTicks;
         set { if (value == 0) throw new ArgumentOutOfRangeException(nameof(value)); _cardPunchTicks = value; }
     }
 
-    /// <summary>One paper-tape punch character cycle (functional ticks; SIMH PL_RATE 12.5 ms).</summary>
+    /// <summary>One paper-tape punch character cycle (functional ticks; reference PL_RATE 12.5 ms).</summary>
     public ulong PaperPunchTicks
     {
         get => _paperPunchTicks;
@@ -89,7 +89,7 @@ public sealed partial class SupervisorIoController
         uint ready = Pi1ReadyBit >> (unit * 2);
         uint start = Pi1StartBit >> (unit * 2);
         if ((_ready2 & ready) == 0) return;
-        // SIMH pi_control: cmd &= 011 (octal), i.e. start/cull bits 0 and 3.
+        // reference pi_control: cmd &= 011 (octal), i.e. start/cull bits 0 and 3.
         uint cmd = command & 0x9;
         switch (cmd)
         {

@@ -89,7 +89,7 @@ public sealed partial class SupervisorIoController
                 if (state.Pending is IoEventToken starting) CancelIo(starting);
                 state.Pending = null; state.Mode = 1; break;
             case 5:
-                // Pinned fs_control/sim_activate: no feed without a running motor,
+                // Paper-tape control: no feed without a running motor,
                 // and a second activation of an active unit retains its deadline.
                 if (state.Mode == 0 || state.Pending is not null) return;
                 if (state.Mode == 3) { _ready &= ~(1U << (15 - reader)); state.Mode = 0; break; }
@@ -104,7 +104,7 @@ public sealed partial class SupervisorIoController
                 });
                 break;
             default:
-                // SIMH fs_control logs an unknown command and changes no state.
+                // reference fs_control logs an unknown command and changes no state.
                 break;
         }
     }

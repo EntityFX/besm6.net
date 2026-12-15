@@ -123,7 +123,7 @@ internal sealed record RunOptions
                     trace = true;
                     break;
                 case "--dump-mem" when i + 1 < args.Length:
-                    // Дамп памяти после прогона в SIMH-формате (6 байт на слово) —
+                    // Дамп памяти после прогона в стандартном формате (6 байт на слово) —
                     // для дизассемблирования образа ОС, реально исполнявшейся на БЭСМ-6.
                     memDumpFile = args[++i];
                     break;
@@ -136,7 +136,7 @@ internal sealed record RunOptions
                     int.TryParse(args[++i], out memDumpCount);
                     break;
                 case "--trace-regs" when i + 1 < args.Length:
-                    // регистров после каждого шага (см. ref/trace.cpp print_instruction/
+                    // регистров после каждого шага (см. трассировка print_instruction/
                     regsFile = args[++i];
                     break;
                 case "--config" when i + 1 < args.Length:

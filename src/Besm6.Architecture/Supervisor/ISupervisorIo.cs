@@ -14,7 +14,7 @@ public interface ISupervisorIo
     bool PendingPeripheralInterrupt { get; }
     /// <summary>Latch GRP_SLAVE when the CPU accepts the external interrupt.</summary>
     void LatchPeripheralInterrupt();
-    /// <summary>SIMH cpu ext32: when true, opcode 032 is routed as EXT (033).</summary>
+    /// <summary>reference cpu ext32: when true, opcode 032 is routed as EXT (033).</summary>
     bool Ext32Enabled => true;
     /// <summary>Opcode 032 read (KADOPAM/DKS) when Ext32Enabled is false; returns the accumulator result.</summary>
     Word48 ReadKadopam(uint address) => new(0);

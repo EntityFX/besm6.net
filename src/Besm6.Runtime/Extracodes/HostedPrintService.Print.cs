@@ -6,7 +6,7 @@ using System.Text;
 namespace Besm6.Runtime.Extracodes
 {
     /// <summary>
-    /// E64: полный протокол вывода (порт dubna/e64.cpp).
+    /// E64: полный протокол вывода (порт reference model).
     /// Line buffer (128 GOST-char), E64_Pointer, E64_Info, 6 форматов.
     /// </summary>
     internal sealed partial class HostedPrintService
@@ -97,7 +97,7 @@ namespace Besm6.Runtime.Extracodes
         private const byte G_NOT = 0x53; // 123
         private const byte G_NEQ = 0x1C; // 034
         private const byte G_ASTERISK = 0x19; // 031
-        // ITM -> GOST table (port of itm_to_gost[256] from dubna/encoding.cpp)
+        // ITM -> GOST table (port of itm_to_gost[256] from reference model)
         private static readonly byte[] ItmToGost =
         {
             // 000
@@ -391,7 +391,7 @@ namespace Besm6.Runtime.Extracodes
         private int _e64Position;
         private bool _e64LineDirty;
         private bool _e64Overprint;
-        // C++ Processor::e64_skip_lines starts at zero.  Subsequent flushes set
+        // reference processore64_skip_lines starts at zero.  Subsequent flushes set
         // it to one so that the separator belongs before the next physical line.
         private int _e64SkipLines;
         private int _e64LineCount;
@@ -617,7 +617,7 @@ namespace Besm6.Runtime.Extracodes
 
         /// <summary>
         /// Flush pending E64 output at the same lifecycle boundaries as
-        /// Processor::finish() in the C++ reference.
+        /// Processor::finish() in the reference model.
         /// </summary>
         public void FinishOutput() => E64Finish();
     // --- GOST text ---

@@ -7,7 +7,7 @@ namespace Besm6.Architecture.Supervisor
     public interface ISupervisorControl
     {
         bool ArithmeticStopBlocked { get; }
-        /// <summary>SIMH !iintr: external interrupts wait one instruction after an internal entry.</summary>
+        /// <summary>reference !iintr: external interrupts wait one instruction after an internal entry.</summary>
         bool AcceptsExternalInterrupt { get; }
         ulong InternalInterrupts { get; }
         ISupervisorIo? Io { get; set; }

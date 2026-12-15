@@ -10,7 +10,7 @@ namespace Besm6.Tests;
 using Processor = global::Besm6.Processor.Cpu.Processor;
 
 /// <summary>
-/// Supervisor operand buffering (SIMH BRZ/BAZ write cache): hit/miss reads,
+/// Supervisor operand buffering (reference BRZ/BAZ write cache): hit/miss reads,
 /// pseudo-LRU eviction on the ninth distinct sheet and explicit publication.
 /// </summary>
 [TestClass]

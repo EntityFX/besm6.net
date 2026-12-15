@@ -37,5 +37,5 @@ dotnet src/Besm6.Cli/bin/Release/net8.0/besm6.dll run \
   --speed original --stats --guest-clock --no-wall-clock
 ```
 
-В SIMH/ДИСПАК для основного контроля нужна карта **`*FORTRAN`**, а не `*FTN`:
+В reference/ДИСПАК для основного контроля нужна карта **`*FORTRAN`**, а не `*FTN`:
 последняя выбирает другой транслятор. Тело программы на Фортране при этом не меняется.

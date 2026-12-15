@@ -8,7 +8,7 @@ using Processor = global::Besm6.Processor.Cpu.Processor;
 /// <summary>
 /// Focused division edge vectors: large magnitudes, all sign combinations,
 /// zero dividend and rounding-disabled mode. Values are the printed book
-/// results; RMR bits 41..48 are preserved from the initial RMR as SIMH
+/// results; RMR bits 41..48 are preserved from the initial RMR as reference
 /// normalize_and_round does, so the low 40 bits are the book Y.
 /// </summary>
 [TestClass]

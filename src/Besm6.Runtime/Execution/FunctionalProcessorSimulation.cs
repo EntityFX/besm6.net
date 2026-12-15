@@ -29,10 +29,10 @@ internal sealed class FunctionalProcessorSimulation
     }
 
     /// <summary>
-    /// Selected SIMH <c>set cpu idle=2</c>: recognize the Dubna dispatcher's
+    /// Selected reference <c>set cpu idle=2</c>: recognize the Dubna dispatcher's
     /// exact "ЖДУ" loop and advance the functional calendar to the next scheduled
     /// event instead of executing the loop instruction by instruction.
-    /// besm6_cpu.c calls sim_idle only for
+    /// reference model calls idle wait only for
     /// <c>RUU == 047 &amp;&amp; PC == 04440 &amp;&amp; RK == 067704440</c>, i.e. the
     /// word 067704440 decoded as VLM/цикл 04440(15), executed as a left half in
     /// extracode mode. Shape-compatible delay loops (for example the finite
@@ -50,7 +50,7 @@ internal sealed class FunctionalProcessorSimulation
     /// <summary>
     /// True only at the exact dispatcher idle loop: left half of 04440 in
     /// extracode mode with БРО set and no pending M20 modification
-    /// (SIMH RUU == 047). The caller confirms the taken VLM self-branch and the
+    /// (reference RUU == 047). The caller confirms the taken VLM self-branch and the
     /// M15 increment after the step, which reconstructs RK == 067704440 without
     /// depending on the host/physical view of guest memory.
     /// </summary>
@@ -61,7 +61,7 @@ internal sealed class FunctionalProcessorSimulation
         if (!EnableDubnaIdleSkip || Cpu.Profile != ProcessorProfile.Supervisor)
             return false;
 
-        // 1. Exact SIMH sim_idle path: RUU == 047, PC == 04440,
+        // 1. Exact reference idle wait path: RUU == 047, PC == 04440,
         //    RK == 067704440 (VLM 04440(15) as a left half).
         if (Cpu.Supervisor is { Mode: SupervisorMode.Extracode, ArithmeticStopBlocked: true } &&
             !Cpu.RightInstruction && !Cpu.CActive &&
@@ -72,7 +72,7 @@ internal sealed class FunctionalProcessorSimulation
             return true;
         }
 
-        // 2. SIMH dubna_idle_loop shape path, gated by sim_idle_enab. It must
+        // 2. reference dubna_idle_loop shape path, gated by idle detection. It must
         //    match the relinked dispatcher's finite delay exactly:
         //      target:   xta COUNT, arx 0757
         //      target+1: atx COUNT, aex MAXCOUNT
@@ -187,9 +187,9 @@ internal sealed class FunctionalProcessorSimulation
         if (!Cpu.LastStepCompleted) return stopped;
         // B1: одна выполненная инструкция = TicksPerInstruction тиков модельного времени.
         // Не влияет на наблюдаемую семантику уровня A (только учёт модельного времени).
-        // The exact SIMH dispatcher idle loop (VLM 04440(15) taken, M15 incremented,
+        // The exact reference dispatcher idle loop (VLM 04440(15) taken, M15 incremented,
         // still at 04440 as a left half) advances straight to the next scheduled
-        // event: this is the functional equivalent of SIMH sim_idle and keeps the
+        // event: this is the functional equivalent of reference idle wait and keeps the
         // guest-visible time-of-day from counting the delay loop's instructions.
         // Any other loop, including the finite pre-planner delay, keeps its timing.
         bool exactIdle = idleTarget == DispatcherIdleAddress;
@@ -197,7 +197,7 @@ internal sealed class FunctionalProcessorSimulation
             (!exactIdle ||
              Cpu.M[DispatcherIdleCounter] == ((idleCounter + 1) & ArchitectureConstants.AddrMask)))
         {
-            // SIMH calls check_initial_setup only from sim_idle, never from
+            // reference calls check_initial_setup only from idle wait, never from
             // ordinary instructions; the panel/time request must not be
             // injected at an arbitrary instruction boundary.
             IdleLoopReached?.Invoke();

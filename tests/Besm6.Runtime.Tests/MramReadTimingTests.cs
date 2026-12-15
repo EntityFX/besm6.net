@@ -53,7 +53,7 @@ public sealed class MramReadTimingTests
     [TestMethod]
     public void UnspecifiedExpandedGeometryAndInvalidIntervalsAreRejected()
     {
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramReadTiming(MemoryConfiguration.Simh512K, new(2000), new(900)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramReadTiming(MemoryConfiguration.Extended512K, new(2000), new(900)));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramReadTiming(MemoryConfiguration.Classical32K, new(1999), new(900)));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramReadTiming(MemoryConfiguration.Classical32K, new(2000), new(0)));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramReadTiming(MemoryConfiguration.Classical32K, new(2000), new(2001)));
@@ -104,7 +104,7 @@ public sealed class MramReadTimingTests
     [TestMethod]
     public void ExpandedLogicalBankingUsesFullCapacityAndRetainsBankContention()
     {
-        var timing = new MramReadTiming(MemoryConfiguration.Simh512K, new(2000), new(900), MramBanking.LogicalLowThreeBits);
+        var timing = new MramReadTiming(MemoryConfiguration.Extended512K, new(2000), new(900), MramBanking.LogicalLowThreeBits);
         for (uint bank = 0; bank < 8; bank++)
         {
             Assert.IsTrue(timing.TryBeginRead(524280 + bank, new(0), out var read));
@@ -113,7 +113,7 @@ public sealed class MramReadTimingTests
             Assert.IsTrue(timing.TryBeginRead(bank, new(2000), out _));
         }
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => timing.AvailableAt(524288));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramReadTiming(MemoryConfiguration.Simh512K,
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MramReadTiming(MemoryConfiguration.Extended512K,
             new(2000), new(900), (MramBanking)99));
     }
 

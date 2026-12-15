@@ -23,7 +23,7 @@ namespace Besm6.Runtime
     /// Объединяет все компоненты в единую систему.
     ///
     /// Функциональный исполнительный движок — <see cref="Processor"/> (точный порт
-    /// dubna/processor.cpp). Устаревший конвейер ControlUnit/ArithmeticUnit
+    /// reference model). Устаревший конвейер ControlUnit/ArithmeticUnit
     /// удалён из активного пути. Память и устройства используются как
     /// инфраструктура для загрузки программ и I/O. Функциональная симуляция
     /// и физическая модель процессора изолированы, ресурсы машины общие.
@@ -115,7 +115,7 @@ namespace Besm6.Runtime
             : this(profile == ProcessorProfile.Supervisor ? MemoryModel.Mapped : MemoryModel.Dubna,
                 profile, memorySize, puncherOutputDir) { }
 
-        /// <summary>Explicit geometry; Simh512K is an experimental SIMH compatibility
+        /// <summary>Explicit geometry; Extended512K is an experimental reference compatibility
         /// configuration and does not claim historical bank wiring or timing.</summary>
         public MachineCore(ProcessorProfile profile, MemoryConfiguration configuration, string? puncherOutputDir = null)
             : this(profile == ProcessorProfile.Supervisor ? MemoryModel.Mapped : MemoryModel.Dubna,
@@ -124,8 +124,8 @@ namespace Besm6.Runtime
         /// <summary>Functional supervisor CPU with a separate mathematical job space and
         /// explicit host-serviced Dubna extracodes. Not a booted guest dispatcher or hardware mode.</summary>
         public static MachineCore CreateHostedSupervisor(string? puncherOutputDir = null) =>
-            new(MemoryModel.Mapped, ProcessorProfile.Supervisor, ConfigurationSize(MemoryConfiguration.Simh512K),
-                puncherOutputDir, MemoryConfiguration.Simh512K, hostedSupervisorServices: true);
+            new(MemoryModel.Mapped, ProcessorProfile.Supervisor, ConfigurationSize(MemoryConfiguration.Extended512K),
+                puncherOutputDir, MemoryConfiguration.Extended512K, hostedSupervisorServices: true);
 
         /// <summary>
         /// Native BESM-6 supervisor with 128K of physical MRAM and the real device
@@ -141,7 +141,7 @@ namespace Besm6.Runtime
         {
             MemoryConfiguration.Classical32K => ArchitectureConstants.WordCount,
             MemoryConfiguration.Dubna128K => 128U * 1024,
-            MemoryConfiguration.Simh512K => 524288,
+            MemoryConfiguration.Extended512K => 524288,
             _ => throw new ArgumentOutOfRangeException(nameof(configuration))
         };
 
@@ -222,7 +222,7 @@ namespace Besm6.Runtime
             {
                 SupervisorIo = new SupervisorIoController(MappedMemory!, _simulation.Scheduler, () => { });
                 supervisor.Io = SupervisorIo;
-                // SIMH check_initial_setup runs only from sim_idle, not after
+                // reference check_initial_setup runs only from idle wait, not after
                 // every instruction; injecting the panel request elsewhere can
                 // alter the PSW/interrupt timing and leave the job area stale.
                 _simulation.IdleLoopReached += SupervisorIo.CheckInitialSetup;

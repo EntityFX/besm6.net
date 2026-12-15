@@ -39,7 +39,7 @@ public sealed class SupervisorRunTests
         Assert.AreEqual(0L, result.Statistics.ModelCycles);
         Assert.AreEqual(0x140u, machine.Cpu.K);
         Assert.AreEqual(1UL << 13, machine.Cpu.Supervisor.InternalInterrupts);
-        // SIMH iintr: the handler's first fetch (default number-format zero)
+        // reference iintr: the handler's first fetch (default number-format zero)
         // is an instruction-control fault before any instruction completes.
         var stop = Assert.ThrowsExactly<ProcessorException>(() => machine.RunInstructions(1, speed, true));
         Assert.AreEqual("Double interrupt", stop.Message);

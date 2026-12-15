@@ -70,7 +70,7 @@ namespace Besm6.Architecture.Numerics
         }
 
         /// <summary>
-        /// Создает Word48 из double (порт ieee_to_besm6 из besm6_arch.cpp).
+    /// Создает Word48 из double (преобразование IEEE → БЭСМ-6).
         /// </summary>
         public static Word48 FromDouble(double value)
         {

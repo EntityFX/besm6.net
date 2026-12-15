@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Prepare a pinned DISPAK hardware boot fixture and evaluate an external probe.
 
-No hosted Dubna job is used as evidence of an operating-system boot. Downloaded
-historical media stay in the specified working directory, outside source control.
+No hosted Dubna job is used as evidence of an operating-system boot. Historical
+media stay in the specified working directory, outside source control.
 The probe command consumes --fixture and must emit the explicit JSON contract
 described by --help. Physical memory capacity remains an explicit gate input.
 """
@@ -17,10 +17,7 @@ import pathlib
 import re
 import subprocess
 import sys
-import urllib.request
 
-SIMH_REVISION = "9e318d16a203a3efae3420ea3f5700a8d7e3bec3"
-ARCHIVE_REVISION = "c30c14eb7bb7d56de477c8aaa3c1d6be9d10a320"
 BOOT_HASH = "a09a284778dee7a491b579dc4f8e9ca4c906174da1314582bab51afc8524cdfb"
 MEDIA = {
     "sbor2048.bin": "844919c089de8afad8f2adbf428a2013f780b2679f377e9506f834d03433dc51",
@@ -185,7 +182,7 @@ try {
     foreach (var (unit, name) in new[] { (0,"sbor2048.bin"), (7,"sbor2053.bin"),
         (5,"krab2063.bin"), (1,"svs2048.bin"), (2,"alt2048.bin") }) {
         string image = Path.Combine(media, name);
-        if (File.Exists(image)) io.AttachSimhDiskImage(unit, File.ReadAllBytes(image), false);
+        if (File.Exists(image)) io.AttachDiskImage(unit, File.ReadAllBytes(image), false);
     }
     io.CreateScratchDrum(0);
     io.CreateScratchDrum(1);
@@ -202,10 +199,10 @@ try {
     if (hardwareExecution) {
         core.UseHardwareExecution(hardwareConfiguration!);
         if (serialPeriod != 0) io.StartHardwareSerialClock();
-        if (timerPeriod != 0) io.StartHardwareTimer(configuration == MemoryConfiguration.Simh512K);
+        if (timerPeriod != 0) io.StartHardwareTimer(configuration == MemoryConfiguration.Extended512K);
     } else {
         if (serialPeriod != 0) io.StartSerialClock(serialPeriod);
-        if (timerPeriod != 0) io.StartTimer(timerPeriod, configuration == MemoryConfiguration.Simh512K);
+        if (timerPeriod != 0) io.StartTimer(timerPeriod, configuration == MemoryConfiguration.Extended512K);
     }
     core.Cpu.StartAt(fixture.RootElement.GetProperty("start_address").GetUInt32());
     core.StepTrace = (_, _) => {
@@ -497,7 +494,7 @@ def run_runtime_probe(runtime: pathlib.Path, fixture: pathlib.Path, media: pathl
 
 
 def form_word50(data: int, instruction: bool) -> int:
-    """Book control bits, not SIMH's abstract number/instruction markers."""
+    """Book control bits, not abstract number/instruction markers."""
     if not 0 <= data < 1 << 48:
         raise ValueError("Word exceeds 48 data bits")
     left = (data >> 24).bit_count() & 1
@@ -555,14 +552,15 @@ def parse_boot(text: str) -> dict:
             "words": list(words.values())}
 
 
-def download_verified(url: str, destination: pathlib.Path, expected: str) -> dict:
-    data = destination.read_bytes() if destination.exists() else urllib.request.urlopen(url, timeout=60).read()
+def verify_local_asset(destination: pathlib.Path, expected: str) -> dict:
+    if not destination.exists():
+        raise FileNotFoundError(
+            f"Missing pinned local asset: {destination}. Place the file there or pass --boot.")
+    data = destination.read_bytes()
     actual = hashlib.sha256(data).hexdigest()
     if actual != expected:
         raise ValueError(f"Pinned SHA256 mismatch for {destination.name}")
-    if not destination.exists():
-        destination.write_bytes(data)
-    return {"name": destination.name, "bytes": len(data), "sha256": actual, "url": url}
+    return {"name": destination.name, "bytes": len(data), "sha256": actual}
 
 
 def evaluate_gate(probe: dict) -> dict:
@@ -572,7 +570,7 @@ def evaluate_gate(probe: dict) -> dict:
     operator_output = probe.get("operator_output", "")
     checks = {
         "explicit_supported_memory": probe.get("physical_words") == 32768 or
-            (probe.get("physical_words") == 524288 and probe.get("memory_configuration") == "Simh512K"),
+            (probe.get("physical_words") == 524288 and probe.get("memory_configuration") == "Extended512K"),
         "hardware_dispatcher": probe.get("hardware_dispatcher") is True,
         "hosted_extracodes_disabled": probe.get("hosted_extracodes") is False,
         "operator_ready": isinstance(operator_output, str) and bool(re.search("ДATA[^\n]*\n", operator_output)),
@@ -610,7 +608,7 @@ def self_test() -> None:
     valid["hosted_extracodes"] = False
     valid["physical_words"] = 524288
     assert not evaluate_gate(valid)["passed"]
-    valid["memory_configuration"] = "Simh512K"
+    valid["memory_configuration"] = "Extended512K"
     assert evaluate_gate(valid)["passed"]
 
 
@@ -618,7 +616,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=pathlib.Path)
     parser.add_argument("--boot", type=pathlib.Path, help="Existing pinned boot_dispak.b6; hash is verified")
-    parser.add_argument("--download-media", action="store_true")
+    parser.add_argument("--include-all-media", action="store_true", help="Require and verify all pinned local media files in the output directory")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--probe-json", type=pathlib.Path,
                         help="Evaluate hardware runner evidence; schema in evaluate_gate()")
@@ -634,8 +632,8 @@ def main() -> int:
                         help="Functional serial clock period; 0 disables; terminal1/printer0 are connected")
     parser.add_argument("--submit-job", action="store_true",
                         help="Request FS8 input from the operator front panel after actual OS readiness")
-    parser.add_argument("--memory-configuration", choices=["Classical32K", "Simh512K"], default="Classical32K",
-                        help="Explicit geometry; Simh512K is an experimental reference contract")
+    parser.add_argument("--memory-configuration", choices=["Classical32K", "Extended512K"], default="Classical32K",
+                        help="Explicit geometry; Extended512K is an experimental compatibility contract")
     parser.add_argument("--speed", choices=["max", "original"], default="max")
     parser.add_argument("--light-probe", action="store_true", help="Skip per-instruction diagnostic snapshots")
     parser.add_argument("--progress", action="store_true", help="Print numeric progress every five million completed instructions")
@@ -657,25 +655,21 @@ def main() -> int:
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     boot = args.boot or output / "boot_dispak.b6"
-    boot_url = f"https://raw.githubusercontent.com/simh/simh/{SIMH_REVISION}/BESM6/boot_dispak.b6"
-    manifest = {"simh_revision": SIMH_REVISION, "archive_revision": ARCHIVE_REVISION,
-                "media_endianness": "little", "zone_words": 1032, "zone_service_words": 8,
+    manifest = {"media_endianness": "little", "zone_words": 1032, "zone_service_words": 8,
                 "physical_words": 32768 if args.memory_configuration == "Classical32K" else 524288,
                 "memory_configuration": args.memory_configuration, "os_32k_boot_confirmed": False,
                 "media_redistribution_license": "not established; do not include images in source control",
-                "assets": [download_verified(boot_url, boot, BOOT_HASH)]}
+                "assets": [verify_local_asset(boot, BOOT_HASH)]}
     fixture = parse_boot(boot.read_text(encoding="utf-8"))
     fixture["source_sha256"] = BOOT_HASH
     fixture_path = output / "boot-fixture.json"
     fixture_path.write_text(json.dumps(fixture, indent=2) + "\n", encoding="utf-8")
     for name, digest in SUPPORT_FILES.items():
-        if args.download_media or (output / name).exists():
-            url = f"https://raw.githubusercontent.com/simh/simh/{SIMH_REVISION}/BESM6/{name}"
-            manifest["assets"].append(download_verified(url, output / name, digest))
+        if args.include_all_media or (output / name).exists():
+            manifest["assets"].append(verify_local_asset(output / name, digest))
     for name, digest in MEDIA.items():
-        if args.download_media or (output / name).exists():
-            url = f"https://raw.githubusercontent.com/besm6/besm6.github.io/{ARCHIVE_REVISION}/download/disks/{name}"
-            manifest["assets"].append(download_verified(url, output / name, digest))
+        if args.include_all_media or (output / name).exists():
+            manifest["assets"].append(verify_local_asset(output / name, digest))
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     if args.write_machine_job:
         if not args.hardware_job:
@@ -683,7 +677,7 @@ def main() -> int:
         job_path = args.write_machine_job.resolve()
         job = json.loads(args.hardware_job.read_text(encoding="utf-8"))
         job["entryAddress"] = fixture["start_address"]
-        job["memoryConfiguration"] = "simh512k" if args.memory_configuration == "Simh512K" else "classical32k"
+        job["memoryConfiguration"] = "extended512k" if args.memory_configuration == "Extended512K" else "classical32k"
         job["memoryWords"] = [{key: word[key] for key in ["address", "raw50", "panel"]} for word in fixture["words"]]
         for name in [*MEDIA, "input.txt"]:
             if not (output / name).is_file():
@@ -696,7 +690,7 @@ def main() -> int:
             "scratchDisks": [{"unit": 6, "volume": 2052}], "scratchDrums": [0,1],
             "serialTerminals": [1], "printers": [0],
             "paperTapes": [{"reader": 0, "file": relative("input.txt"), "sha256": SUPPORT_FILES["input.txt"]}],
-            "startTimer": True, "includeSlowClock": args.memory_configuration == "Simh512K", "startSerialClock": True,
+            "startTimer": True, "includeSlowClock": args.memory_configuration == "Extended512K", "startSerialClock": True,
             "timerPeriodTicks": args.timer_period, "serialPeriodTicks": args.serial_period,
         }
         job_path.parent.mkdir(parents=True, exist_ok=True)

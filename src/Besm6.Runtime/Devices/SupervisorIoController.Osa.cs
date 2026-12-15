@@ -1,10 +1,10 @@
 namespace Besm6.Runtime;
 
 /// <summary>
-/// ES-EVM OSA adapter register model (SIMH besm6_osa.c). Disabled by default,
+/// ES-EVM OSA adapter register model (reference model). Disabled by default,
 /// matching the reference configuration: reads return 0 and writes are ignored.
 /// When enabled, only the documented registers exist and unknown accesses are
-/// guest faults (STOP_UNIMPLEMENTED in SIMH).
+/// guest faults (STOP_UNIMPLEMENTED in reference).
 /// </summary>
 public sealed partial class SupervisorIoController
 {
@@ -24,7 +24,7 @@ public sealed partial class SupervisorIoController
     public ulong OsaControl(int index) => _osaControl[index];
     public ulong OsaLastWrite(int register) => _osaLast[register];
 
-    /// <summary>Enable/disable and reset the OSA register block (SIMH osa_reset).</summary>
+    /// <summary>Enable/disable and reset the OSA register block (reference osa_reset).</summary>
     public void ConfigureOsa(bool enabled = true)
     {
         _osaEnabled = enabled;

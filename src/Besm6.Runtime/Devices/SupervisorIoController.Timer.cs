@@ -12,7 +12,7 @@ public sealed partial class SupervisorIoController
 
     public void StartTimer(ulong periodTicks) => StartTimer(periodTicks, includeSlowClock: false);
 
-    /// <summary>Optional selected-SIMH adapter: fast_clk at pinned revision
+    /// <summary>Optional selected-reference adapter: fast_clk at pinned revision
     /// 9e318d16a203a3efae3420ea3f5700a8d7e3bec3 raises GRP bit 10 every fourth pulse.
     /// This later undocumented addition is separate from the book configuration;
     /// periodTicks remains a functional scheduling delay, not hardware timing.</summary>

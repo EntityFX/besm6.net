@@ -7,11 +7,11 @@ namespace Besm6.Runtime;
 
 /// <summary>
 /// MG3..MG6 magnetic-tape controllers and the MG4 ES-5017 personality
-/// (SIMH besm6_mg.c). Units are numbered 0..31 as controller*8 + unit.
-/// Native tape records use SIMH standard tape format; BESM-6 zones are
+/// (reference model). Units are numbered 0..31 as controller*8 + unit.
+/// Native tape records use standard tape format; BESM-6 zones are
 /// 8+1024 50-bit words stored in 8-byte little-endian slots, while ES
 /// commands can use the 6-byte-per-word packed form. Transport records and
-/// status/error/format/timing semantics follow SIMH; physical gap/erase
+/// status/error/format/timing semantics follow reference; physical gap/erase
 /// modelling is limited to record/TMK files.
 /// </summary>
 public sealed partial class SupervisorIoController
@@ -48,10 +48,10 @@ public sealed partial class SupervisorIoController
     private readonly MgController[] _mgControllers = [new(0), new(1), new(2), new(3)];
     private readonly MgUnit[] _mgUnits = Enumerable.Range(0, 32).Select(_ => new MgUnit()).ToArray();
     private uint _mgFail;
-    private ulong _mgIoDelayTicks = 40_000; // SIMH MG_IO_DELAY = 40 ms.
-    private ulong _mgMoveDelayTicks = 20_000; // SIMH MG_MOVE_DELAY = 20 ms.
-    private ulong _mgGapDelayTicks = 2_000; // SIMH MG_GAP_DELAY = 2 ms.
-    private ulong _mgEraseDelayTicks = 50_000; // SIMH MG_ERASE_USEC = 50 ms.
+    private ulong _mgIoDelayTicks = 40_000; // reference MG_IO_DELAY = 40 ms.
+    private ulong _mgMoveDelayTicks = 20_000; // reference MG_MOVE_DELAY = 20 ms.
+    private ulong _mgGapDelayTicks = 2_000; // reference MG_GAP_DELAY = 2 ms.
+    private ulong _mgEraseDelayTicks = 50_000; // reference MG_ERASE_USEC = 50 ms.
 
     public int MgSelectedUnit => _mgControllers[1].Selected;
     public uint MgErrors => _mgFail;
@@ -66,7 +66,7 @@ public sealed partial class SupervisorIoController
         field = value;
     }
 
-    /// <summary>Select the MG4 ES-5017 personality (SIMH set mg4 es).</summary>
+    /// <summary>Select the MG4 ES-5017 personality (reference set mg4 es).</summary>
     public void ConfigureMgEs(bool es)
     {
         for (int unit = 8; unit < 16; unit++)
@@ -75,16 +75,16 @@ public sealed partial class SupervisorIoController
         _mgControllers[1].Es = es;
     }
 
-    /// <summary>Attach one native/ES tape unit (0..31 = controller*8+unit) from SIMH tape bytes.</summary>
-    public void AttachSimhTape(int unit, ReadOnlySpan<byte> bytes, bool readOnly = false)
+    /// <summary>Attach one native/ES tape unit (0..31 = controller*8+unit) from standard tape bytes.</summary>
+    public void AttachTapeImage(int unit, ReadOnlySpan<byte> bytes, bool readOnly = false)
     {
         if ((uint)unit >= 32) throw new ArgumentOutOfRangeException(nameof(unit));
-        var tape = new SimhTapeImage(bytes, readOnly);
+        var tape = new TapeRecordImage(bytes, readOnly);
         AttachMagneticTape(unit, tape, readOnly);
     }
 
-    /// <summary>Attach an already parsed SIMH tape image.</summary>
-    public void AttachMagneticTape(int unit, SimhTapeImage tape, bool readOnly = false)
+    /// <summary>Attach an already parsed standard tape image.</summary>
+    public void AttachMagneticTape(int unit, TapeRecordImage tape, bool readOnly = false)
     {
         if ((uint)unit >= 32) throw new ArgumentOutOfRangeException(nameof(unit));
         ArgumentNullException.ThrowIfNull(tape);
@@ -135,11 +135,11 @@ public sealed partial class SupervisorIoController
             throw new InvalidOperationException("Magnetic tape is not attached.");
         var result = new List<byte[]?>();
         // Re-serializing through ToBytes keeps the snapshot independent of the live position.
-        var parsed = new SimhTapeImage(tape.ToBytes());
+        var parsed = new TapeRecordImage(tape.ToBytes());
         while (true)
         {
             var status = parsed.ReadForward(out byte[]? record);
-            if (status == SimhTapeStatus.Eom) break;
+            if (status == TapeRecordStatus.Eom) break;
             result.Add(record);
         }
         return result;
@@ -176,13 +176,13 @@ public sealed partial class SupervisorIoController
         bool moving = (c.Status & (1u << c.LastMoving)) != 0;
         if (c.Format == 2)
         {
-            // SIMH mg_format case 2: erasure runoff after 50 ms; mode 1 only logs.
+            // reference mg_format case 2: erasure runoff after 50 ms; mode 1 only logs.
             if (state.Attached && moving)
                 ScheduleMg(unit, _mgEraseDelayTicks, () => MgEvent(unit));
             return;
         }
         if (c.Format != 3 || !state.Attached || !moving) return;
-        // SIMH mg_format case 3: cancel the timed movement, write the pending
+        // reference mg_format case 3: cancel the timed movement, write the pending
         // write exchange zone (or a zero synchrotrack), and self-sustain.
         CancelMgPending(unit);
         state.InIo = false;
@@ -196,7 +196,7 @@ public sealed partial class SupervisorIoController
         else if (state.Tape is not null)
         {
             var status = state.Tape.WriteRecord(new byte[MgZoneBytes]);
-            if (status != SimhTapeStatus.Ok) _mgFail |= c.MaskFail;
+            if (status != TapeRecordStatus.Ok) _mgFail |= c.MaskFail;
         }
         NotifyInterrupts();
     }
@@ -269,7 +269,7 @@ public sealed partial class SupervisorIoController
             else
             {
                 var status = state.Tape.ReadForward(out byte[]? record);
-                if (status == SimhTapeStatus.Ok && record is not null && record.Length == MgZoneBytes)
+                if (status == TapeRecordStatus.Ok && record is not null && record.Length == MgZoneBytes)
                     CopySystemData(unit >> 3, record);
                 ScheduleMg(unit, _mgMoveDelayTicks, () => MgEvent(unit));
             }
@@ -355,7 +355,7 @@ public sealed partial class SupervisorIoController
         if (state.Tape is null) return;
         var c = _mgControllers[unit >> 3];
         var status = state.Tape.ReadForward(out byte[]? record);
-        if (status != SimhTapeStatus.Ok || record is null || record.Length != MgZoneBytes)
+        if (status != TapeRecordStatus.Ok || record is null || record.Length != MgZoneBytes)
         {
             _mgFail |= c.MaskFail;
             NotifyInterrupts();
@@ -391,7 +391,7 @@ public sealed partial class SupervisorIoController
             WriteTapeWord(record, 8 + i, raw);
         }
         var status = state.Tape.WriteRecord(record);
-        if (status != SimhTapeStatus.Ok) _mgFail |= c.MaskFail;
+        if (status != TapeRecordStatus.Ok) _mgFail |= c.MaskFail;
         NotifyInterrupts();
     }
 
@@ -487,26 +487,26 @@ public sealed partial class SupervisorIoController
             NotifyInterrupts();
             return;
         }
-        SimhTapeStatus status = SimhTapeStatus.Ok;
+        TapeRecordStatus status = TapeRecordStatus.Ok;
         if ((op & EsFwd) != 0)
             status = state.Tape.SpaceForward();
         else if ((op & EsBack) != 0)
-            status = state.Tape.AtBot ? SimhTapeStatus.Bot : state.Tape.SpaceReverse();
+            status = state.Tape.AtBot ? TapeRecordStatus.Bot : state.Tape.SpaceReverse();
         else if ((op & EsGrpFwd) != 0)
         {
-            do status = state.Tape.SpaceForward(); while (status == SimhTapeStatus.Ok);
-            if (status == SimhTapeStatus.TapeMark) status = SimhTapeStatus.Ok;
+            do status = state.Tape.SpaceForward(); while (status == TapeRecordStatus.Ok);
+            if (status == TapeRecordStatus.TapeMark) status = TapeRecordStatus.Ok;
         }
         else if ((op & EsGrpBack) != 0)
         {
-            do status = state.Tape.AtBot ? SimhTapeStatus.Bot : state.Tape.SpaceReverse();
-            while (status == SimhTapeStatus.Ok);
-            if (status == SimhTapeStatus.TapeMark) status = SimhTapeStatus.Ok;
+            do status = state.Tape.AtBot ? TapeRecordStatus.Bot : state.Tape.SpaceReverse();
+            while (status == TapeRecordStatus.Ok);
+            if (status == TapeRecordStatus.TapeMark) status = TapeRecordStatus.Ok;
         }
         else if ((op & EsWtm) != 0)
-            status = state.ReadOnly ? SimhTapeStatus.WriteProtected : state.Tape.WriteTapeMark();
-        if (status == SimhTapeStatus.TapeMark) c.EsError |= EsErrTmk;
-        else if (status != SimhTapeStatus.Ok && status != SimhTapeStatus.Bot)
+            status = state.ReadOnly ? TapeRecordStatus.WriteProtected : state.Tape.WriteTapeMark();
+        if (status == TapeRecordStatus.TapeMark) c.EsError |= EsErrTmk;
+        else if (status != TapeRecordStatus.Ok && status != TapeRecordStatus.Bot)
         {
             c.EsError |= EsErrCrc;
             _mgFail |= c.MaskFail;
@@ -560,7 +560,7 @@ public sealed partial class SupervisorIoController
             c.EsCount = 1024;
         }
         var status = state.Tape.WriteRecord(record);
-        if (status != SimhTapeStatus.Ok)
+        if (status != TapeRecordStatus.Ok)
         {
             c.EsError |= EsErrCrc;
             _mgFail |= c.MaskFail;
@@ -576,7 +576,7 @@ public sealed partial class SupervisorIoController
         uint command = state.Cmd;
         int address = EsMemory(command);
         var status = state.Tape.ReadForward(out byte[]? record);
-        if (status == SimhTapeStatus.TapeMark)
+        if (status == TapeRecordStatus.TapeMark)
         {
             c.EsError |= EsErrTmk;
             return;
@@ -679,7 +679,7 @@ public sealed partial class SupervisorIoController
     {
         public bool Attached;
         public bool ReadOnly;
-        public SimhTapeImage? Tape;
+        public TapeRecordImage? Tape;
         public uint Cmd;
         public bool InIo;
         public uint EsOp;

@@ -1,17 +1,17 @@
 namespace Besm6.Runtime;
 
-/// <summary>CalComp plotter (CLC, SIMH besm6_clc.c) register and PRP contract.</summary>
+/// <summary>CalComp plotter (CLC, reference model) register and PRP contract.</summary>
 public sealed partial class SupervisorIoController
 {
     private const uint PlotterPrpBit = 1U << 7; // PRP_PLOTTER (0o200)
     private bool _plotterAttached;
     private IoEventToken? _plotterPending;
-    private ulong _plotterTicks = 1_000; // SIMH CLC_RATE = 1 ms.
+    private ulong _plotterTicks = 1_000; // reference CLC_RATE = 1 ms.
 
-    /// <summary>One plotter movement/output word (SIMH clc_output/clc_move).</summary>
+    /// <summary>One plotter movement/output word (reference clc_output/clc_move).</summary>
     public event Action<bool, ulong>? PlotterOutput;
 
-    /// <summary>Pending plotter ready delay in functional ticks (SIMH CLC_RATE 1 ms).</summary>
+    /// <summary>Pending plotter ready delay in functional ticks (reference CLC_RATE 1 ms).</summary>
     public ulong PlotterTicks
     {
         get => _plotterTicks;
@@ -20,7 +20,7 @@ public sealed partial class SupervisorIoController
 
     public bool PlotterAttached => _plotterAttached;
 
-    /// <summary>Attach/detach the single CalComp plotter (SIMH clc_attach/detach/reset).</summary>
+    /// <summary>Attach/detach the single CalComp plotter (reference clc_attach/detach/reset).</summary>
     public void ConfigurePlotter(bool attached = true)
     {
         if (_plotterPending is IoEventToken token) CancelIo(token);
@@ -56,7 +56,7 @@ public sealed partial class SupervisorIoController
         return true;
     }
 
-    /// <summary>033 034: SIMH clc_unmasked when the plotter mask bit is newly opened.</summary>
+    /// <summary>033 034: reference clc_unmasked when the plotter mask bit is newly opened.</summary>
     private void PlotterUnmasked()
     {
         if (_plotterAttached && _plotterPending is null) _peripheral |= PlotterPrpBit;

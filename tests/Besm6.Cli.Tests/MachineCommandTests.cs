@@ -90,7 +90,7 @@ public sealed class MachineCommandTests
     public void DetailedStateUsesNineBitPageRegistersFor512K()
     {
         var job = Job();
-        job.MemoryConfiguration = "simh512k";
+        job.MemoryConfiguration = "extended512k";
         var result = Run(job, "--machine-state");
         Assert.AreEqual(0, result.Code, result.Error);
         using var json = JsonDocument.Parse(result.Output);
@@ -161,7 +161,7 @@ public sealed class MachineCommandTests
         var duplicate = Job(); duplicate.MemoryWords.Add(duplicate.MemoryWords[0]); Assert.AreEqual(1, Run(duplicate).Code);
         var bounds = Job(); bounds.MemoryWords[0].Address = 32768; Assert.AreEqual(1, Run(bounds).Code);
         var controls = Job(); controls.MemoryWords[0].Raw50 = 1UL << 50; Assert.AreEqual(1, Run(controls).Code);
-        var expanded = Job("hardware"); expanded.MemoryConfiguration = "simh512k"; Assert.AreEqual(1, Run(expanded).Code);
+        var expanded = Job("hardware"); expanded.MemoryConfiguration = "extended512k"; Assert.AreEqual(1, Run(expanded).Code);
         expanded.Timing!.Banking = "logicalLowThreeBits"; var success = Run(expanded); Assert.AreEqual(0, success.Code, success.Error);
     }
 

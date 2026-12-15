@@ -32,7 +32,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
 
         io.AttachPaperTape(0, new byte[] { 17, 29 });
         Assert.AreNotEqual(0UL, io.ReadDevice(2073).Value & (1UL << 15));
-        // SIMH fs_control default logs unknown commands and changes no state.
+        // reference fs_control default logs unknown commands and changes no state.
         foreach (uint unknown in new uint[] { 1, 2, 3, 6, 7 })
             io.WriteDevice(8, new(unknown));
         scheduler.AdvanceTo(500);
@@ -51,17 +51,17 @@ public sealed class SupervisorIoPeripheralConformanceTests
         io.WriteDevice(8, new(5));
         scheduler.AdvanceTo(580);
         Assert.AreEqual(0UL, io.ReadDevice(2060).Value); // EOF tail row
-        io.WriteDevice(8, new(5)); // next feed detaches (SIMH fs_control TAIL)
+        io.WriteDevice(8, new(5)); // next feed detaches (reference fs_control TAIL)
         Assert.AreEqual(0UL, io.ReadDevice(2073).Value & (1UL << 15));
     }
 
     [TestMethod]
-    public void PaperTapePunchFollowsSimhReadyPrpAndByteContracts()
+    public void PaperTapePunchFollowsReferenceReadyPrpAndByteContracts()
     {
         var (_, scheduler, io) = Create();
         var output = new List<(int Unit, byte Value)>();
         io.PaperTapePunched += (unit, value) => output.Add((unit, value));
-        // SIMH pl_reset clears PL1/PL2_READY; an unattached punch is not ready and ignores writes.
+        // reference pl_reset clears PL1/PL2_READY; an unattached punch is not ready and ignores writes.
         Assert.AreEqual(0UL, io.ReadDevice(2114).Value & ((1UL << 11) | (1UL << 10)));
         io.WriteDevice(120, new(0x41));
         Assert.AreEqual(0, output.Count);
@@ -71,12 +71,12 @@ public sealed class SupervisorIoPeripheralConformanceTests
         Assert.AreNotEqual(0UL, io.ReadDevice(2114).Value & (1UL << 11));
         Assert.AreEqual(0UL, io.ReadDevice(2114).Value & (1UL << 10));
         io.PaperPunchTicks = 50;
-        io.WriteDevice(120, new(0x141)); // PL80 gets the low 8 bits (0x41, SIMH BITS(8))
+        io.WriteDevice(120, new(0x141)); // PL80 gets the low 8 bits (0x41, reference BITS(8))
         Assert.AreEqual(1, output.Count);
         Assert.AreEqual((0, (byte)0x41), output[0]);
         Assert.AreEqual(0UL, io.ReadDevice(2114).Value & (1UL << 11));
         Assert.AreEqual(0U, io.PeripheralInterrupts & (1U << 15)); // PRP_PTAPE1_PUNCH cleared
-        io.WriteDevice(120, new(0x42)); // still busy: ignored by SIMH pl_control
+        io.WriteDevice(120, new(0x42)); // still busy: ignored by reference pl_control
         Assert.AreEqual(1, output.Count);
         scheduler.AdvanceTo(49);
         Assert.AreEqual(0UL, io.ReadDevice(2114).Value & (1UL << 11));
@@ -97,7 +97,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
     }
 
     [TestMethod]
-    public void CardPunchMatchesSimhReadyPrpPhasesAndOutOfTurnReads()
+    public void CardPunchMatchesReferenceReadyPrpPhasesAndOutOfTurnReads()
     {
         var (_, scheduler, io) = Create();
         var cards = new List<(int Unit, PunchCardImage Card)>();
@@ -133,7 +133,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
         Assert.AreEqual(0U, io.PeripheralInterrupts & (1U << 17));
         scheduler.AdvanceTo(1000 + 300 + 100 + 200); // CHECK line 0
         Assert.AreNotEqual(0U, io.PeripheralInterrupts & (1U << 19));
-        // pi_read returns the previous FIFO slot (cur+2)%3 in SIMH, not the current card.
+        // pi_read returns the previous FIFO slot (cur+2)%3 in reference, not the current card.
         Assert.AreEqual(0xFFFFFUL, io.ReadDevice(2160).Value);
         io.WriteDevice(112, new(0x11111)); // out-of-turn write during CHECK is ignored
 
@@ -146,7 +146,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
         // Complete one full 12-line card: 36 phases; it enters PAUSE after PI_LAST.
         io.WriteDevice(108, new(1));
         ulong start = 10_000;
-        // Drive exact SIMH delays: STRIKE schedules ticks/3=100, MOVE 2*ticks/3=200,
+        // Drive exact reference delays: STRIKE schedules ticks/3=100, MOVE 2*ticks/3=200,
         // CHECK ticks=300. IDLE->STRIKE takes the full rate (300).
         ulong t = start + 300; // STRIKE0
         for (int state = 0; state < 35; state++) // states 0..34 -> states 1..35
@@ -194,7 +194,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
     }
 
     [TestMethod]
-    public void PlotterRegisterMoveStatusAndMaskMatchSimh()
+    public void PlotterRegisterMoveStatusAndMaskMatchReference()
     {
         var (_, scheduler, io) = Create();
         var output = new List<(bool Move, ulong Value)>();
@@ -231,7 +231,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
     }
 
     [TestMethod]
-    public void OsaRegisterModelMatchesSimhEnabledAndDisabledContracts()
+    public void OsaRegisterModelMatchesReferenceEnabledAndDisabledContracts()
     {
         var (_, _, io) = Create();
         // Disabled by default: all reads 0, all writes ignored without faults.
@@ -271,7 +271,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
     }
 
     [TestMethod]
-    public void MagneticTapeRegistersMatchSimhAbsentControllerSemantics()
+    public void MagneticTapeRegistersMatchReferenceAbsentControllerSemantics()
     {
         var (_, _, io) = Create();
         for (uint port = 2115; port <= 2118; port++)
@@ -313,7 +313,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
     }
 
     [TestMethod]
-    public void DksRegisterModelStatusChannelMemoryAndDoorbellMatchSimh()
+    public void DksRegisterModelStatusChannelMemoryAndDoorbellMatchReference()
     {
         var (_, scheduler, io) = Create();
         Assert.IsFalse(io.DksEnabled);
@@ -349,7 +349,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
         io.ConfigureExt32(false);
         io.ConfigureDks(true);
         // Short-format EXT (032 octal): bit 18 is the 070000 address extension and
-        // selects dks_write in SIMH; without it the instruction performs dks_read.
+        // selects dks_write in reference; without it the instruction performs dks_read.
         uint writeHalf = (1u << 18) | ((uint)Opcode.Ext << 12);
         uint readHalf = (uint)Opcode.Ext << 12;
         ulong word = ((ulong)writeHalf << 24) | readHalf;
@@ -365,7 +365,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
     }
 
     [TestMethod]
-    public void SerialClockUsesSimh300HzModelCadenceAndInputEnablesMask()
+    public void SerialClockUsesReference300HzModelCadenceAndInputEnablesMask()
     {
         ulong serialPeriod = NativeOsBootSession.DefaultSerialPeriodTicks;
         Assert.AreEqual(26_664UL, serialPeriod);
@@ -378,7 +378,7 @@ public sealed class SupervisorIoPeripheralConformanceTests
         Assert.AreEqual(0UL, io.ExternalInterrupts & SupervisorIoController.SerialInterrupt);
         Assert.AreEqual(0UL, io.ExternalInterruptMask);
         scheduler.AdvanceTo(26_664);
-        // SIMH vt_clk sets GRP |= MGRP & GRP_SERIAL and vt_receive sets MGRP |= GRP_SERIAL.
+        // reference vt_clk sets GRP |= MGRP & GRP_SERIAL and vt_receive sets MGRP |= GRP_SERIAL.
         Assert.AreEqual(SupervisorIoController.SerialInterrupt, io.ExternalInterruptMask);
         Assert.AreNotEqual(0UL, io.ExternalInterrupts & SupervisorIoController.SerialInterrupt);
         Assert.AreNotEqual(0UL, io.ExternalInterrupts & SupervisorIoController.SerialInputStart);

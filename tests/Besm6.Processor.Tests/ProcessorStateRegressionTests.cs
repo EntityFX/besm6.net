@@ -42,8 +42,8 @@ namespace Besm6.Tests
 
         /// <summary>
         /// Полная таблица «инструкция → итоговый R-режим» для ВСЕХ
-        /// mode-changing инструкций (референс: set_logical/set_additive/set_multiplicative
-        /// в ref/processor.cpp). Старт в режиме, ОТЛИЧНОМ от ожидаемого: итог обязан
+        /// mode-changing инструкций (set_logical/set_additive/set_multiplicative).
+        /// Старт в режиме, ОТЛИЧНОМ от ожидаемого: итог обязан
         /// измениться именно инструкцией. счмр (031) исключён — её режим условный
         /// (зависит от входящего режима).
         /// </summary>

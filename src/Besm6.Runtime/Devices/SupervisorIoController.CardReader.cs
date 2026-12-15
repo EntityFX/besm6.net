@@ -3,7 +3,7 @@ using Besm6.Runtime.Devices;
 namespace Besm6.Runtime;
 
 /// <summary>
-/// Two VU card readers, following BESM6/besm6_vu.c: a control word on
+/// Two VU card readers, following reference model: a control word on
 /// 033 0150/0151, two columns per GRP sync on 04150/04154, READY2 bits on
 /// 04102 and the wired PRP end-of-card bits. A deck is a text file in which
 /// each line is a card (UPP, up to 120 characters); six backquotes form the
@@ -50,7 +50,7 @@ public sealed partial class SupervisorIoController
         state.State = VuState.Idle;
         state.Next = VuState.Idle;
         state.Held = false;
-        // An attached reader is ready and has a deck in the hopper (SIMH vu_attach).
+        // An attached reader is ready and has a deck in the hopper (reference vu_attach).
         _ready2 &= ~(Vu1NotReady >> (reader * 4));
         _ready2 |= Vu1Feed >> (reader * 4);
         CardDeckAttached?.Invoke(reader, state.Cards.Count);
@@ -82,7 +82,7 @@ public sealed partial class SupervisorIoController
     private static ushort[] BuildCard(string line)
     {
         var text = line.Length > 120 ? line[..120] : line;
-        // SIMH unicode_to_gost maps ASCII ' to GOST 033 (right single quote).
+        // reference unicode_to_gost maps ASCII ' to GOST 033 (right single quote).
         text = text.Replace('\'', '\u2019');
         var card = PunchCardCodec.Encode(text, PunchCardEncoding.Upp);
         var image = new ushort[PunchCardImage.Columns];

@@ -52,7 +52,7 @@ def cases():
 
 def deck(name, body):
     # FORTRAN-GDR rejects literal constants in PRINT lists. Use implicit INTEGER
-    # temporaries without changing the algorithm or requiring a SIMH-only fork.
+    # temporaries without changing the algorithm or requiring a reference-only fork.
     portable = []
     for line in body.strip(chr(10)).splitlines():
         match = re.match(r"(\s*print\s+\d+,)(.*)", line, re.I)

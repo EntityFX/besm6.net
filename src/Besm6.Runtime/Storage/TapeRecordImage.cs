@@ -2,8 +2,8 @@ using System.Buffers.Binary;
 
 namespace Besm6.Runtime.Storage;
 
-/// <summary>Result codes mirroring SIMH sim_tape.c MTSE_* for the subset used by BESM MG/ES.</summary>
-public enum SimhTapeStatus
+/// <summary>Result codes mirroring reference standard tape format MTSE_* for the subset used by BESM MG/ES.</summary>
+public enum TapeRecordStatus
 {
     Ok = 0,
     TapeMark,
@@ -14,12 +14,12 @@ public enum SimhTapeStatus
 }
 
 /// <summary>
-/// In-memory SIMH standard tape image (4-byte little-endian record length,
+/// In-memory reference standard tape image (4-byte little-endian record length,
 /// even-padded data, trailing length; a zero length is a tape mark).
 /// Records are stored as data byte arrays or <c>null</c> tape marks; rewinding
-/// and forward/reverse positioning follow sim_tape_rdrecf/sprecf/sprecr.
+/// and forward/reverse positioning follow documented tape record positioning.
 /// </summary>
-public sealed class SimhTapeImage
+public sealed class TapeRecordImage
 {
     private const uint TapeMarkLength = 0;
     private const uint EndOfMedium = 0xFFFFFFFF;
@@ -36,7 +36,7 @@ public sealed class SimhTapeImage
     public int RecordCount => _records.Count;
     public bool AtBot => _position == 0;
 
-    public SimhTapeImage(ReadOnlySpan<byte> bytes, bool readOnly = false)
+    public TapeRecordImage(ReadOnlySpan<byte> bytes, bool readOnly = false)
     {
         ReadOnly = readOnly;
         int offset = 0;
@@ -60,24 +60,24 @@ public sealed class SimhTapeImage
             }
             uint length = rawLength & ~ErrorFlag;
             if (length > MaxRecordLength)
-                throw new ArgumentException("SIMH tape record length is out of range.", nameof(bytes));
+                throw new ArgumentException("Tape record length is out of range.", nameof(bytes));
             int padded = (int)((length + 1) & ~1u);
             if (offset + padded + 4 > bytes.Length)
-                throw new ArgumentException("Truncated SIMH tape record.", nameof(bytes));
+                throw new ArgumentException("Truncated tape record.", nameof(bytes));
             _records.Add(bytes.Slice(offset, (int)length).ToArray());
             offset += padded;
             uint trailing = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(offset, 4));
             if ((trailing & ~ErrorFlag) != length)
-                throw new ArgumentException("SIMH tape trailing record length does not match.", nameof(bytes));
+                throw new ArgumentException("Tape trailing record length does not match.", nameof(bytes));
             offset += 4;
         }
         if (offset != bytes.Length)
-            throw new ArgumentException("Truncated SIMH tape record length.", nameof(bytes));
+            throw new ArgumentException("Truncated standard tape record length.", nameof(bytes));
     }
 
-    public static SimhTapeImage FromRecords(IEnumerable<byte[]?> records, bool readOnly = false)
+    public static TapeRecordImage FromRecords(IEnumerable<byte[]?> records, bool readOnly = false)
     {
-        var tape = new SimhTapeImage(ReadOnlySpan<byte>.Empty, readOnly);
+        var tape = new TapeRecordImage(ReadOnlySpan<byte>.Empty, readOnly);
         foreach (var record in records)
             tape._records.Add(record is null ? null : (byte[])record.Clone());
         return tape;
@@ -85,50 +85,50 @@ public sealed class SimhTapeImage
 
     public void Rewind() => _position = 0;
 
-    public SimhTapeStatus ReadForward(out byte[]? data)
+    public TapeRecordStatus ReadForward(out byte[]? data)
     {
         data = null;
-        if (_position >= _records.Count) return SimhTapeStatus.Eom;
+        if (_position >= _records.Count) return TapeRecordStatus.Eom;
         byte[]? record = _records[_position++];
-        if (record is null) return SimhTapeStatus.TapeMark;
+        if (record is null) return TapeRecordStatus.TapeMark;
         data = (byte[])record.Clone();
-        return SimhTapeStatus.Ok;
+        return TapeRecordStatus.Ok;
     }
 
-    public SimhTapeStatus SpaceForward()
+    public TapeRecordStatus SpaceForward()
     {
-        if (_position >= _records.Count) return SimhTapeStatus.Eom;
+        if (_position >= _records.Count) return TapeRecordStatus.Eom;
         byte[]? record = _records[_position++];
-        return record is null ? SimhTapeStatus.TapeMark : SimhTapeStatus.Ok;
+        return record is null ? TapeRecordStatus.TapeMark : TapeRecordStatus.Ok;
     }
 
-    public SimhTapeStatus SpaceReverse()
+    public TapeRecordStatus SpaceReverse()
     {
-        if (_position == 0) return SimhTapeStatus.Bot;
+        if (_position == 0) return TapeRecordStatus.Bot;
         _position--;
-        return _records[_position] is null ? SimhTapeStatus.TapeMark : SimhTapeStatus.Ok;
+        return _records[_position] is null ? TapeRecordStatus.TapeMark : TapeRecordStatus.Ok;
     }
 
-    public SimhTapeStatus WriteRecord(ReadOnlySpan<byte> data)
+    public TapeRecordStatus WriteRecord(ReadOnlySpan<byte> data)
     {
-        if (ReadOnly) return SimhTapeStatus.WriteProtected;
+        if (ReadOnly) return TapeRecordStatus.WriteProtected;
         byte[] record = data.ToArray();
         if (_position < _records.Count) _records[_position] = record;
         else _records.Add(record);
         _position++;
-        return SimhTapeStatus.Ok;
+        return TapeRecordStatus.Ok;
     }
 
-    public SimhTapeStatus WriteTapeMark()
+    public TapeRecordStatus WriteTapeMark()
     {
-        if (ReadOnly) return SimhTapeStatus.WriteProtected;
+        if (ReadOnly) return TapeRecordStatus.WriteProtected;
         if (_position < _records.Count) _records[_position] = null;
         else _records.Add(null);
         _position++;
-        return SimhTapeStatus.Ok;
+        return TapeRecordStatus.Ok;
     }
 
-    /// <summary>Serialize the current record list in SIMH standard tape format.</summary>
+    /// <summary>Serialize the current record list in standard tape format.</summary>
     public byte[] ToBytes()
     {
         int size = 0;

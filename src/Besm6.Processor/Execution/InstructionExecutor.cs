@@ -83,7 +83,7 @@ namespace Besm6.Core
             _state.K = ArchitectureConstants.NormalizeAddress(_state.K);
 
             ulong rawWord = transferredWord is { } transfer ? _memory.AcceptTransferredFetch(_state.K, transfer) : _memory.MemFetch(_state.K, _state.IsRightHalf);
-            // SIMH cpu_one_inst mmu_prefetch: two words ahead after a right half,
+            // reference cpu_one_inst mmu_prefetch: two words ahead after a right half,
             // next word after a left half, before executing the current instruction.
             if (transferredWord is null)
                 _memory.PrefetchInstruction(ArchitectureConstants.NormalizeAddress(
@@ -307,7 +307,7 @@ namespace Besm6.Core
             {
                 if (frame.UpdateModificationRegister)
                 {
-                    // SIMH next_mod: a nonzero value installs M[MOD] and MOD_RK;
+                    // reference next_mod: a nonzero value installs M[MOD] and MOD_RK;
                     // a zero value clears MOD_RK without touching M[MOD].
                     if (frame.NextC != 0)
                     {

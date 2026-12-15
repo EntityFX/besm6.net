@@ -27,7 +27,7 @@ public sealed class MachineDeviceConfiguration
     public List<int> EsPrinters { get; set; } = new();
     /// <summary>
     /// Parallel operator-console terminal: "vidi" (Videoton-340, the state that
-    /// SIMH <c>attach ttyN console</c> selects, and the reference card-run.ini
+    /// reference <c>attach ttyN console</c> selects, and the reference card-run.ini
     /// line) or "consul" (plain Consul-254). Defaults to the reference VIDI line.
     /// </summary>
     public string ConsoleTerminal { get; set; } = "vidi";
@@ -60,7 +60,7 @@ public sealed class MachineDeviceConfiguration
                 throw new ArgumentException("Disk units must be unique and within 0..15.");
             var bytes = ReadAsset(directory, disk.File, disk.Sha256);
             if (bytes.Length == 0 || bytes.Length % (SupervisorIoController.ZoneWords * 8) != 0)
-                throw new ArgumentException("Invalid SIMH disk image length.");
+                throw new ArgumentException("Invalid disk image length.");
             disks.Add((disk.Unit, bytes, disk.ReadOnly));
         }
         foreach (var disk in ScratchDisks)
@@ -93,7 +93,7 @@ public sealed class MachineDeviceConfiguration
         ulong timerPeriod = TimerPeriodTicks, serialPeriod = SerialPeriodTicks;
         return io =>
         {
-            foreach (var disk in disks) io.AttachSimhDiskImage(disk.Unit, disk.Bytes, disk.ReadOnly);
+            foreach (var disk in disks) io.AttachDiskImage(disk.Unit, disk.Bytes, disk.ReadOnly);
             foreach (var disk in scratch) io.CreateScratchDisk(disk.Unit, disk.Volume);
             foreach (int drum in drums) io.CreateScratchDrum(drum);
             AttachResolved(io, media);
@@ -211,14 +211,14 @@ public sealed class MachineDeviceConfiguration
                     if (item.Unit is < 0 or > 1)
                         throw new ArgumentOutOfRangeException(nameof(item.Unit),
                             "Native drum controllers are 0 and 1 (033 1/033 2).");
-                    io.AttachSimhDrumImage(item.Unit, entry.Bytes, item.ReadOnly, item.AllowUnwritten);
+                    io.AttachDrumImage(item.Unit, entry.Bytes, item.ReadOnly, item.AllowUnwritten);
                     int words = io.SnapshotDrum(item.Unit).Length;
                     attached[(entry.Kind, item.Unit)] = (true, words, null);
                     result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, true, null, words));
                 }
                 else if (entry.Kind == "disk")
                 {
-                    io.AttachSimhDiskImage(item.Unit, entry.Bytes, item.ReadOnly, item.AllowUnwritten);
+                    io.AttachDiskImage(item.Unit, entry.Bytes, item.ReadOnly, item.AllowUnwritten);
                     int words = io.SnapshotDisk(item.Unit).Length;
                     attached[(entry.Kind, item.Unit)] = (true, words, null);
                     result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, true, null, words));
@@ -237,7 +237,7 @@ public sealed class MachineDeviceConfiguration
                     if (item.Unit is < 0 or > 31)
                         throw new ArgumentOutOfRangeException(nameof(item.Unit),
                             "Native MG tape units are 0..31 (controller*8+unit).");
-                    io.AttachSimhTape(item.Unit, entry.Bytes, item.ReadOnly);
+                    io.AttachTapeImage(item.Unit, entry.Bytes, item.ReadOnly);
                     attached[(entry.Kind, item.Unit)] = (true, 0, null);
                     result.Add(new(item.Role, entry.Kind, item.Unit, item.VolumeId, true, null, 0));
                 }
@@ -316,7 +316,7 @@ public sealed class MachineMediaAttachment
     public string File { get; set; } = "";
     public string Sha256 { get; set; } = "";
     public bool ReadOnly { get; set; } = true;
-    /// <summary>Accept raw-zero (SIMH parity class 0) slots in pristine images.</summary>
+    /// <summary>Accept raw-zero (parity class 0) slots in pristine images.</summary>
     public bool AllowUnwritten { get; set; }
 }
 

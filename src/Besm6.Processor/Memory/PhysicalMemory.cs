@@ -7,7 +7,7 @@ namespace Besm6.Processor.Memory;
 /// <summary>
 /// MRAM storage: МОЗУ — магнитное оперативное запоминающее устройство.
 /// Default 32K follows TO-8 §4.1, §4.5–4.8;
-/// the explicit SIMH configuration supplies expanded capacity only.
+/// the explicit reference configuration supplies expanded capacity only.
 /// Deliberately not IMemory: command fetch and operand access have different control.
 /// CPU adapters provide separate buffer/addressing policies; this storage has no timing.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class PhysicalMemory
         {
             MemoryConfiguration.Classical32K => ArchitectureConstants.WordCount,
             MemoryConfiguration.Dubna128K => 128 * 1024,
-            MemoryConfiguration.Simh512K => 512 * 1024,
+            MemoryConfiguration.Extended512K => 512 * 1024,
             _ => throw new ArgumentOutOfRangeException(nameof(configuration))
         };
         Configuration = configuration;

@@ -58,24 +58,24 @@ public sealed partial class SupervisorIoController
     }
 
     /// <summary>
-    /// SIMH images use little-endian 64-bit slots with semantic tags 1 (command)
+    /// Disk images use little-endian 64-bit slots with semantic tags 1 (command)
     /// and 2 (number), not physical parity. Compute real control bits per payload.
     /// Untagged/invalid slots are rejected rather than guessed to be command words.
     /// </summary>
-    public void AttachSimhDiskImage(int unit, ReadOnlySpan<byte> bytes, bool readOnly = true,
+    public void AttachDiskImage(int unit, ReadOnlySpan<byte> bytes, bool readOnly = true,
         bool allowZeroParityClass = false)
     {
         if (bytes.Length == 0 || bytes.Length % (ZoneWords * 8) != 0)
-            throw new ArgumentException("Invalid SIMH disk image length.", nameof(bytes));
+            throw new ArgumentException("Invalid disk image length.", nameof(bytes));
         var words = new MemoryWord50[bytes.Length / 8];
         for (int i = 0; i < words.Length; i++)
         {
             ulong value = BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice(i * 8, 8));
             ulong tag = value >> 48;
             if (tag is not (1 or 2) && !(allowZeroParityClass && tag == 0))
-                throw new ArgumentException($"Unsupported SIMH parity class at word {i}.", nameof(bytes));
-            // SIMH semantic parity classes: only class 1 is an instruction word
-            // (IS_INSN); SIMH runs with NOCHECK by default, so class 0/2 words
+                throw new ArgumentException($"Unsupported parity class at word {i}.", nameof(bytes));
+            // Semantic parity classes: only class 1 is an instruction word
+            // (IS_INSN); reference runs with NOCHECK by default, so class 0/2 words
             // remain readable operands while failing instruction control.
             bool commandClass = tag == 1;
             words[i] = MemoryWord50.Form(new(value), !commandClass, !commandClass);
@@ -90,10 +90,10 @@ public sealed partial class SupervisorIoController
     }
 
     /// <summary>
-    /// Explicit host formatter matching SIMH besm6_disk.c disk_attach(-n), revision
+    /// Explicit host formatter matching reference model disk_attach(-n), revision
     /// 9e318d16: 1015 zones; two four-word track headers, volume/key mark and numeric
     /// zero data. Control bits are recomputed from the final payload rather than
-    /// copying SIMH's semantic parity class. This does not implement guest FORMAT.
+    /// copying reference's semantic parity class. This does not implement guest FORMAT.
     /// </summary>
     public void CreateScratchDisk(int unit, int volume = 2052)
     {
@@ -123,24 +123,24 @@ public sealed partial class SupervisorIoController
     }
 
     /// <summary>
-    /// Attach a raw SIMH drum image (256 zones, eight service words plus 1024
+    /// Attach a raw reference drum image (256 zones, eight service words plus 1024
     /// data words per zone, little-endian 64-bit slots with parity class 1/2).
     /// </summary>
-    public void AttachSimhDrumImage(int controller, ReadOnlySpan<byte> bytes, bool readOnly = false,
+    public void AttachDrumImage(int controller, ReadOnlySpan<byte> bytes, bool readOnly = false,
         bool allowZeroParityClass = false)
     {
         ValidateDrum(controller);
         if (bytes.Length == 0 || bytes.Length != 256 * ZoneWords * 8)
-            throw new ArgumentException("A drum image must contain exactly 256 SIMH zones.", nameof(bytes));
+            throw new ArgumentException("A drum image must contain exactly 256 zones.", nameof(bytes));
         var words = new MemoryWord50[bytes.Length / 8];
         for (int i = 0; i < words.Length; i++)
         {
             ulong value = BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice(i * 8, 8));
             ulong tag = value >> 48;
             if (tag is not (1 or 2) && !(allowZeroParityClass && tag == 0))
-                throw new ArgumentException($"Unsupported SIMH parity class at word {i}.", nameof(bytes));
-            // SIMH semantic parity classes: only class 1 is an instruction word
-            // (IS_INSN); SIMH runs with NOCHECK by default, so class 0/2 words
+                throw new ArgumentException($"Unsupported parity class at word {i}.", nameof(bytes));
+            // Semantic parity classes: only class 1 is an instruction word
+            // (IS_INSN); reference runs with NOCHECK by default, so class 0/2 words
             // remain readable operands while failing instruction control.
             bool commandClass = tag == 1;
             words[i] = MemoryWord50.Form(new(value), !commandClass, !commandClass);
@@ -174,7 +174,7 @@ public sealed partial class SupervisorIoController
             throw new ArgumentOutOfRangeException(nameof(command), "The selected memory configuration cannot address this DMA range.");
         channel.Command = command;
         channel.Memory = address;
-        channel.Format = false; // SIMH disk_io clears the format flag on every KUS word.
+        channel.Format = false; // the disk controller clears the format flag on every KUS word.
         _diskErrors &= ~FailureMask(index);
         _interrupts &= ~ReadyMask(index);
         DiskCommand?.Invoke(index, command);
@@ -200,7 +200,7 @@ public sealed partial class SupervisorIoController
                 channel.Unit = -1;
                 return;
             }
-            // SIMH unit numbering is controller*32 + group*8 + selected bit.
+            // reference unit numbering is controller*32 + group*8 + selected bit.
             channel.Unit = index * 32 + channel.Group * 8 + BitOperations.Log2(mask);
             DiskUnitSelected?.Invoke(index, channel.Unit);
             if (SelectedDisk(channel) is null) _diskErrors |= FailureMask(index);
@@ -208,7 +208,7 @@ public sealed partial class SupervisorIoController
         }
         else if ((command & 0x100) != 0)
         {
-            // SIMH BBIT(9) group selection: 0o1400..0o1403 also latches the
+            // reference BBIT(9) group selection: 0o1400..0o1403 also latches the
             // group and deselects the current unit; any value raises GRP.
             if ((command & 0x3FC) == 0x300)
             {
@@ -219,7 +219,7 @@ public sealed partial class SupervisorIoController
         }
         else if (command == 0x1228)
         {
-            // SIMH disk_ctl 0o11050 releases the selected group, deselects the
+            // disk controller 0o11050 releases the selected group, deselects the
             // unit, clears GRP and schedules the 20-usec disk_event that re-raises it.
             channel.Group = 0;
             channel.Unit = -1;
@@ -237,19 +237,19 @@ public sealed partial class SupervisorIoController
             switch (command & 63)
             {
                 case 6:
-                    // Selected pinned SIMH disk_ctl case006: compare-codes strobe
+                    // Selected pinned disk controller case006: compare-codes strobe
                     // has no observable effect. This does not implement a physical comparator.
                     break;
                 case 0: case 1: case 2: case 3: case 4: case 35: case 36: case 40:
                     break; // Initialization, positioning and read/write direction strobes; actual transfer on address strobe.
-                case 5: channel.Format = true; break; // SIMH case 005: format strobe for the next write.
+                case 5: channel.Format = true; break; // reference case 005: format strobe for the next write.
                 case 8: channel.Status = 0; break;
                 case 9:
                     channel.Status = channel.Unit < 0 ? ~0u :
                         SelectedDisk(channel) is null ? 0 : GoodStatus & 4095;
                     break;
                 case 25:
-                    if (channel.Unit < 0) break; // SIMH leaves status unchanged without a selection.
+                    if (channel.Unit < 0) break; // reference leaves status unchanged without a selection.
                     channel.Status = SelectedDisk(channel) is { } disk ?
                         (GoodStatus >> 12) | (disk.ReadOnly ? 0x80u : 0u) : 0x200u;
                     break;
@@ -304,8 +304,8 @@ public sealed partial class SupervisorIoController
             finished = true;
             channel.Pending = null;
         }
-        // SIMH disk_read/disk_write transfer media<->MRAM at the command; only
-        // the ready/GRP completion is delayed by sim_activate(20usec). The
+        // Disk read/write transfers media<->MRAM at the command; only
+        // the ready/GRP completion is delayed by 20 usec. The
         // format strobe (disk_format without debug) performs no media/memory transfer.
         if (!read && channel.Format)
         {
@@ -329,7 +329,7 @@ public sealed partial class SupervisorIoController
         NotifyInterrupts();
     }
 
-    // Track-address comb encoding from pinned besm6_disk.c disk_read_header/collect.
+    // Track-address comb encoding from reference model disk_read_header/collect.
     // This is the selected KMD format, not a claim about every BESM disk controller.
     private void ReadTrackHeader(int index)
     {
@@ -395,7 +395,7 @@ public sealed partial class SupervisorIoController
     {
         if (_drumPending[controller] is not null) throw new InvalidOperationException("Drum channel already has a pending exchange.");
         if ((command & 0x400000) != 0 || ((command & ReadOperation) == 0 && (command & 0x200000) != 0))
-            throw Unsupported("drum overlay or malformed-parity write", command); // Also unimplemented in pinned SIMH.
+            throw Unsupported("drum overlay or malformed-parity write", command); // Also unimplemented in pinned reference.
         DrumCommand?.Invoke(controller, command);
         bool page = (command & PageMode) != 0;
         bool read = (command & ReadOperation) != 0;

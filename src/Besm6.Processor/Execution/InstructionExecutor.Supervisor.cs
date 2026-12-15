@@ -87,7 +87,7 @@ public sealed partial class InstructionExecutor
             }
             case ProcessorException failure:
             {
-                // SIMH STOP_OVFL/STOP_DIVZERO: GRP_OVERFLOW|GRP_RAM_CHECK and
+                // reference STOP_OVFL/STOP_DIVZERO: GRP_OVERFLOW|GRP_RAM_CHECK and
                 // GRP_DIVZERO|GRP_RAM_CHECK (GRP bit 4 is shared by both causes).
                 ulong signal = failure.Message == "Division by zero" ? (7UL << 20) | 0x8UL :
                     failure.Message == "Arithmetic overflow" ? (3UL << 20) | 0x8UL : 1UL << 12;
@@ -101,7 +101,7 @@ public sealed partial class InstructionExecutor
 
     private bool InterruptFailedStep(ISupervisorControl supervisor, ulong signal, uint returnWord, uint flags)
     {
-        // SIMH sim_instr fault handler: M[017] += corr_stack runs before
+        // reference instruction loop fault handler: M[017] += corr_stack runs before
         // op_int_1/stop, so a fault after a stack pre-decrement publishes it.
         _processor.StackCorrection();
         _processor.CancelInstructionTrace();
@@ -126,7 +126,7 @@ public sealed partial class InstructionExecutor
         bool privileged = supervisor.Mode != SupervisorMode.Mathematical;
         if (opcode == Opcode.Stop && !privileged)
         {
-            // SIMH cpu.c STOP: supervisor mode always halts; mathematical mode
+            // reference cpu.c STOP: supervisor mode always halts; mathematical mode
             // halts nothing and either no-ops under ПоК or vectors as Э63 (0o563).
             if ((supervisor.Status.Flags & ControlUnitFlags.StopOnControlInterrupt) == 0)
             {
@@ -151,7 +151,7 @@ public sealed partial class InstructionExecutor
                 var io = supervisor.Io ?? throw new NotSupportedException("No supervisor peripheral controller.");
                 if (!io.Ext32Enabled)
                 {
-                    // SIMH cpu.c opcode 032 (KADOPAM/DKS) when ext32 is off.
+                    // reference cpu.c opcode 032 (KADOPAM/DKS) when ext32 is off.
                     // BBIT(19) is the short-format 070000 extension bit; it selects write.
                     bool write = (_state.RawInstruction & (1u << 18)) != 0;
                     if (write)
@@ -187,7 +187,7 @@ public sealed partial class InstructionExecutor
         {
             if (!privileged) throw new ProcessorException("Illegal instruction: unused command in mathematical mode");
             uint target = frame.Address & 15;
-            // SIMH cpu.c uses the decoded 15-bit address (Aex), including the
+            // reference cpu.c uses the decoded 15-bit address (Aex), including the
             // short-format 070000..077777 extension, not only the low 12 bits.
             uint value = frame.Address;
             if (opcode == Opcode.Op47) value += _state.M[target];

@@ -1,7 +1,7 @@
 """Reproduce stage-2 fixtures from the 1976 book, using exact rational arithmetic.
 
 This is a deliberately limited specification oracle, not another BESM-6 emulator.
-It does not import the C#/C++ ALU, emulate division recurrence, or infer undefined bits.
+It does not import the emulator ALU, emulate division recurrence, or infer undefined bits.
 Run --check to verify the committed JSON without rewriting it.
 """
 import argparse

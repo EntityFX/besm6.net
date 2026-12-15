@@ -15,7 +15,7 @@ internal sealed class ExecutionDiagnosticsSession(MachineCore machine, Execution
     private DiagnosticTraceWriter? _diagnosticTraceWriter;
     private Action<InstructionTraceRecord>? _attachedTypedInstructionTrace;
     private Action<int, ulong>? _attachedInstructionTrace;
-    private Action<uint, bool, uint, uint>? _attachedCppInstructionTrace;
+    private Action<uint, bool, uint, uint>? _attachedInstructionTraceHook;
     private Action<string, ulong>? _attachedRegisterTrace;
 
 
@@ -36,10 +36,10 @@ internal sealed class ExecutionDiagnosticsSession(MachineCore machine, Execution
             _attachedInstructionTrace = _loop.InstructionTrace;
         }
 
-        if (_loop.CppInstructionTrace != null)
+        if (_loop.InstructionTraceHook != null)
         {
-            _machine.Cpu.TraceInstruction += _loop.CppInstructionTrace;
-            _attachedCppInstructionTrace = _loop.CppInstructionTrace;
+            _machine.Cpu.TraceInstruction += _loop.InstructionTraceHook;
+            _attachedInstructionTraceHook = _loop.InstructionTraceHook;
         }
 
         if (_loop.RegisterTrace != null)
@@ -60,10 +60,10 @@ internal sealed class ExecutionDiagnosticsSession(MachineCore machine, Execution
             _instructionObserversAttached = false;
         }
         if (_attachedInstructionTrace is not null) _machine.StepTrace -= _attachedInstructionTrace;
-        if (_attachedCppInstructionTrace is not null) _machine.Cpu.TraceInstruction -= _attachedCppInstructionTrace;
+        if (_attachedInstructionTraceHook is not null) _machine.Cpu.TraceInstruction -= _attachedInstructionTraceHook;
         if (_attachedRegisterTrace is not null) _machine.RegisterTrace -= _attachedRegisterTrace;
         _attachedInstructionTrace = null;
-        _attachedCppInstructionTrace = null;
+        _attachedInstructionTraceHook = null;
         _attachedRegisterTrace = null;
     }
 

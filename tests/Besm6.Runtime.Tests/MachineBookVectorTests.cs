@@ -199,7 +199,7 @@ public sealed class MachineBookVectorTests
         var snapshot = machine.Cpu.Supervisor!.Snapshot();
         Assert.AreEqual(SupervisorMode.Interrupt, snapshot.Mode);
         Assert.AreEqual(vector.GetProperty("initial").GetProperty("k").GetUInt32(), snapshot.SpecialRegisters[11]);
-        // SIMH STOP_OVFL/STOP_DIVZERO: GRP_OVERFLOW/GRP_DIVZERO plus GRP_RAM_CHECK.
+        // reference STOP_OVFL/STOP_DIVZERO: GRP_OVERFLOW/GRP_DIVZERO plus GRP_RAM_CHECK.
         Assert.AreEqual(id.StartsWith("division-", StringComparison.Ordinal) ? (7UL << 20) | 8UL :
             (3UL << 20) | 8UL, snapshot.InternalInterrupts);
     }

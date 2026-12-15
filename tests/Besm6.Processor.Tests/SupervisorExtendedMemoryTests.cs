@@ -26,7 +26,7 @@ public sealed class SupervisorExtendedMemoryTests
     [TestMethod]
     public void ExplicitExpansionStoresRawControlAtLastNineteenBitAddress()
     {
-        var physical = new PhysicalMemory(MemoryConfiguration.Simh512K);
+        var physical = new PhysicalMemory(MemoryConfiguration.Extended512K);
         var word = MemoryWord50.Form(new Word48(0x123456789ABC), false, false);
         physical.WriteRaw(524287, word);
         Assert.AreEqual(524288u, physical.CapacityWords);
@@ -39,8 +39,7 @@ public sealed class SupervisorExtendedMemoryTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PhysicalMemory.GetBank(524287));
     }
 
-    // Independent field positions from pinned SIMH mmu_setrp, lines699..706:
-    // https://github.com/simh/simh/blob/9e318d16a203a3efae3420ea3f5700a8d7e3bec3/BESM6/besm6_mmu.c
+    // Independent field positions from pinned reference mmu_setrp, lines699..706:
     [TestMethod]
     [DataRow(28, 0, 32)]
     [DataRow(29, 1, 32)]
@@ -62,9 +61,9 @@ public sealed class SupervisorExtendedMemoryTests
     [DataRow(45, 1, 0)]
     [DataRow(46, 2, 0)]
     [DataRow(47, 3, 0)]
-    public void PinnedSimhExtendedFieldsAndCapacityMask(int bit, int field, int expectedPage)
+    public void PinnedReferenceExtendedFieldsAndCapacityMask(int bit, int field, int expectedPage)
     {
-        var assignment = new PageAssignment(MemoryConfiguration.Simh512K);
+        var assignment = new PageAssignment(MemoryConfiguration.Extended512K);
         assignment.ImportAssignmentGroup(7, new(1UL << bit));
         for (uint page = 0; page < 32; page++)
             Assert.AreEqual(page == 28u + (uint)field ? (uint)expectedPage : 0u,
@@ -74,7 +73,7 @@ public sealed class SupervisorExtendedMemoryTests
     [TestMethod]
     public void LowFieldsUnusedBitsAndAllOnesHaveIndependentExpectedPages()
     {
-        var assignment = new PageAssignment(MemoryConfiguration.Simh512K);
+        var assignment = new PageAssignment(MemoryConfiguration.Extended512K);
         assignment.ImportAssignmentGroup(0, new(0xF81)); // low fields: 1,28,3,0.
         CollectionAssert.AreEqual(new uint[] { 1, 28, 3, 0 }, Pages(assignment));
         assignment.ImportAssignmentGroup(0, new(0xFF00000)); // bits21..28 unused by RP.
@@ -194,7 +193,7 @@ public sealed class SupervisorExtendedMemoryTests
     private static uint[] Pages(PageAssignment assignment) => Enumerable.Range(0, 4)
         .Select(page => assignment.GetPhysicalPage((uint)page)).ToArray();
 
-    private static MappedMemoryBackend Expanded() => new(MemoryConfiguration.Simh512K)
+    private static MappedMemoryBackend Expanded() => new(MemoryConfiguration.Extended512K)
     {
         Supervisor = false, AssignmentBlocked = false, ProtectionBlocked = true
     };

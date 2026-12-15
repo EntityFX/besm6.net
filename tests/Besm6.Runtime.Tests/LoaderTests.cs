@@ -593,7 +593,7 @@ namespace Besm6.Tests
             machine.Memory.Write(512, new Word48(word));
             machine.Memory.Write(500, new Word48((512UL << 24) | 512UL));
             // finish=1, skip=1 forces this call to emit the buffered line.
-            // C++ starts with e64_skip_lines=0, therefore the first line has no
+            // Reference starts with e64_skip_lines=0, therefore the first line has no
             // leading LF and e64() itself does not append a final LF.
             machine.Memory.Write(501, new Word48((1UL << 23) | (1UL << 20)));
             machine.Cpu.SetM(14, 500);

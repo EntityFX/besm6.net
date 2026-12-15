@@ -3,8 +3,8 @@ using Besm6.Architecture.Numerics;
 namespace Besm6.Runtime;
 
 /// <summary>
-/// DKS/E-60 shared-memory model and ring/terminal-area protocol (SIMH
-/// besm6_dks.c), reached by instruction 032/0132 when EXT32 is off. Native OS
+/// DKS/E-60 shared-memory model and ring/terminal-area protocol (reference
+/// reference model), reached by instruction 032/0132 when EXT32 is off. Native OS
 /// Dubna selects EXT32 (032 acts as 033), so this block is disabled by default.
 /// One E-60 (index 2) is backed on DKS channel 2; lines 1..41 are connected and
 /// fed through host calls. Terminal output and system messages are exposed as
@@ -58,18 +58,18 @@ public sealed partial class SupervisorIoController
     /// <summary>Terminal line output (KOI-7/data or system-message bytes), line 1..41.</summary>
     public event Action<int, byte>? DksLineOutput;
 
-    /// <summary>SIMH cpu ext32 (default on for OS Dubna); false routes opcode 032 to DKS.</summary>
+    /// <summary>reference cpu ext32 (default on for OS Dubna); false routes opcode 032 to DKS.</summary>
     public bool Ext32Enabled { get; private set; } = true;
     public void ConfigureExt32(bool enabled) => Ext32Enabled = enabled;
 
-    /// <summary>Opcode 032 read when EXT32 is off: SIMH ACC = dks_read(addr) &lt;&lt; 24.</summary>
+    /// <summary>Opcode 032 read when EXT32 is off: reference ACC = dks_read(addr) &lt;&lt; 24.</summary>
     public Word48 ReadKadopam(uint address) => new((ulong)DksRead((int)(address & 0x7FFF)) << 24);
 
     /// <summary>Opcode 032/0132 write when EXT32 is off: low 16 bits of ACC.</summary>
     public void WriteKadopam(uint address, Word48 value) =>
         DksWrite((int)(address & 0x7FFF), (uint)value.Value);
 
-    /// <summary>Enable/disable and reset the DKS model (SIMH dks_reset).</summary>
+    /// <summary>Enable/disable and reset the DKS model (reference dks_reset).</summary>
     public void ConfigureDks(bool enabled = true)
     {
         if (_dksPending is IoEventToken token) CancelIo(token);
@@ -98,7 +98,7 @@ public sealed partial class SupervisorIoController
         }
     }
 
-    /// <summary>032 read: returns a 16-bit word into accumulator bits 25-40 in SIMH.</summary>
+    /// <summary>032 read: returns a 16-bit word into accumulator bits 25-40 in reference.</summary>
     public ushort DksRead(int address)
     {
         int addr = address & 0x7FFF;
@@ -134,7 +134,7 @@ public sealed partial class SupervisorIoController
         }
     }
 
-    /// <summary>Connect/disconnect a DKS terminal line (SIMH dks_line_state).</summary>
+    /// <summary>Connect/disconnect a DKS terminal line (reference dks_line_state).</summary>
     public void ConfigureDksLine(int lineNumber, bool connected)
     {
         if (lineNumber is < 1 or > DksMaxLines)
@@ -201,7 +201,7 @@ public sealed partial class SupervisorIoController
         DksLineInput(lineNumber, bytes);
     }
 
-    /// <summary>Run the SIMH dks_poll/dks_process state machine once.</summary>
+    /// <summary>Run the reference dks_poll/dks_process state machine once.</summary>
     public void PumpDks() => DksProcess();
 
     private ushort DksMem(int address) => _dksMemory[DksChannel][address & 0x7FFF];

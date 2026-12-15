@@ -4,7 +4,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Besm6.Tests
 {
     /// <summary>
-    /// Тесты кодировок (порт ref/encoding.cpp + ref/cosy.cpp).
+    /// Тесты кодировок.
     /// </summary>
     [TestClass]
     public class EncodingTests
@@ -26,7 +26,7 @@ namespace Besm6.Tests
             Assert.AreEqual(' ', CosyCodec.GostToUnicode(0x0F));
 
             // ЛАТИНСКИЕ буквы в таблице gost_to_unicode_lat разбросаны
-            // среди кириллических (как в ref/encoding.cpp). Точные коды:
+            // среди кириллических. Точные коды:
             Assert.AreEqual('A', CosyCodec.GostToUnicode(0x20));
             Assert.AreEqual('\u0411', CosyCodec.GostToUnicode(0x21)); // Б
             Assert.AreEqual('B', CosyCodec.GostToUnicode(0x22));
@@ -130,7 +130,7 @@ namespace Besm6.Tests
         {
             // Тест символов из баннера MONSYS: "ЙOKCEЛ      БЭCM-6/5     ШИФP-12"
             // Проверяем правильность таблицы GOST->Unicode (latin) для символов баннера.
-            // В Latin таблице ГОСТ (gost_to_unicode_lat из encoding.cpp):
+            // В Latin таблице ГОСТ (таблица gost_to_unicode_lat):
             //   Кириллические буквы: Й(0x29), Л(0x2B), Б(0x21), Э(0x3C), П(0x2F)
             //   Латинские буквы: O(0x2E), K(0x2A), C(0x31), E(0x25), M(0x2C)
             // В баннере MONSYS "M" в "CM-6" это на самом деле латинская M (0x4D),

@@ -38,7 +38,7 @@ public sealed class SupervisorExecutionTests
         var machine = Create();
         ScheduleDma(machine);
         Assert.AreEqual(987UL, machine.MappedMemory!.PhysicalMemory.ReadRaw(768).Data.Value,
-            "SIMH DMA writes MRAM at the command");
+            "reference DMA writes MRAM at the command");
         Assert.AreEqual(0, machine.SupervisorIo!.CompletedTransfers);
         int callbacks = 0;
         machine.Cpu.InstructionExecuted = _ =>
@@ -134,7 +134,7 @@ public sealed class SupervisorExecutionTests
         Assert.IsFalse(machine.Step());
         Assert.AreEqual(7U, machine.Cpu.GetM(1));
         Assert.AreEqual(1024U, machine.Cpu.K);
-        // SIMH op_int_2 accepts an external interrupt only at a left-half
+        // reference op_int_2 accepts an external interrupt only at a left-half
         // boundary; the pending right half executes before the vector.
         Assert.IsFalse(machine.Step());
         Assert.AreEqual(3U, machine.Cpu.GetM(1));

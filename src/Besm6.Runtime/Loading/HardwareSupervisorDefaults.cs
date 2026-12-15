@@ -70,7 +70,7 @@ public static class HardwareSupervisorDefaults
     /// interval, 2.5 ms card column, 1.4 ms/1 ms printer pulses with 100 ms/1 ms
     /// motor ramps, 3,333,000 ns serial bit / 300 Hz). The fast timer is
     /// calibrated to 12.4 ms so hardware model time agrees with the functional
-    /// and SIMH timestamps (`.04` boot, `.18` job-end; 4 ms and 6.2 ms produced
+    /// and reference timestamps (`.04` boot, `.18` job-end; 4 ms and 6.2 ms produced
     /// `.19`). Arithmetic durations use the published average (maximum when no
     /// average exists) for variable AU sequences; fixed Aax/Aox/Apx/Aux sequences
     /// stay on their explicit fixed completion timing.

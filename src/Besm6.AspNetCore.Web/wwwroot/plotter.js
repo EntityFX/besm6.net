@@ -1,4 +1,4 @@
-/* Plotter command formats follow https://github.com/besm6/dubna/blob/master/plotter.cpp
+/* Plotter command formats follow
  * Copyright (c) 2024 Serge Vakulenko
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy

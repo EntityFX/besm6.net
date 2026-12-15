@@ -48,8 +48,8 @@ namespace Besm6.Processor.Cpu
         }
 
         /// <summary>
-        /// (ref/trace.cpp:240). Вызывается в НАЧАЛЕ инструкции: после fetch RK и decode
-        /// (reg/addr/opcode), НО до advance K и до исполнения (ref/processor.cpp:151).
+        /// Вызывается в НАЧАЛЕ инструкции: после fetch RK и decode
+        /// (reg/addr/opcode), НО до advance K и до исполнения.
         /// Аргументы: (k, rightFlag, rk, opcode). null = выключен.
         /// </summary>
         public Action<uint, bool, uint, uint>? TraceInstruction { get; set; }

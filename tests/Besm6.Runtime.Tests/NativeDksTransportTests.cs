@@ -27,7 +27,7 @@ public sealed class NativeDksTransportTests
     private static uint Mem(SupervisorIoController io, int address) => io.DksRead(address);
 
     [TestMethod]
-    public void DksRingConnectInputOutputAndDisconnectMatchSimhProtocol()
+    public void DksRingConnectInputOutputAndDisconnectMatchReferenceProtocol()
     {
         var (scheduler, io) = Create();
         var output = new List<(int Line, byte Value)>();

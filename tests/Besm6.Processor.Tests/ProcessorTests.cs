@@ -1381,7 +1381,7 @@ namespace Besm6.Tests
             Assert.AreEqual(O("2010"), _cpu.GetM(15));
         }
 
-        // ─── Нелегальные инструкции (порт исключений dubna/processor.cpp) ──
+        // ─── Нелегальные инструкции (порт исключений reference model) ──
 
         [TestMethod]
         public void Test_Illegal_Mod_Throws()

@@ -15,7 +15,7 @@ public enum ControlUnitFlags : uint
 }
 
 /// <summary>
-/// Semantic host snapshot, not a readable guest register or SIMH's artificial RUU.
+/// Semantic host snapshot, not a readable guest register or reference's artificial RUU.
 /// Unwired storage and hardware reset behavior are deliberately not inferred.
 /// </summary>
 public readonly record struct ControlUnitStatus

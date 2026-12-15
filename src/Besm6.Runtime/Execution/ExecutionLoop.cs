@@ -69,7 +69,7 @@ namespace Besm6.Runtime.Execution
         internal IExecutionTimeSource? GuestHostTimeSource { get; set; }
 
         public Action<int, ulong>? InstructionTrace { get; set; }
-        public Action<uint, bool, uint, uint>? CppInstructionTrace { get; set; }
+        public Action<uint, bool, uint, uint>? InstructionTraceHook { get; set; }
         public Action<string, ulong>? RegisterTrace { get; set; }
 
         /// <summary>
@@ -259,7 +259,7 @@ namespace Besm6.Runtime.Execution
                             string diag = $"Loop detected: K stuck in range 0{minK:X4}-0{maxK:X4} " +
                                          $"for {LoopWindow / 1000}K+ instructions. " +
                                          "MONSYS is in an I/O wait/abort spin-loop (channel-done not signaled). " +
-                                         "This is a known MONSYS kernel gap (same in C++ dubna reference). " +
+                                         "This is a known MONSYS kernel gap (same in reference model). " +
                                          "See ARCHITECTURE.md for the execution limits and compatibility boundaries.";
                             if (_verboseLog != null) _verboseLog($"\n  [LOOP] {diag}");
                             return LoadResult.Failed(diag, currentK, InstructionsExecuted);

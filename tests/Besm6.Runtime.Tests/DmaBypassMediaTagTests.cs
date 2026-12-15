@@ -12,7 +12,7 @@ using Processor = global::Besm6.Processor.Cpu.Processor;
 
 /// <summary>
 /// Device DMA is an external physical exchange: it must not consume or
-/// invalidate the CPU BRZ/BRS, and SIMH media parity tag 0 is a distinct class
+/// invalidate the CPU BRZ/BRS, and reference media parity tag 0 is a distinct class
 /// that the product only accepts with an explicit opt-in.
 /// </summary>
 [TestClass]
@@ -61,8 +61,8 @@ public sealed class DmaBypassMediaTagTests
         for (int i = 0; i < bytes.Length / 8; i++)
             BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(i * 8, 8), (ulong)i);
 
-        Assert.ThrowsExactly<ArgumentException>(() => io.AttachSimhDiskImage(0, bytes));
-        io.AttachSimhDiskImage(0, bytes, readOnly: true, allowZeroParityClass: true);
+        Assert.ThrowsExactly<ArgumentException>(() => io.AttachDiskImage(0, bytes));
+        io.AttachDiskImage(0, bytes, readOnly: true, allowZeroParityClass: true);
         var words = io.SnapshotDisk(0);
         Assert.AreEqual(17UL, words[17].Data.Value);
     }
@@ -80,19 +80,19 @@ public sealed class DmaBypassMediaTagTests
             BinaryPrimitives.WriteUInt64LittleEndian(zeroBytes.AsSpan(i * 8, 8), (ulong)(uint)i);          // tag 0
             BinaryPrimitives.WriteUInt64LittleEndian(oneBytes.AsSpan(i * 8, 8), (ulong)(uint)i | (1UL << 48)); // tag 1
         }
-        io.AttachSimhDiskImage(0, zeroBytes, readOnly: true, allowZeroParityClass: true);
-        io.AttachSimhDiskImage(1, oneBytes, readOnly: true);
+        io.AttachDiskImage(0, zeroBytes, readOnly: true, allowZeroParityClass: true);
+        io.AttachDiskImage(1, oneBytes, readOnly: true);
         var zero = io.SnapshotDisk(0)[17];
         var one = io.SnapshotDisk(1)[17];
         // Class 0 and class 1 stay distinct for the same 48-bit payload.
         Assert.AreNotEqual(one.RawValue, zero.RawValue);
-        // SIMH tag 0 is not IS_INSN (fails instruction control on both halves);
-        // SIMH runs with NOCHECK by default, so its payload stays readable as an
+        // reference tag 0 is not IS_INSN (fails instruction control on both halves);
+        // reference runs with NOCHECK by default, so its payload stays readable as an
         // operand instead of being folded into the tag-1 command class.
         Assert.IsTrue(zero.HasValidOperandControl);
         Assert.IsFalse(zero.HasValidInstructionControl(false));
         Assert.IsFalse(zero.HasValidInstructionControl(true));
-        // SIMH tag 1: command class, both halves instruction-valid and operand-valid.
+        // reference tag 1: command class, both halves instruction-valid and operand-valid.
         Assert.IsTrue(one.HasValidOperandControl);
         Assert.IsTrue(one.HasValidInstructionControl(false));
         Assert.IsTrue(one.HasValidInstructionControl(true));

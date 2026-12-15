@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the pure-Python AI reference implementations reproducibly.
+"""Measure the pure-Python AI reference models reproducibly.
 
 The first version of the AI article quoted a median of five sessions, but the
 artifact contained a single run and the full process time was composed as

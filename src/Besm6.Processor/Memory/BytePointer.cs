@@ -5,7 +5,7 @@ using System;
 namespace Besm6.Processor.Memory
 {
     /// <summary>
-    /// Байтовый указатель (порт dubna/memory.h BytePointer).
+    /// Байтовый указатель.
     /// Чтение/запись 8-бит символов внутри 48-битного слова.
     /// 6 символов по 8 бит на слово: byte_index 0..5.
     /// Символ byte_index=0 в старших битах (shift 40), byte_index=5 в младших (shift 0).

@@ -18,7 +18,7 @@ namespace Besm6.Processor.Arithmetic
 
         /// <summary>
         /// Индекс старшего установленного бита в 48-битном слове
-        /// (порт besm6_arch.cpp). Возвращает номер бита в нумерации БЭСМ-6.
+        /// (порт reference model). Возвращает номер бита в нумерации БЭСМ-6.
         /// </summary>
         internal static int Besm6HighestBit(ulong val)
         {
@@ -32,7 +32,7 @@ namespace Besm6.Processor.Arithmetic
         }
 
         /// <summary>
-        /// Упаковывает значение по маске (порт besm6_arch.cpp): единичные биты маски
+        /// Упаковывает значение по маске (порт reference model): единичные биты маски
         /// выбирают биты значения, собирая их к младшему концу результата.
         /// </summary>
         internal static ulong Pack(ulong val, ulong mask)
@@ -53,7 +53,7 @@ namespace Besm6.Processor.Arithmetic
         }
 
         /// <summary>
-        /// Распаковывает значение по маске (порт besm6_arch.cpp): единичные биты маски
+        /// Распаковывает значение по маске (порт reference model): единичные биты маски
         /// указывают позиции, в которые вставляются биты значения от младшего к старшему.
         /// </summary>
         internal static ulong Unpack(ulong val, ulong mask)

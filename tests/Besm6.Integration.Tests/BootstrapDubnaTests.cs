@@ -5,9 +5,8 @@ namespace Besm6.Tests
 {
     /// <summary>
     /// Bootstrap validation (PHASE C): после BootMsDubna() raw-память
-    /// референсом (Machine::boot_ms_dubna, ref/machine.cpp:930-976,
-    /// system_load_list_flag = 0). Ожидаемые значения сгенерированы С ПОМОЩЬЮ
-    /// ref/assembler.cpp) — это независимый от C# Asm эталон.
+    /// совпадает с эталоном (system_load_list_flag = 0). Ожидаемые значения
+    /// сгенерированы независимо от C# Asm.
     ///
     /// Дополнительно: начальное CPU state ДО первой инструкции:
     /// K = 02010 oct (1032 dec), half = LEFT, A = Y = 0, R = 0, C = 0,
@@ -26,7 +25,7 @@ namespace Besm6.Tests
         }
 
         [TestMethod]
-        public void BootMsDubna_WordsMatchCppGroundTruth()
+        public void BootMsDubna_WordsMatchReferenceGroundTruth()
         {
             var expected = new (uint addr, ulong word, string src)[]
             {
@@ -73,7 +72,7 @@ namespace Besm6.Tests
                     sb.Append($"  addr {addr} (0{Convert.ToString(addr, 8)}): expected {word:X12}, actual {actual:X12}\n");
             }
             Assert.IsTrue(sb.Length == 0,
-                "Bootstrap raw memory MISMATCH с C++ ground truth:\n" + sb);
+                "Bootstrap raw memory MISMATCH с эталоном:\n" + sb);
         }
 
         [TestMethod]

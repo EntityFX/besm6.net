@@ -7,7 +7,7 @@ namespace Besm6.Runtime.Extracodes
 {
     internal sealed partial class HostedTerminalService
     {
-        // ─── E61: управление дисплеем VT-340 / плоттеры (порт dubna/e61) ────
+        // ─── E61: управление дисплеем VT-340 / плоттеры ────
         internal void E61()
         {
             var cpu = _cpu;
@@ -60,7 +60,7 @@ namespace Besm6.Runtime.Extracodes
             cpu.SetA(0);
         }
 
-        // ─── E71: терминальный I/O и перфоратор (порт Processor::e71 из dubna/) ───
+        // ─── E71: терминальный I/O и перфоратор ───
         // Контрольное слово (E64_Pointer) лежит по адресу M[16]:
         //   разряды 47-44 — start_reg, 43-39 — flags, 38-24 — start_addr,
         //   разряды 23-20 — end_reg,   19-15 — (рез.), 14-0  — end_addr.

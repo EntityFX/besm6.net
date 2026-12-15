@@ -13,7 +13,7 @@ namespace Besm6.Tests
     /// (src/Besm6.Processor/Core/InstructionExecutor.cs), обязаны делать pre-decrement
     /// M[17 oct] ТОЛЬКО при addr==0 и reg==17 oct. Отказ одного из call-sites
     /// (упущенный вызов PrepareStack) виден именно здесь, а не в сценариях.
-    /// Референс: ref/processor.cpp (prepare-stack в case 004..030).
+    /// Подготовка стека в case 004..030.
     /// Исключительный путь (дел (17) + StackCorrection) — в
     /// ProcessorStateRegressionTests.StackCorrection_RestoresPreparedStackAfterArithmeticException.
     /// </summary>

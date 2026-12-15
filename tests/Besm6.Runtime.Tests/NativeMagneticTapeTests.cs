@@ -31,45 +31,45 @@ public sealed class NativeMagneticTapeTests
         BinaryPrimitives.ReadUInt64LittleEndian(record.AsSpan(index * 8, 8)) & MemoryWord50.Mask50;
 
     [TestMethod]
-    public void SimhTapeImageRoundTripsRecordsTapeMarksAndOddPadding()
+    public void TapeRecordImageRoundTripsRecordsTapeMarksAndOddPadding()
     {
-        var source = SimhTapeImage.FromRecords(new byte[]?[]
+        var source = TapeRecordImage.FromRecords(new byte[]?[]
         {
             new byte[] { 1, 2, 3 },
             null,
             new byte[] { 4, 5 }
         });
         byte[] bytes = source.ToBytes();
-        var parsed = new SimhTapeImage(bytes);
-        Assert.AreEqual(SimhTapeStatus.Ok, parsed.ReadForward(out byte[]? first));
+        var parsed = new TapeRecordImage(bytes);
+        Assert.AreEqual(TapeRecordStatus.Ok, parsed.ReadForward(out byte[]? first));
         CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, first);
-        Assert.AreEqual(SimhTapeStatus.TapeMark, parsed.ReadForward(out byte[]? mark));
+        Assert.AreEqual(TapeRecordStatus.TapeMark, parsed.ReadForward(out byte[]? mark));
         Assert.IsNull(mark);
-        Assert.AreEqual(SimhTapeStatus.Ok, parsed.ReadForward(out byte[]? second));
+        Assert.AreEqual(TapeRecordStatus.Ok, parsed.ReadForward(out byte[]? second));
         CollectionAssert.AreEqual(new byte[] { 4, 5 }, second);
-        Assert.AreEqual(SimhTapeStatus.Eom, parsed.ReadForward(out _));
+        Assert.AreEqual(TapeRecordStatus.Eom, parsed.ReadForward(out _));
         parsed.Rewind();
         Assert.IsTrue(parsed.AtBot);
-        Assert.AreEqual(SimhTapeStatus.Bot, parsed.SpaceReverse());
-        Assert.AreEqual(SimhTapeStatus.Ok, parsed.SpaceForward());
-        Assert.AreEqual(SimhTapeStatus.TapeMark, parsed.SpaceForward());
-        Assert.AreEqual(SimhTapeStatus.Ok, parsed.SpaceForward());
-        Assert.AreEqual(SimhTapeStatus.Ok, parsed.SpaceReverse());
-        Assert.AreEqual(SimhTapeStatus.TapeMark, parsed.SpaceReverse());
-        Assert.ThrowsExactly<ArgumentException>(() => new SimhTapeImage(new byte[] { 1, 2, 3 }));
+        Assert.AreEqual(TapeRecordStatus.Bot, parsed.SpaceReverse());
+        Assert.AreEqual(TapeRecordStatus.Ok, parsed.SpaceForward());
+        Assert.AreEqual(TapeRecordStatus.TapeMark, parsed.SpaceForward());
+        Assert.AreEqual(TapeRecordStatus.Ok, parsed.SpaceForward());
+        Assert.AreEqual(TapeRecordStatus.Ok, parsed.SpaceReverse());
+        Assert.AreEqual(TapeRecordStatus.TapeMark, parsed.SpaceReverse());
+        Assert.ThrowsExactly<ArgumentException>(() => new TapeRecordImage(new byte[] { 1, 2, 3 }));
         Assert.ThrowsExactly<ArgumentException>(() =>
-            new SimhTapeImage(new byte[] { 4, 0, 0, 0, 1, 2, 3, 4, 5, 0, 0, 0 }));
+            new TapeRecordImage(new byte[] { 4, 0, 0, 0, 1, 2, 3, 4, 5, 0, 0, 0 }));
         Assert.ThrowsExactly<ArgumentException>(() =>
-            new SimhTapeImage(new byte[] { 4, 0, 0, 0, 1, 2, 3, 4, 6, 0, 0, 0 }));
+            new TapeRecordImage(new byte[] { 4, 0, 0, 0, 1, 2, 3, 4, 6, 0, 0, 0 }));
     }
 
     [TestMethod]
-    public void MgTransportReadsAndWritesBesmZonesWithSimhStatusAndInterrupts()
+    public void MgTransportReadsAndWritesBesmZonesWithReferenceStatusAndInterrupts()
     {
         var (memory, scheduler, io) = Create();
         byte[] zone = Zone((0, 0x123), (8, 0x4567), (9, 0x89AB));
-        byte[] tape = SimhTapeImage.FromRecords(new byte[]?[] { zone, null }).ToBytes();
-        io.AttachSimhTape(0, tape, readOnly: false);
+        byte[] tape = TapeRecordImage.FromRecords(new byte[]?[] { zone, null }).ToBytes();
+        io.AttachTapeImage(0, tape, readOnly: false);
         Assert.AreEqual(0xFE00UL, io.ReadDevice(2115).Value); // online bit cleared
         Assert.AreNotEqual(0UL, io.ExternalInterrupts & (1UL << 26)); // MG attach raises mask_free
         Assert.AreEqual(0UL, io.ReadDevice(2077).Value);
@@ -114,13 +114,13 @@ public sealed class NativeMagneticTapeTests
     }
 
     [TestMethod]
-    public void MgBackspaceForwardAndReadOnlyErrorsMatchSimhTransport()
+    public void MgBackspaceForwardAndReadOnlyErrorsMatchReferenceTransport()
     {
         var (_, scheduler, io) = Create();
         byte[] z0 = Zone((8, 0x10));
         byte[] z1 = Zone((8, 0x20));
-        byte[] tape = SimhTapeImage.FromRecords(new byte[]?[] { z0, z1 }).ToBytes();
-        io.AttachSimhTape(0, tape, readOnly: true);
+        byte[] tape = TapeRecordImage.FromRecords(new byte[]?[] { z0, z1 }).ToBytes();
+        io.AttachTapeImage(0, tape, readOnly: true);
         Assert.AreEqual(0xFE00UL | (1UL << 16), io.ReadDevice(2115).Value); // readonly bit 16
         // Unarmed move passes one record forward without transferring memory.
         io.WriteDevice(64, new(1));
@@ -145,13 +145,13 @@ public sealed class NativeMagneticTapeTests
     }
 
     [TestMethod]
-    public void Es5017StatusReadCountAndErrorsFollowSimh()
+    public void Es5017StatusReadCountAndErrorsFollowReference()
     {
         var (memory, scheduler, io) = Create();
         io.ConfigureMgEs(true);
         byte[] zone = Zone((8, 0x1357));
-        byte[] tape = SimhTapeImage.FromRecords(new byte[]?[] { zone, null }).ToBytes();
-        io.AttachSimhTape(8, tape, readOnly: false); // MG4 controller 1, unit 0
+        byte[] tape = TapeRecordImage.FromRecords(new byte[]?[] { zone, null }).ToBytes();
+        io.AttachTapeImage(8, tape, readOnly: false); // MG4 controller 1, unit 0
         Assert.AreEqual(0xB0UL, io.ReadDevice(2125).Value); // READY|WRITE|BOT
         Assert.AreEqual(0UL, io.ExternalInterrupts & (1UL << 26)); // ES attach does not raise mask_free
 
@@ -162,7 +162,7 @@ public sealed class NativeMagneticTapeTests
         Assert.AreEqual(0xB1UL, io.ReadDevice(2125).Value); // MOVING|READY|WRITE|BOT
         scheduler.AdvanceTo(40_000);
         Assert.AreEqual(0x1357UL, memory.PhysicalMemory.ReadRaw(1024).Data.Value);
-        Assert.AreEqual(0UL, io.ReadDevice(2058).Value); // 1024 & 01777 (SIMH es_count mask) == 0
+        Assert.AreEqual(0UL, io.ReadDevice(2058).Value); // 1024 & 01777 (reference es_count mask) == 0
         Assert.AreEqual(0UL, io.ReadDevice(2127).Value); // es_errors
         scheduler.AdvanceTo(42_000);
         Assert.AreEqual(0x90UL, io.ReadDevice(2125).Value); // READY|WRITE, no BOT after record
@@ -185,7 +185,7 @@ public sealed class NativeMagneticTapeTests
     {
         var (memory, scheduler, io) = Create();
         io.ConfigureMgEs(true);
-        io.AttachSimhTape(8, Array.Empty<byte>(), readOnly: false);
+        io.AttachTapeImage(8, Array.Empty<byte>(), readOnly: false);
         memory.PhysicalMemory.WriteRaw(1024, MemoryWord50.Form(new(0x123456789ABCUL), true, true));
         memory.PhysicalMemory.WriteRaw(1025, MemoryWord50.Form(new(0x0000000000FFUL), true, true));
         // ES_MODE_ES bit 3, page bits 12..16 for memory address 04000 octal.
@@ -219,7 +219,7 @@ public sealed class NativeMagneticTapeTests
     public void Mg6FormatMode3WritesPendingZoneOrZeroSynchrotrack()
     {
         var (memory, scheduler, io) = Create();
-        io.AttachSimhTape(24, Array.Empty<byte>(), readOnly: false); // controller 3 (MG6), unit 0
+        io.AttachTapeImage(24, Array.Empty<byte>(), readOnly: false); // controller 3 (MG6), unit 0
         memory.PhysicalMemory.WriteRaw(0x30, MemoryWord50.Form(new(0x11), true, true)); // sysdata 060
         memory.PhysicalMemory.WriteRaw(1024, MemoryWord50.Form(new(0x333), true, true));
         io.WriteDevice(6, new(1024UL << 2)); // 033 6: write page 04000 on pair 2/3
@@ -255,7 +255,7 @@ public sealed class NativeMagneticTapeTests
         Directory.CreateDirectory(directory);
         try
         {
-            byte[] tape = SimhTapeImage.FromRecords(new byte[]?[] { Zone((8, 0x10)), null }).ToBytes();
+            byte[] tape = TapeRecordImage.FromRecords(new byte[]?[] { Zone((8, 0x10)), null }).ToBytes();
             string tapePath = Path.Combine(directory, "tape.tap");
             File.WriteAllBytes(tapePath, tape);
             var job = new MachineJobConfiguration

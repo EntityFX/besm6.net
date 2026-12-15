@@ -24,7 +24,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
     {
         if (_operands.Count == 8)
             throw new InvalidOperationException("Publish pending writes before attaching the supervisor CPU.");
-        // SIMH besm6_mmu.c is a persistent eight-entry BRZ write cache with a
+        // reference model is a persistent eight-entry BRZ write cache with a
         // pseudo-LRU (TABST/OLDEST). The supervisor/native path uses it; the
         // untimed mathematical host policy keeps its documented pending-write
         // list (see HostedMappedPolicyRetainsEightPendingAndNeedsNinePanelStores).
@@ -140,7 +140,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         {
             if (_operands.Persistent)
             {
-                // SIMH mmu_store (CACHE_ENB) with mmu_is_switch: a switch-register
+                // reference mmu_store (CACHE_ENB) with mmu_is_switch: a switch-register
                 // store always occupies OLDEST (no BAZ match), becomes newest, then
                 // the next oldest dirty BRZ is published. This evicts older cached
                 // addresses (DISPAK clears disk service words then relies on DMA
@@ -157,7 +157,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         _panelStores = 0;
         if (_operands.Persistent)
         {
-            // SIMH mmu_store (CACHE_ENB): the address matches a BAZ or takes the
+            // reference mmu_store (CACHE_ENB): the address matches a BAZ or takes the
             // pseudo-LRU OLDEST slot; the new OLDEST is then written back and the
             // BRZ/BAZ identity retained (ТО-2 2.12).
             _operands.Store(entry, PublishOperandEntry);
@@ -170,7 +170,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
     }
 
     /// <summary>
-    /// SIMH mmu_prefetch(addr, 0): fill BRS with the word ahead without updating
+    /// reference mmu_prefetch(addr, 0): fill BRS with the word ahead without updating
     /// recency on a hit and without protection/fault checks. The supervisor path
     /// passes a physical-tagged request so instruction fetch ignores RP mapping.
     /// </summary>
@@ -219,7 +219,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
     {
         if (_operands.Persistent)
         {
-            // SIMH mmu_sync: publish every retained BRZ under the current RP,
+            // reference mmu_sync: publish every retained BRZ under the current RP,
             // then clear their BAZ so no clean BRZ survives a host/remap change.
             if (HardwareRequestsInvalidated is not null) InvalidateHardwareRequests(true);
             _operands.FlushAll(PublishOperandEntry);
@@ -300,12 +300,12 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         _operands.RemoveAt(_operands.Count - 1);
     }
 
-    // SIMH mmu_physaddr(BAZ[idx]): the retained virtual tag is re-translated at
+    // reference mmu_physaddr(BAZ[idx]): the retained virtual tag is re-translated at
     // publication time, not frozen to the store-time page.
     private void PublishOperandEntry(AddressedMemoryBufferEntry entry)
     {
         uint address = Assignment.TranslateRequest(entry.Request);
-        // SIMH mmu_flush: physical panel addresses < 010 are not MRAM writes.
+        // reference mmu_flush: physical panel addresses < 010 are not MRAM writes.
         if (address >= 8) PhysicalMemory.WriteRaw(address, entry.Word);
     }
 
@@ -350,7 +350,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
 
     /// <summary>
     /// Operand BRZ / instruction BRS registers. In persistent mode the operand
-    /// buffer is the SIMH besm6_mmu.c eight-entry write cache: TABST/OLDEST
+    /// buffer is the reference model eight-entry write cache: TABST/OLDEST
     /// pseudo-LRU selection, store-time BAZ retained across publication, and
     /// no register is released when the oldest is written back (ТО-2 2.12).
     /// </summary>
@@ -383,7 +383,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         private uint _tabst;
         private int _oldest;
 
-        /// <summary>Persistent SIMH BRZ write cache (operands under the supervisor profile).</summary>
+        /// <summary>Persistent reference BRZ write cache (operands under the supervisor profile).</summary>
         public bool Persistent { get; set; }
         public int Count { get; private set; }
         public bool IsFull => Count == capacity;
@@ -427,7 +427,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
             var entry = _entries[index];
             if (Persistent)
             {
-                // besm6_mmu.c mmu_load: seniority is updated only when the hit
+                // reference MMU load path: seniority is updated only when the hit
                 // does not touch the current OLDEST (ТО-2).
                 int slot = _slots[index];
                 if (slot != _oldest) SetWins(slot);
@@ -510,7 +510,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
                 if (_slots[i] == register) _entries[i] = _entries[i] with { Word = word };
         }
 
-        // --- SIMH besm6_mmu.c pseudo-LRU -------------------------------------
+        // --- reference model pseudo-LRU -------------------------------------
         private bool LosesToAll(int slot) =>
             (_tabst & WinMask[slot]) == 0 && (_tabst & LoseMask[slot]) == LoseMask[slot];
         private void SetWins(int slot) => _tabst = (_tabst & ~LoseMask[slot]) | WinMask[slot];
@@ -520,7 +520,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
                 if (LosesToAll(slot)) { _oldest = slot; return; }
         }
 
-        /// <summary>SIMH mmu_store + mmu_is_switch: panel writes always occupy
+        /// <summary>reference mmu_store + mmu_is_switch: panel writes always occupy
         /// OLDEST (no BAZ match), become newest, then publish the new OLDEST.</summary>
         public void StoreSwitch(AddressedMemoryBufferEntry entry, Action<AddressedMemoryBufferEntry> publish)
         {
@@ -532,7 +532,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
             }
             InsertFront(slot, entry);
             // Switch/panel registers never live in MRAM; the slot only records
-            // the SIMH mmu_store pseudo-LRU position, so it needs no publication.
+            // the reference mmu_store pseudo-LRU position, so it needs no publication.
             _dirty[slot] = false;
             SetWins(slot);
             UpdateOldest();
@@ -540,7 +540,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         }
 
         /// <summary>
-        /// SIMH mmu_store persistent-cache slot/LRU update for the timed hardware
+        /// reference mmu_store persistent-cache slot/LRU update for the timed hardware
         /// memory path. Leaves the new OLDEST dirty; the caller publishes it over
         /// the MRAM port and completes publication before the store retires.
         /// </summary>
@@ -579,7 +579,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
             return _valid[publicationSlot];
         }
 
-        /// <summary>SIMH mmu_store: place the word, then publish the new OLDEST.</summary>
+        /// <summary>reference mmu_store: place the word, then publish the new OLDEST.</summary>
         public void Store(AddressedMemoryBufferEntry entry, Action<AddressedMemoryBufferEntry> publish)
         {
             int slot = FindSlot(entry.Request);
@@ -626,7 +626,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         }
 
         /// <summary>
-        /// SIMH retention after a completed timed writeback: the BRZ and its
+        /// reference retention after a completed timed writeback: the BRZ and its
         /// address stay valid (clean), and the register becomes the oldest so a
         /// later pseudo-LRU fill sees the same order as a synchronous mmu_flush.
         /// </summary>
@@ -673,7 +673,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
             }
         }
 
-        /// <summary>SIMH mmu_sync: publish every retained BRZ, then release all BAZ.</summary>
+        /// <summary>reference mmu_sync: publish every retained BRZ, then release all BAZ.</summary>
         public void FlushAll(Action<AddressedMemoryBufferEntry> publish)
         {
             for (int i = Count - 1; i >= 0; i--)

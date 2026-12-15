@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pure-Python reference implementations of the ten BESM-6 AI examples.
+"""Pure-Python reference models of the ten BESM-6 AI examples.
 
 The algorithms and fixed datasets mirror examples/ai/*.dub.  The script is
 used to compare host Python time with the calibrated BESM-6 model.

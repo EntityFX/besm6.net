@@ -69,7 +69,7 @@ internal static class OpcodeTable
         bool allowBemsh = dialect != AssemblyDialect.Madlen;
 
         // Legacy Bemsh spellings kept for existing source/tests alongside the
-        // pinned SIMH canonical mnemonics (э32/увв/э46/э36).
+        // pinned reference canonical mnemonics (э32/увв/э46/э36).
         if (allowBemsh)
         {
             int legacy = opname switch

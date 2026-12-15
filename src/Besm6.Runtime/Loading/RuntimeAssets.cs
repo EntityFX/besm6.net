@@ -172,7 +172,7 @@ namespace Besm6.Runtime.Loading
         /// 1) явно указанный абсолютный путь (config «tapes»);
         /// 2) каталог конфигурации (относительно besm6.json, через Config.ResolvePath);
         /// 3) каталог приложения (AppContext.BaseDirectory — куда кладёт dotnet publish);
-        /// 4) dev-поиск вверх (tapes/, ref/tapes/, ref/dubna/tapes/) — только developer checkout.
+        /// 4) dev-поиск вверх (tapes/, ref/tapes/) — только developer checkout.
         /// </summary>
         public static IReadOnlyList<string> SearchDirectories(Config cfg)
         {

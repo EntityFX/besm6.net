@@ -89,7 +89,7 @@ namespace Besm6.Runtime.Loading
         /// <summary>Restrict hosted local, home, and temporary disk files to this directory.</summary>
         public string? HostFileDirectory { get => _tapes.HostFileDirectory; set => _tapes.HostFileDirectory = value; }
         public Action<int, ulong>? InstructionTrace { get => _exec.InstructionTrace; set => _exec.InstructionTrace = value; }
-        public Action<uint, bool, uint, uint>? CppInstructionTrace { get => _exec.CppInstructionTrace; set => _exec.CppInstructionTrace = value; }
+        public Action<uint, bool, uint, uint>? InstructionTraceHook { get => _exec.InstructionTraceHook; set => _exec.InstructionTraceHook = value; }
         public Action<string, ulong>? RegisterTrace { get => _exec.RegisterTrace; set => _exec.RegisterTrace = value; }
 
         /// <summary>

@@ -27,7 +27,7 @@ namespace Besm6.Runtime.Loading
 
         /// <summary>
         /// Подготовить загрузчик MONSYS: данные таблиц 03000-03010 и стартовый код.
-        /// Точный порт Machine::boot_ms_dubna из dubna/machine.cpp (930-975).
+        /// Точный порт алгоритма начальной загрузки MONSYS.
         /// </summary>
         public void Boot()
         {

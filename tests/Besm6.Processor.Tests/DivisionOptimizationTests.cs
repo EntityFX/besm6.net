@@ -53,7 +53,7 @@ public sealed class DivisionOptimizationTests
     [DataRow("D88DBAA4B71A", "331BDC96925E", "2760F64B5978")] // normalized random
     [DataRow("7F2372D8567D", "D976474EBC19", "28CCFBAFA2D0")] // normalized random
     [DataRow("7F198CE21EA3", "1917F8102383", "E6FE415C8AD8")] // normalized random
-    public void DivisionMatchesSimhAuDivideReferenceVectors(string accumulator, string operand,
+    public void DivisionMatchesReferenceAuDivideReferenceVectors(string accumulator, string operand,
         string expectedA)
     {
         var previousY = new Word48(PreviousY);
@@ -66,7 +66,7 @@ public sealed class DivisionOptimizationTests
     }
 
     [TestMethod]
-    public void DivisionOverflowUnderflowAndOvfDisableMatchSimh()
+    public void DivisionOverflowUnderflowAndOvfDisableMatchReference()
     {
         // 127/0 exponents -> 127 - 0 + 64 = 191, right-normalized to 192:
         // overflow bit 0x80 is set; ACC keeps exponent 64 (192 & 0x7f).
@@ -102,7 +102,7 @@ public sealed class DivisionOptimizationTests
     }
 
     [TestMethod]
-    public void DivisionImmediateAndPreparedModesAgreeWithSimhFlags()
+    public void DivisionImmediateAndPreparedModesAgreeWithReferenceFlags()
     {
         var random = new Random(6480);
         var state = new ProcessorState();

@@ -89,7 +89,7 @@ namespace Besm6.Processor.Arithmetic
             MantissaExponent dividend = new MantissaExponent(accumulator);
             MantissaExponent divisor = new MantissaExponent(val);
 
-            // SIMH besm6_divide: 42-bit mantissa division, right normalization
+            // reference besm6_divide: 42-bit mantissa division, right normalization
             // when the quotient sign bit disagrees with its double-sign bit,
             // then the shared normalize_and_round path.
             ulong quotient = AuDivide((ulong)dividend.Mantissa & AuBits42,
@@ -112,7 +112,7 @@ namespace Besm6.Processor.Arithmetic
             (int)((value >> (bitNumber - 1)) & 1);
 
         /// <summary>
-        /// Bit-level model of SIMH besm6_arith.c au_divide / tools/b6div.py
+        /// Bit-level model of the documented division algorithm / tools/b6div.py
         /// (TO-3 part IV, 4.16): 42-iteration non-restoring array with the
         /// printed table 4.4 digit selection and special final rounding.
         /// Inputs and output are 42-bit two's-complement mantissas.

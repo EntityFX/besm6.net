@@ -7,7 +7,7 @@ namespace Besm6.Tests
 {
     /// <summary>
     /// Контрактные тесты экстракодов без сценарной обвязки (audit P0-4, P1-8, P1-9).
-    /// Референс: ref/extracode.cpp — case 051..056 (матфункции),
+    /// Контракт: case 051..056 (матфункции),
     /// 060/062/066/077 (default → «Unimplemented extracode»), 073 (no-op),
     /// 074 (throw ""), 200/210 (reserved/no-op).
     /// E51-E56 проверяют WIRING хендлера (правильная функция на A и обратно):
@@ -48,7 +48,7 @@ namespace Besm6.Tests
 
         // ─── E74: «finish the job» — intentional halt (P0) ─────────────────
         /// <summary>
-        /// ref/extracode.cpp L110-111: case 074 → throw Exception("") —
+        /// case 074 → throw Exception("") —
         /// ПУСТОЕ сообщение является сигналом завершения работы, а не ошибкой:
         /// DubnaLoader переводит его в Halt (Intercept с пустым сообщением).
         /// </summary>
@@ -68,7 +68,7 @@ namespace Besm6.Tests
             catch (ProcessorException ex)
             {
                 Assert.AreEqual(string.Empty, ex.Message,
-                    "E74 = «finish the job»: пустое сообщение, как в C++ референсе");
+                    "E74 = «finish the job»: пустое сообщение, как в эталонной модели");
             }
 
             // Состояние не трогается — остановка, а не обработка.
@@ -114,12 +114,12 @@ namespace Besm6.Tests
 
             Assert.IsTrue(handler.Handle(E50, 0));
             Assert.AreEqual(0x8000UL, machine.Cpu.A.Value,
-                "E50 070200 must return the capability mask used by the C++ reference");
+                "E50 070200 must return the capability mask used by the reference model");
         }
 
         // ─── E60 / E62 / E66 / E77: unsupported → false (P1-9) ──────────────
         /// <summary>
-        /// ref/extracode.cpp default: throw "Unimplemented extracode ...".
+        /// default: throw "Unimplemented extracode ...".
         /// В C# контрактом является false от хендлера — CPU-исполнитель
         /// превращает его в ProcessorException("Extracode N not implemented").
         /// </summary>

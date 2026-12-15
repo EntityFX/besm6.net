@@ -25,7 +25,7 @@ public sealed class MachineJobConfiguration
     public MachineBootImage? BootImage { get; set; }
     /// <summary>Console marker that means a native OS boot reached its ready prompt (e.g. DISPAK "CM1").</summary>
     public string? ReadyMarker { get; set; }
-    /// <summary>Use the SIMH -25 boot plan (pult9-25/boot_dubna-25, DD drum 25).</summary>
+    /// <summary>Use the reference -25 boot plan (pult9-25/boot_dubna-25, DD drum 25).</summary>
     public bool Drum25 { get; set; }
     public uint EntryAddress { get; set; } = 8;
     public uint ControlFlags { get; set; } = 0x403;
@@ -70,8 +70,8 @@ public sealed class MachineJobConfiguration
         {
             "classical32k" => Processor.Memory.MemoryConfiguration.Classical32K,
             "dubna128k" => Processor.Memory.MemoryConfiguration.Dubna128K,
-            "simh512k" => Processor.Memory.MemoryConfiguration.Simh512K,
-            _ => throw new ArgumentException("memoryConfiguration must be 'classical32k', 'dubna128k' or 'simh512k'.")
+            "extended512k" => Processor.Memory.MemoryConfiguration.Extended512K,
+            _ => throw new ArgumentException("memoryConfiguration must be 'classical32k', 'dubna128k' or 'extended512k'.")
         };
         if (InstructionLimit < 0 || EntryAddress >= ArchitectureConstants.WordCount)
             throw new ArgumentException("Instruction limit must be non-negative (0 disables it) and CPU entry address must fit 15 bits.");

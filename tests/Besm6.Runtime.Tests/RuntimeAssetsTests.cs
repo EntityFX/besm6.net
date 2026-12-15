@@ -29,7 +29,6 @@ namespace Besm6.Tests
                     {
                         Path.Combine(dir.FullName, "tapes"),
                         Path.Combine(dir.FullName, "ref", "tapes"),
-                        Path.Combine(dir.FullName, "ref", "dubna", "tapes"),
                     })
                     {
                         if (File.Exists(Path.Combine(cand, "monsys.9"))) return cand;
@@ -49,7 +48,7 @@ namespace Besm6.Tests
                 Assert.IsFalse(string.IsNullOrWhiteSpace(a.Sha256), "sha missing for " + a.Name);
                 Assert.AreEqual(64, a.Sha256!.Length);
                 Assert.IsFalse(string.IsNullOrWhiteSpace(a.Provenance), "provenance missing for " + a.Name);
-                // SuperPlan Gate A: эталонный dubna распространяется под MIT, поэтому
+                // SuperPlan Gate A: обязательные образы распространяются под MIT, поэтому
                 // обязательные образы входят в репозиторий и publish-пакет.
                 Assert.AreEqual(RuntimeAssetLicense.Bundled, a.License, "license for " + a.Name);
                 Assert.IsFalse(string.IsNullOrWhiteSpace(a.ObtainHint), "obtain hint missing for " + a.Name);

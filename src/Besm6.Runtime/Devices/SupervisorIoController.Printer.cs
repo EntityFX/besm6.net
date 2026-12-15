@@ -9,7 +9,7 @@ public sealed partial class SupervisorIoController
 
     /// <summary>
     /// Functional delay from an АЦПУ ЕС operation to its state byte and ДРП
-    /// completion (SIMH <c>ES_DELAY</c>). Like the АЦПУ-128 periods this is a
+    /// completion (reference <c>ES_DELAY</c>). Like the АЦПУ-128 periods this is a
     /// scheduling delay, not hardware time.
     /// </summary>
     public ulong EsPrinterTicks
@@ -18,7 +18,7 @@ public sealed partial class SupervisorIoController
         set { if (value == 0) throw new ArgumentOutOfRangeException(nameof(value)); _esPrinterTicks = value; }
     }
 
-    private ulong _printerSlowStartTicks; // 0 disables the SIMH motor ramp-up unless the host sets it.
+    private ulong _printerSlowStartTicks; // 0 disables the reference motor ramp-up unless the host sets it.
     private ulong _printerFastStartTicks;
 
     /// <summary>АЦПУ-128 motor ramp-up before the first sync pulse after reset or motor-off.</summary>
@@ -28,7 +28,7 @@ public sealed partial class SupervisorIoController
         set { _printerSlowStartTicks = value; }
     }
 
-    /// <summary>АЦПУ-128 ramp-up after ribbon-off (SIMH FAST_START).</summary>
+    /// <summary>АЦПУ-128 ramp-up after ribbon-off (reference FAST_START).</summary>
     public ulong PrinterFastStartTicks
     {
         get => _printerFastStartTicks;
@@ -100,7 +100,7 @@ public sealed partial class SupervisorIoController
                 state.Running = true;
                 _ready &= ~(1U << (23 - printer));
                 state.Feed = 1;
-                // SIMH printer_control case 4: the motor ramps up before the
+                // reference printer_control case 4: the motor ramps up before the
                 // first sync pulse (100 ms cold, 1 ms after ribbon-off).
                 if (state.Pending is null)
                 {
@@ -168,7 +168,7 @@ public sealed partial class SupervisorIoController
         }
     }
 
-    /// <summary>033 070/071: one КУС to an АЦПУ ЕС-7032/7033 (SIMH es_prn_write).</summary>
+    /// <summary>033 070/071: one КУС to an АЦПУ ЕС-7032/7033 (reference es_prn_write).</summary>
     private void ControlEsPrinter(int printer, uint kus)
     {
         var state = _printers[printer];
@@ -238,7 +238,7 @@ public sealed partial class SupervisorIoController
         }
     }
 
-    /// <summary>04070/04071: АЦПУ ЕС state byte (SIMH es_prn_read).</summary>
+    /// <summary>04070/04071: АЦПУ ЕС state byte (reference es_prn_read).</summary>
     private uint ReadEsPrinter(int printer)
     {
         var state = _printers[printer];
@@ -247,10 +247,10 @@ public sealed partial class SupervisorIoController
         return state.EsWriting ? EsStatusDataRequest : 0;
     }
 
-    /// <summary>04027: ДРП of both АЦПУ ЕС (SIMH es_prn_drp).</summary>
+    /// <summary>04027: ДРП of both АЦПУ ЕС (reference es_prn_drp).</summary>
     private uint ReadEsDrp() => _esDrp;
 
-    /// <summary>033 026: write the ДРП mask (SIMH es_prn_mask).</summary>
+    /// <summary>033 026: write the ДРП mask (reference es_prn_mask).</summary>
     private void SetEsDrmMask(uint mask)
     {
         _esDrm = mask & (EsDrpMask(0) | EsDrpMask(1));
@@ -278,7 +278,7 @@ public sealed partial class SupervisorIoController
         state.Pending = ScheduleIo(IoEventKind.PrinterZero, EsPrinterTicks, () => EsPrinterEvent(printer));
     }
 
-    /// <summary>Print the accepted ES line (SIMH es_prn_print).</summary>
+    /// <summary>Print the accepted ES line (reference es_prn_print).</summary>
     private void PrintEsLine(int printer)
     {
         var state = _printers[printer];
@@ -297,7 +297,7 @@ public sealed partial class SupervisorIoController
         if (text.Length != 0) EsPrinterOutput?.Invoke(printer, text.ToString());
     }
 
-    /// <summary>Rows/paper motion (SIMH es_prn_feed).</summary>
+    /// <summary>Rows/paper motion (reference es_prn_feed).</summary>
     private void FeedEsPrinter(int printer, int skip)
     {
         var text = new StringBuilder();
@@ -334,7 +334,7 @@ public sealed partial class SupervisorIoController
 
     private static uint EsDrpMask(int printer) => 8U >> printer; // 010 >> num
 
-    // SIMH dkoi_to_unicode (besm6_printer.c): ДКОИ, the АЦПУ ЕС character set.
+    // reference dkoi_to_unicode (reference model): ДКОИ, the АЦПУ ЕС character set.
     private static int DkoiToUnicode(int ch)
     {
         if (ch >= 0xB8) return DkoiLetters[ch - 0xB8];

@@ -8,7 +8,7 @@ long limit = 2_000_000;
 double clockMhz = ModelTime.DefaultClockMhz;
 // Native OS guest fast-clock calibration: 32,000 functional ticks per
 // CLK_TPS=250 tick at the functional CPU's effective speed, so the DD
-// operator/status timestamp reaches .03 like the SIMH reference.
+// operator/status timestamp reaches .03 like the reference.
 ulong timerPeriod = 32_000, serialPeriod = 8;
 string? keys = null; bool trace = false; bool tail = false; bool drum25 = false; bool dumpVjm = false; bool watchOverwrite = false; bool traceCopy = false; bool traceDisk = false; bool runCardJob = false; bool traceChecksum = false; bool tracePanel = false; bool traceCard = false; bool traceStop = false; bool trace207 = false; bool trace30 = false; bool traceTumbler = false; bool traceA = false; bool traceM13 = false; bool traceLockstep = false;
 uint lockstepStart = 0; uint lockstepStop = 0x2AC; long lockstepMax = 5000;
@@ -199,7 +199,7 @@ if (trace30)
 }
 if (traceM13)
 {
-    // Decimal M[13] is octal M15, matching SIMH's M[017] stack pointer.
+    // Decimal M[13] is octal M15, matching reference's M[017] stack pointer.
     var lastM15 = machine.Cpu.GetM(13);
     var lastC = machine.Cpu.C;
     bool lastCActive = machine.Cpu.CActive;
@@ -491,7 +491,7 @@ if (runCardJob)
 {
     boot.ConfigurePrinter(0);
     boot.ConfigurePrinter(1); // reference card-run.ini attaches prn0 and prn1
-    // Reference printer timing (SIMH besm6_printer.c: 1.4 ms/shift, 1 ms/zero)
+    // Reference printer timing (reference model: 1.4 ms/shift, 1 ms/zero)
     // at the 10 MHz model clock. The defaults (20 ticks) retire a line far too
     // quickly for the DD's hammer/sync loop.
     machine.SupervisorIo!.PrinterPulseTicks = 14_000;

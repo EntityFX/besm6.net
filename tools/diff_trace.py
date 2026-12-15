@@ -217,7 +217,7 @@ def format_report(result: TraceResult) -> str:
     if result.differences:
         lines.append("Differing fields:")
         for field, (cpp_value, cs_value) in result.differences.items():
-            lines.append(f"  {field}: C++={cpp_value} C#={cs_value}")
+            lines.append(f"  {field}: reference={cpp_value} C#={cs_value}")
     if result.context_before or result.context_after:
         def compact(label, pair):
             left, right = pair

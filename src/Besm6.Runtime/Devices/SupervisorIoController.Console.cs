@@ -128,7 +128,7 @@ public sealed partial class SupervisorIoController
     /// One operator keystroke in KOI-7. A Videoton line (the default selected by
     /// <c>attach ttyN console</c>) applies vt_fix and even parity; a plain Consul
     /// applies koi7_to_consul and odd parity, dropping keys it has no key for,
-    /// exactly as SIMH consul_receive() does.
+    /// exactly as reference consul_receive() does.
     /// </summary>
     public void ReceiveConsole(int channel, byte sevenBitCode)
     {
@@ -205,7 +205,7 @@ public sealed partial class SupervisorIoController
     /// <summary>
     /// The C# console event carries KOI-7 bytes, so a VIDI Backspace is already
     /// the authentic bare BS (0x08). A destructive erase is a host rendering
-    /// choice; the configured SIMH <c>authbs</c> flag is retained for consumers.
+    /// choice; the configured reference <c>authbs</c> flag is retained for consumers.
     /// </summary>
     public bool ConsoleAuthenticBackspace(int channel)
     {
@@ -219,7 +219,7 @@ public sealed partial class SupervisorIoController
         return _consoleTerminal[channel];
     }
 
-    /// <summary>Selected configuration attachment. An attached typewriter initially asserts CAN_PRINT (SIMH tty_reset).</summary>
+    /// <summary>Selected configuration attachment. An attached typewriter initially asserts CAN_PRINT (reference tty_reset).</summary>
     public void ConfigureConsole(int channel, bool connected = true)
     {
         ValidateDrum(channel);
@@ -227,13 +227,13 @@ public sealed partial class SupervisorIoController
         _consolePending[channel] = null;
         _consoleConnected[channel] = connected;
         _consoleInput[channel] = 0;
-        // SIMH tty_reset sets CONS_READY[0]=0o200 and CONS_READY[1]=0o40 on
+        // reference tty_reset sets CONS_READY[0]=0o200 and CONS_READY[1]=0o40 on
         // every reset, independent of which console unit is attached.
         uint consoleReady = 1U << (7 - channel * 2);
         if (connected) _ready2 |= (1U << 7) | (1U << 5);
         else _ready2 &= ~consoleReady;
         _peripheral &= ~((1U << (9 - channel)) | (1U << (11 - channel)));
-        // SIMH tty_reset asserts CONS_CAN_PRINT on both Consul channels
+        // reference tty_reset asserts CONS_CAN_PRINT on both Consul channels
         // (0o1000 | 0o400), not only the channel being configured.
         if (connected) _peripheral |= (1U << 9) | (1U << 8);
         NotifyInterrupts();

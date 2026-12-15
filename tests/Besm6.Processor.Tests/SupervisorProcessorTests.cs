@@ -47,7 +47,7 @@ public sealed class SupervisorProcessorTests
         Assert.IsFalse(cpu.RightInstruction);
         Assert.AreEqual(130u, cpu.GetM(14));
         Assert.AreEqual(9u, supervisor.ReadModifier(26));
-        // SIMH extracode entry replaces PSW with 0o2007 (0x407), dropping
+        // reference extracode entry replaces PSW with 0o2007 (0x407), dropping
         // AutomaticB and the other non-address controls.
         Assert.AreEqual(0x407u, supervisor.Status.EncodedControls);
         Assert.AreEqual(0x123456789ABCUL, cpu.A.Value);
@@ -59,11 +59,11 @@ public sealed class SupervisorProcessorTests
         cpu.Step();
         Assert.AreEqual(9u, cpu.K);
         Assert.IsFalse(cpu.RightInstruction);
-        // SIMH iret keeps only PSW_WRITE_WATCH (0x10) from the current PSW and
+        // reference iret keeps only PSW_WRITE_WATCH (0x10) from the current PSW and
         // restores the address controls from SPSW. SPSW here is interrupt mode
         // only, so all M17 address controls are clear.
         Assert.AreEqual(0u, supervisor.Status.EncodedControls);
-        // SIMH reset starts in extracode mode (RUU_EXTRACODE), so the saved
+        // reference reset starts in extracode mode (RUU_EXTRACODE), so the saved
         // SPSW mode restores extracode, not interrupt.
         Assert.AreEqual(SupervisorMode.Extracode, supervisor.Mode);
     }
@@ -94,7 +94,7 @@ public sealed class SupervisorProcessorTests
         cpu.Step();
         Assert.AreEqual(expected, cpu.K);
         Assert.AreEqual(SupervisorMode.Mathematical, supervisor.Mode);
-        // SIMH iret preserves only PSW_WRITE_WATCH from the current PSW; SPSW
+        // reference iret preserves only PSW_WRITE_WATCH from the current PSW; SPSW
         // carries no address controls and no write-watch bit.
         Assert.AreEqual(0x10u, supervisor.Status.EncodedControls);
         Assert.AreEqual(99UL, cpu.A.Value);
@@ -206,7 +206,7 @@ public sealed class SupervisorProcessorTests
     }
 
     [TestMethod]
-    public void InvalidSpecialRegisterAddressesAreSimhNoOps()
+    public void InvalidSpecialRegisterAddressesAreReferenceNoOps()
     {
         var (cpu, _, supervisor) = Create(0);
         cpu.SetA(0x123456);
@@ -218,7 +218,7 @@ public sealed class SupervisorProcessorTests
     }
 
     [TestMethod]
-    public void ModReadOfRawBrzIgnoresControlBitsLikeSimhMmuGetcache()
+    public void ModReadOfRawBrzIgnoresControlBitsLikeReferenceMmuGetcache()
     {
         var (cpu, _, supervisor) = Create(Half((uint)Opcode.Mod, 0x80));
         cpu.SetA(123);
@@ -480,7 +480,7 @@ public sealed class SupervisorProcessorTests
         memory.HostMemory.Write(0x140, new((ulong)Half((uint)Opcode.Ij, 0, 3) << 24));
         memory.HostMemory.Write(9 * 1024 + 2, new(0x1234));
 
-        // SIMH next_mod == 0 clears RUU_MOD_RK; a zero M20 is not pending.
+        // reference next_mod == 0 clears RUU_MOD_RK; a zero M20 is not pending.
         cpu.Step();
         Assert.IsFalse(cpu.CActive);
         Assert.AreEqual(0u, cpu.C);

@@ -40,14 +40,14 @@ public sealed record NativeOsBootProgress(NativeOsBootPhase Phase, long Instruct
 /// never guest medium names.</summary>
 public sealed class NativeOsBootOptions
 {
-    /// <summary>Functional ticks per guest fast-clock tick (SIMH CLK_TPS=250 calibration).</summary>
+    /// <summary>Functional ticks per guest fast-clock tick (reference CLK_TPS=250 calibration).</summary>
     public ulong TimerPeriodTicks { get; init; } = NativeOsBootSession.DefaultTimerPeriodTicks;
     public ulong SerialPeriodTicks { get; init; } = NativeOsBootSession.DefaultSerialPeriodTicks;
     /// <summary>Boot from the experimental drum-25 image instead of the canonical drum 0.</summary>
     public bool Drum25 { get; init; }
     /// <summary>Number of АЦПУ units to attach (0 = none, 1 = prn0, 2 = prn0+prn1).</summary>
     public int PrinterUnits { get; init; } = 1;
-    /// <summary>Reference printer timing (SIMH besm6_printer.c) at the 10 MHz model clock.</summary>
+    /// <summary>Reference printer timing (reference model) at the 10 MHz model clock.</summary>
     public ulong PrinterPulseTicks { get; init; } = 1_400;
     public ulong PrinterZeroTicks { get; init; } = 1_000;
     public ExecutionSpeed Speed { get; init; } = ExecutionSpeed.Max;
@@ -86,7 +86,7 @@ public sealed class NativeOsBootOptions
 public sealed class NativeOsBootSession
 {
     public const ulong DefaultTimerPeriodTicks = 32_000;
-    // SIMH tty_turbo 300 Hz bit clock: 1000*MSEC/300 = 3333 us model time;
+    // reference tty_turbo 300 Hz bit clock: 1000*MSEC/300 = 3333 us model time;
     // functional calibration 32,000 ticks / 4 ms = 8 ticks/us -> 26,664 ticks.
     public const ulong DefaultSerialPeriodTicks = 26_664;
     public const long DefaultInstructionBudget = 2_000_000_000;
@@ -135,13 +135,13 @@ public sealed class NativeOsBootSession
         var executionModel = options?.ExecutionModel ?? MachineExecutionModel.Functional;
         var memory = configuration.MemoryConfiguration.ToLowerInvariant() switch
         {
-            "simh512k" => Processor.Memory.MemoryConfiguration.Simh512K,
+            "extended512k" => Processor.Memory.MemoryConfiguration.Extended512K,
             // Native OS Dubna historically defaults to 128K when a job omits
             // memoryConfiguration (the DTO default is classical32k).
             "dubna128k" or "classical32k" => Processor.Memory.MemoryConfiguration.Dubna128K,
-            _ => throw new ArgumentException("Native OS requires memoryConfiguration 'dubna128k' or 'simh512k'.")
+            _ => throw new ArgumentException("Native OS requires memoryConfiguration 'dubna128k' or 'extended512k'.")
         };
-        var machine = memory == Processor.Memory.MemoryConfiguration.Simh512K
+        var machine = memory == Processor.Memory.MemoryConfiguration.Extended512K
             ? new MachineCore(ProcessorProfile.Supervisor, memory)
             : MachineCore.CreateNativeDubna128K();
         if (dispak) machine.SupervisorIo!.ConfigureMgEs(true); // DISPAK expects ES-5017 on direction 4.
@@ -242,7 +242,7 @@ public sealed class NativeOsBootSession
         Boot.PatchDiscChecksum();
         Boot.StartDispatcher();
         Boot.ConfigureConsole(_options.SerialPeriodTicks, _options.TimerPeriodTicks);
-        // SIMH functional instruction-count calibration.
+        // reference functional instruction-count calibration.
         Machine.SupervisorIo!.CompletionDelayTicks = 20;
         Machine.SupervisorIo.CardColumnTicks = 2_500;
         if (_options.PrinterUnits > 0)

@@ -62,7 +62,7 @@ public sealed partial class SupervisorIoController
         PulseSerialClock();
     }
 
-    /// <summary>One serial bit clock. Inverted seven-bit data, parity and stop framing match SIMH vt_print/vt_receive.</summary>
+    /// <summary>One serial bit clock. Inverted seven-bit data, parity and stop framing match reference vt_print/vt_receive.</summary>
     public void PulseSerialClock()
     {
         _serialIn = 0;
@@ -99,7 +99,7 @@ public sealed partial class SupervisorIoController
                     line.InputStage = 1;
                     _serialIn |= mask;
                     _interrupts |= SerialInputStart;
-                    // SIMH vt_receive case 0: MGRP |= GRP_SERIAL when a frame starts.
+                    // reference vt_receive case 0: MGRP |= GRP_SERIAL when a frame starts.
                     ExternalInterruptMask |= SerialInterrupt;
                 }
             }
@@ -126,18 +126,18 @@ public sealed partial class SupervisorIoController
     }
 
     /// <summary>
-    /// SIMH mux_clear (увв 0153, ГЕНС1 КЦОТ): release the mux receive register
+    /// reference mux_clear (увв 0153, ГЕНС1 КЦОТ): release the mux receive register
     /// and re-assert PRP_MUX_DONE while the interface is idle. The C# serial
     /// never models an in-flight mux syllable, so it is always ready to send,
-    /// exactly as SIMH's <c>if (!mux_tx_busy) PRP |= PRP_MUX_DONE</c>. With no
+    /// exactly as reference's <c>if (!mux_tx_busy) PRP |= PRP_MUX_DONE</c>. With no
     /// КАДОПАМ/ДКС the PRP bits keep their mux meaning (dks_dev is disabled),
-    /// so the SIMH early return does not apply.
+    /// so the reference early return does not apply.
     /// </summary>
     public void ClearMuxInterface()
     {
-        // With DKS enabled, bits 8-5 of PRP are DKS channel interrupts; SIMH
+        // With DKS enabled, bits 8-5 of PRP are DKS channel interrupts; reference
         // mux_clear clears only the mux register state and returns before
-        // touching PRP_MUX_INPUT/PRP_MUX_DONE (besm6_tty.c mux_clear).
+        // touching PRP_MUX_INPUT/PRP_MUX_DONE (reference model mux_clear).
         if (_dksEnabled) return;
         _peripheral &= ~MuxInput;
         _peripheral |= MuxDone;

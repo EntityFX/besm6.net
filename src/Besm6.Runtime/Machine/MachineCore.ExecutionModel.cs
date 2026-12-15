@@ -161,7 +161,7 @@ public partial class MachineCore
                 if (step.Completed > 0 && step.Instruction is { Instruction: { Instruction: { } decoded } handle } &&
                     IsHardwareDubnaIdleReturn(decoded.Opcode, handle))
                 {
-                    // SIMH set cpu idle=2: at the exact Dubna dispatcher idle loop or
+                    // reference set cpu idle=2: at the exact Dubna dispatcher idle loop or
                     // guarded pre-planner shape loop, wait directly for the next
                     // hardware calendar event instead of spinning instruction by instruction.
                     SupervisorIo?.CheckInitialSetup();

@@ -10,8 +10,8 @@ namespace Besm6.Runtime.Loading;
 public readonly record struct B6LoadResult(int Words, uint? StartAddress);
 
 /// <summary>
-/// Loader for the textual .b6 memory-image format used by DISPAK and SIMH
-/// (besm6_sys.c besm6_load): Cyrillic/Latin line codes set load address (в/b),
+/// Loader for the textual .b6 memory-image format used by DISPAK and reference
+/// (формат загрузчика): Cyrillic/Latin line codes set load address (в/b),
 /// entry address (п/p), data words (с/c), instructions (к/k), or IEEE floating
 /// point values (ч/f). Addresses are octal; words below 010 are panel switches.
 /// </summary>
@@ -79,7 +79,7 @@ public static class B6ImageLoader
                 address++;
                 words++;
             }
-            // Unknown codes are ignored like SIMH comment/unrecognized lines only
+            // Unknown codes are ignored like reference comment/unrecognized lines only
             // when they do not start with whitespace; keep strict for real files.
             else
             {

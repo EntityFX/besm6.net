@@ -13,7 +13,7 @@ using Processor = global::Besm6.Processor.Cpu.Processor;
 
 /// <summary>
 /// Arithmetic fault delivery: the cause bits C# latches into the internal
-/// interrupt register for overflow and division by zero, matching SIMH
+/// interrupt register for overflow and division by zero, matching reference
 /// GRP_OVERFLOW|GRP_RAM_CHECK / GRP_DIVZERO|GRP_RAM_CHECK.
 /// </summary>
 [TestClass]
@@ -55,7 +55,7 @@ public sealed class ArithmeticFaultCauseTests
 
         Assert.IsFalse(cpu.Step());
         Assert.AreEqual(0x140u, cpu.K, "internal interrupt vector");
-        // SIMH GRP_DIVZERO|GRP_RAM_CHECK = 0o34000010 (bits 21..23 plus bit 4).
+        // reference GRP_DIVZERO|GRP_RAM_CHECK = 0o34000010 (bits 21..23 plus bit 4).
         Assert.AreEqual((7UL << 20) | 8UL, supervisor.InternalInterrupts,
             "division by zero latches GRP_DIVZERO and GRP_RAM_CHECK");
     }
@@ -72,7 +72,7 @@ public sealed class ArithmeticFaultCauseTests
 
         Assert.IsFalse(cpu.Step());
         Assert.AreEqual(0x140u, cpu.K, "internal interrupt vector");
-        // SIMH GRP_OVERFLOW|GRP_RAM_CHECK = 0o14000010 (bits 20..21 plus bit 4).
+        // reference GRP_OVERFLOW|GRP_RAM_CHECK = 0o14000010 (bits 20..21 plus bit 4).
         Assert.AreEqual((3UL << 20) | 8UL, supervisor.InternalInterrupts,
             "overflow latches GRP_OVERFLOW and GRP_RAM_CHECK");
     }
@@ -101,7 +101,7 @@ public sealed class ArithmeticFaultCauseTests
         Assert.AreEqual(0x140u, cpu.K);
 
         // Handler first instruction also faults before any instruction completes:
-        // SIMH iintr becomes 2 -> STOP_DOUBLE_INTR.
+        // reference iintr becomes 2 -> STOP_DOUBLE_INTR.
         memory.HostMemory.Write(0x140, new((ulong)Half((uint)Opcode.ADivX, 1024) << 24));
         memory.HostMemory.Write(1024, new(0UL));
         var stop = Assert.ThrowsExactly<ProcessorException>(() => cpu.Step());
@@ -164,7 +164,7 @@ public sealed class ArithmeticFaultCauseTests
     {
         var (cpu, memory, supervisor) = Create();
         // Reset state has RUU_AVOST_DISABLE set (ArithmeticStopBlocked == true):
-        // SIMH STOP_DIVZERO skips the stop ret when AVOST is disabled.
+        // reference STOP_DIVZERO skips the stop ret when AVOST is disabled.
         Assert.IsTrue(supervisor.ArithmeticStopBlocked);
         supervisor.Status = new(ControlUnitFlags.StopOnInternalInterrupt |
             ControlUnitFlags.StopOnControlInterrupt);
@@ -197,6 +197,6 @@ public sealed class ArithmeticFaultCauseTests
         Assert.AreEqual((7UL << 20) | 8UL, stop.Signal);
         Assert.AreEqual(8u, cpu.K, "STOP_DIVZERO returns before op_int_1");
         Assert.AreEqual(0UL, supervisor.InternalInterrupts,
-            "SIMH latches GRP cause only after the halt-control check");
+            "reference latches GRP cause only after the halt-control check");
     }
 }

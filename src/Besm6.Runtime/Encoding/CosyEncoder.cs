@@ -7,7 +7,7 @@ namespace Besm6.Runtime.Encoding
     {
         /// <summary>
         /// Encode a KOI-7 string into COSY format (space packing + 6-byte alignment).
-        /// Port of encode_cosy from dubna/cosy.cpp.
+        /// Port of encode_cosy from reference model.
         /// </summary>
         public static byte[] Encode(string koi7Line)
 {

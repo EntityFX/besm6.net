@@ -7,7 +7,7 @@ namespace Besm6.Runtime.Extracodes
     internal sealed partial class HostedMathService
     {
         // ─── E50: математика + сервисы (fn из M[16]) ─────────────────────────
-        // Точный порт Processor::e50 из dubna/e50.cpp.
+        // Точный порт Processor::e50 из reference model.
         // case 0-7 — математика (A = input = output).
         // case 014/017 — разбор и форматирование текста через байтовый I/O.
         // Остальные case — сервисы ОС Дубна (no-op / DATE* / фиксированные ответы).
@@ -89,7 +89,7 @@ namespace Besm6.Runtime.Extracodes
                     break;
                 case 28800:
                     cpu.SetA(0x8000UL);
-                    break; // 070200 oct: 0'0010'0000 in dubna/e50.cpp
+                    break; // 070200 oct: 0'0010'0000 in reference model
                 case 28808: // 070210 oct: CTIME CPU seconds.
                     cpu.SetA(Word48.FromDouble(_clock.GuestTimeSeconds?.Invoke() ?? 0).Value);
                     break;
@@ -101,7 +101,7 @@ namespace Besm6.Runtime.Extracodes
             }
         }
 
-        // ─── E51-E56: элементарные функции (порт dubna/extracode.cpp e51..e56) ──
+        // ─── E51-E56: элементарные функции (порт reference model e51..e56) ──
         // Диспетчеризация по M[16] (индексный регистр 16): addr=0 — основная функция.
         // Только *51 поддерживает addr=1 (cos).
         internal void E51()

@@ -8,7 +8,7 @@ namespace Besm6.Tests
     /// CERNlib-совместимость: каждый активный случай из CernLibManifest (397:
     /// 183 lib1 + 214 lib2) компилируется FORTRAN-компилятором MONSYS, линкуется
     /// с CERN-библиотекой, исполняется, и stdout строго сравнивается с
-    /// ref/tests/lib{N}/expect_{name}.txt.
+    /// lib{N}/expect_{name}.txt.
     ///
     /// Beacon-случаи (lib1/a400, lib2/z005) входят в общую матрицу.
     /// w303 — отдельное эталонное исключение ([Ignore], вечный цикл в эталоне).
@@ -37,11 +37,11 @@ namespace Besm6.Tests
             if (r.Classification == CernLibClassification.MissingSource)
             {
                 // Data-gated skip (baseline «accepted skip»): this case's .f/expect files are
-                // not present — e.g. a CI checkout has no gitignored ref/tests corpus, only the
+                // not present — e.g. a CI checkout has no local test corpus, only the
                 // committed examples/cernlib beacon subset is available. Skip (Inconclusive),
                 // don't fail, so the gate degrades gracefully instead of crashing discovery.
                 Assert.Inconclusive(
-                    c + ": CERN-данные отсутствуют (нет ref/tests; доступен только коммиченный examples/cernlib) — data-gated skip.");
+                    c + ": CERN-данные отсутствуют (нет локального корпуса; доступен только коммиченный examples/cernlib) — data-gated skip.");
             }
             if (r.Success) return;
 
@@ -119,7 +119,7 @@ namespace Besm6.Tests
         }
 
         [TestMethod]
-        [Ignore("В C++ cernlib_test.cpp закомментирован: вечный цикл (не портится до изменения expect)")]
+        [Ignore("В Эталонный CERN-тест закомментирован: вечный цикл (не портится до изменения expect)")]
         public void W303_LoopsForever()
 
         {
