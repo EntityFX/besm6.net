@@ -533,6 +533,26 @@ public sealed class WorkerTests
     }
 
     [TestMethod]
+    public async Task JitRunsHostedDubnaFullAndRejectsUnsupportedModes()
+    {
+        await using var f = new Fixture();
+        await f.StartAsync(TwoInstructions);
+        await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
+            "full", MachineModel: "dubna", Jit: true));
+        Assert.IsTrue(Fixture.Data(await f.UntilAsync("completed")).GetProperty("success").GetBoolean());
+
+        await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
+            "full", MachineModel: "supervisor-functional", Jit: true));
+        var unsupported = await f.UntilAsync("error", allowError: true);
+        StringAssert.Contains(Fixture.Data(unsupported).GetProperty("message").GetString(), "JIT");
+
+        await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
+            "debug", MachineModel: "dubna", Jit: true));
+        var debugRejected = await f.UntilAsync("error", allowError: true);
+        StringAssert.Contains(Fixture.Data(debugRejected).GetProperty("message").GetString(), "JIT");
+    }
+
+    [TestMethod]
     [DataRow("full")]
     [DataRow("debug")]
     public async Task ResetClearsTheMachineAndPreservesTheUploadedJob(string mode)

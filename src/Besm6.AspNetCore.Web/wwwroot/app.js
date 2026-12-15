@@ -117,7 +117,7 @@
     $('profile').disabled = !ready || uploading || active;
     $('profileRun').disabled = !ready || uploading || active || !$('profile').value;
     $('dropzone').setAttribute('aria-disabled', String($('file').disabled));
-    document.querySelectorAll('input[name=mode], #speed, #machineModel, #instructionLimit, #wallClockLimit, #guestClock, #statistics')
+    document.querySelectorAll('input[name=mode], #speed, #machineModel, #instructionLimit, #wallClockLimit, #guestClock, #jit, #statistics')
       .forEach(input => { input.disabled = active || uploading; });
     $('inspect').disabled = !ready || ['Loading', 'WaitingInput'].includes(state) || (!hasSnapshot && !['Running', 'Paused'].includes(state));
     $('panelRefresh').disabled = $('inspect').disabled;
@@ -138,6 +138,7 @@
     $('wallClockLimit').value = '0';
     document.querySelector('input[name=mode][value="full"]').checked = true;
     $('statistics').checked = false;
+    $('jit').checked = false;
     $('autoRefresh').checked = false;
     $('decodeMemory').checked = false;
     ui('error', '');
@@ -285,7 +286,7 @@
     selectJobFormat(options.format);
     for (const [field, id] of [['machineModel','machineModel'], ['speed','speed'], ['instructionLimit','instructionLimit']])
       if (options[field] != null) $(id).value = String(options[field]);
-    for (const id of ['guestClock','statistics','autoRefresh','decodeMemory'])
+    for (const id of ['guestClock','jit','statistics','autoRefresh','decodeMemory'])
       if (options[id] != null) $(id).checked = options[id];
     if (options.mode != null) document.querySelector(`input[name=mode][value="${options.mode}"]`).checked = true;
     if (options.speed != null) $('wallClockLimit').value = '0';
@@ -440,9 +441,10 @@
     const speed = $('speed').value;
     const guestClock = $('guestClock').checked;
     const statistics = $('statistics').checked;
+    const jit = $('jit').checked;
     clearMachine(); ui('error', '');
     setState('Loading');
-    if (!await command('start', { mode: activeMode, speed, guestClock, statistics, instructionLimit, wallClockLimitMs, machineModel: $('machineModel').value, decodeMemory: $('decodeMemory').checked })) setState('Idle');
+    if (!await command('start', { mode: activeMode, speed, guestClock, statistics, jit, instructionLimit, wallClockLimitMs, machineModel: $('machineModel').value, decodeMemory: $('decodeMemory').checked })) setState('Idle');
   });
   for (const [id, nextState] of [['pause', 'Pausing'], ['resume', 'Running'], ['step', 'Stepping'], ['stop', 'Stopping'], ['reset', 'Resetting']])
     $(id).addEventListener('click', async () => {

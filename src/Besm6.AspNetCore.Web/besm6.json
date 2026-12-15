@@ -2,5 +2,10 @@
   "tapes": "tapes",
   "defaultLimit": 20000000,
   "memorySize": 32768,
-  "speed": "max"
+  "speed": "max",
+  "jit": {
+    "compileThreshold": 8192,
+    "maxBlockInstructions": 64,
+    "profile": "dubna-core"
+  }
 }

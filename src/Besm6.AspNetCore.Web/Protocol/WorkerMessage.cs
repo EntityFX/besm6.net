@@ -22,7 +22,8 @@ public sealed record WorkerCommand(
     int MediaOffset = 0,
     int MediaCount = 32,
     string MachineModel = "dubna",
-    bool DecodeMemory = true);
+    bool DecodeMemory = true,
+    bool Jit = false);
 
 public sealed record WorkerEvent(string Type, object? Data);
 

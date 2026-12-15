@@ -45,6 +45,14 @@ public sealed class WebJobPresetTests
     }
 
     [TestMethod]
+    public void PresetAcceptsExplicitJitSelection()
+    {
+        var json = Encoding.UTF8.GetBytes("{\"kind\":\"web-job\",\"example\":\"fortran.dub\",\"jit\":true}");
+        var job = WebJobPreset.Resolve(json, true, new ExampleCatalog());
+        Assert.AreEqual(true, job.Options.Jit);
+    }
+
+    [TestMethod]
     public void PresetCanExplicitlySelectHostedSupervisorForDub()
     {
         var json = Encoding.UTF8.GetBytes("{\"kind\":\"web-job\",\"example\":\"fortran.dub\",\"machineModel\":\"supervisor-functional\"}");

@@ -79,6 +79,10 @@ namespace Besm6.Runtime.Configuration
         [JsonPropertyName("memoryWatchpointBatching")]
         public bool MemoryWatchpointBatching { get; set; }
 
+        /// <summary>Settings for the opt-in hosted Dubna JIT.</summary>
+        [JsonPropertyName("jit")]
+        public JitConfig Jit { get; set; } = new();
+
         private double _originalTimeFactor = Besm6.Runtime.Timing.HostedTimingParameters.Default.ModelTimeFactor;
         private double _originalMathFactor = Besm6.Runtime.Timing.HostedTimingParameters.Default.MathFactor;
 
@@ -133,6 +137,7 @@ namespace Besm6.Runtime.Configuration
             string json = File.ReadAllText(fullPath);
             var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
             Config config = JsonSerializer.Deserialize<Config>(json, opts) ?? new Config();
+            config.Jit ??= new JitConfig();
             config.SourceDirectory = Path.GetDirectoryName(fullPath);
             return config;
         }
@@ -168,5 +173,18 @@ namespace Besm6.Runtime.Configuration
                 ? relative
                 : Path.Combine(SourceDirectory, relative));
         }
+    }
+
+    /// <summary>Opt-in JIT cache/block settings loaded from the runtime configuration.</summary>
+    public sealed class JitConfig
+    {
+        [JsonPropertyName("compileThreshold")]
+        public int CompileThreshold { get; set; } = 8192;
+
+        [JsonPropertyName("maxBlockInstructions")]
+        public int MaxBlockInstructions { get; set; } = 64;
+
+        [JsonPropertyName("profile")]
+        public string Profile { get; set; } = "dubna-core";
     }
 }

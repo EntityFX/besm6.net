@@ -1,6 +1,8 @@
 using Besm6.Architecture.Isa;
 using Besm6.AspNetCore.Web.Protocol;
 using Besm6.Assembler.Disassembly;
+using Besm6.Jit;
+using Besm6.Jit.Integration;
 using Besm6.Runtime;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
@@ -25,6 +27,7 @@ public sealed partial class WorkerSession : IDisposable
     private Task? _runTask;
     private TaskCompletionSource? _pauseReached;
     private MachineCore? _machine;
+    private JitProcessorHook? _jitHook;
     private DubnaLoader? _loader;
     private string? _jobPath;
     private bool _debug;
@@ -158,6 +161,7 @@ public sealed partial class WorkerSession : IDisposable
         if (_runCancellation is not null) await _runCancellation.CancelAsync();
         _resume.Set();
         if (_runTask is not null) await _runTask.WaitAsync(TimeSpan.FromSeconds(5));
+        ReleaseJitHook();
         await _output.FlushAsync();
         _machine?.Puncher.Finish();
         foreach (string name in new[] { "punch.out", "stdarray.out", "cosy.out" }) File.Delete(Path.Combine(_directory, name));
@@ -200,7 +204,11 @@ public sealed partial class WorkerSession : IDisposable
             throw new InvalidDataException("Invalid speed.");
         if (command.InstructionLimit is < 0 or > 1_000_000_000 || command.WallClockLimitMs is < 0 or > 3_600_000)
             throw new InvalidDataException("Invalid execution limit.");
+        if (command.Jit &&
+            (command.MachineModel is not ("hosted" or "dubna") || command.Mode != "full"))
+            throw new InvalidDataException("JIT is available only for hosted Dubna Full runs (plain CoreMemory).");
 
+        ReleaseJitHook();
         _machine?.Puncher.Finish();
         foreach (string name in new[] { "punch.out", "stdarray.out", "cosy.out" })
             File.Delete(Path.Combine(_directory, name));
@@ -244,6 +252,7 @@ public sealed partial class WorkerSession : IDisposable
             else
             {
                 var cfg = Config.Load(Path.Combine(AppContext.BaseDirectory, "besm6.json"));
+                if (command.Jit) cfg.MemoryWatchpointBatching = true;
                 var session = MachineFactory.CreateRunSession(cfg, new RunSessionSettings(
                     speed, command.InstructionLimit, command.GuestClock,
                     BufferedMemory: command.MachineModel == "buffered",
@@ -256,6 +265,16 @@ public sealed partial class WorkerSession : IDisposable
                     HostFileDirectory: _directory));
                 _machine = session.Machine;
                 _loader = session.Loader;
+                if (command.Jit)
+                {
+                    var jit = cfg.Jit;
+                    _jitHook = JitProcessorHook.Attach(_machine.Cpu, new JitCacheOptions
+                    {
+                        CompileThreshold = jit.CompileThreshold,
+                        MaxBlockInstructions = jit.MaxBlockInstructions,
+                        Profile = jit.Profile,
+                    });
+                }
             }
             _loader.Output = text => _output.Append("print", text);
             _loader.TerminalOutput = WriteTerminalOutput;
@@ -285,8 +304,15 @@ public sealed partial class WorkerSession : IDisposable
         catch (Exception ex)
         {
             _terminal = true;
+            ReleaseJitHook();
             await SendErrorAsync(ex);
         }
+    }
+
+    private void ReleaseJitHook()
+    {
+        _jitHook?.Dispose();
+        _jitHook = null;
     }
 
     private void StartExecution()
@@ -448,6 +474,7 @@ public sealed partial class WorkerSession : IDisposable
         if (_runCancellation is not null) _ = _runCancellation.CancelAsync();
         _resume.Set();
         try { _runTask?.Wait(TimeSpan.FromSeconds(2)); } catch { }
+        ReleaseJitHook();
         _machine?.Puncher.Finish();
         _output.Dispose();
         _terminalInput.Writer.TryComplete();

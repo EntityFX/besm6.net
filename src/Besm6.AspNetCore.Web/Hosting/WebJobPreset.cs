@@ -6,7 +6,7 @@ namespace Besm6.AspNetCore.Web.Hosting;
 
 public sealed record JobOptions(string Format, string? MachineModel = null, string? Speed = null,
     string? Mode = null, long? InstructionLimit = null, bool? GuestClock = null,
-    bool? Statistics = null, bool? AutoRefresh = null, bool? DecodeMemory = null);
+    bool? Statistics = null, bool? AutoRefresh = null, bool? DecodeMemory = null, bool? Jit = null);
 public sealed record ResolvedWebJob(byte[] Content, JobOptions Options);
 
 /// <summary>Resolves catalog references once, before starting a worker. No execution hooks.</summary>
@@ -22,6 +22,7 @@ public sealed class WebJobPreset
     public bool Statistics { get; set; } = true;
     public bool AutoRefresh { get; set; }
     public bool DecodeMemory { get; set; }
+    public bool Jit { get; set; }
 
     public static ResolvedWebJob Resolve(byte[] content, bool json, ExampleCatalog catalog)
     {
@@ -52,6 +53,6 @@ public sealed class WebJobPreset
         if (!catalog.TryGetPath(preset.Example, out string path) || Path.GetExtension(path) != ".dub")
             throw new ArgumentException("Preset example must reference a bundled .dub program.");
         return new(File.ReadAllBytes(path), new("dub", preset.MachineModel, preset.Speed, preset.Mode,
-            preset.InstructionLimit, preset.GuestClock, preset.Statistics, preset.AutoRefresh, preset.DecodeMemory));
+            preset.InstructionLimit, preset.GuestClock, preset.Statistics, preset.AutoRefresh, preset.DecodeMemory, preset.Jit));
     }
 }
