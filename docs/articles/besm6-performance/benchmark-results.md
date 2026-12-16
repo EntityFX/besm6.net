@@ -2,6 +2,8 @@
 
 Коммит `190e2f6977190e42f34b33d2e56424454be89027`. По три последовательных запуска; времена и рейтинги — медианы. Original — калиброванная статистическая модель, virtual — часы хоста. Whetstone использует нормализованную сумму секций.
 
+> **Исторический снимок.** Таблица относится к указанному коммиту до исправления таймингов 2026-12-16 (`6f4be71`) и до JIT-матрицы (`ca80260`). Актуальные post-fix значения hosted `max`/`virtual`/`original` с JIT и без, а также native Hardware/JIT находятся в `reports/hosted-jit-benchmarks-2026-12-16.md`, `reports/whetstone-hardware-os-evidence-2026-12-16.md` §2.4 и `reports/hardware-os-benchmarks-2026-12-16.md`.
+
 | Бенчмарк | Время original, с | Рейтинг original | Время virtual, с | Рейтинг virtual | Единица |
 |---|---:|---:|---:|---:|---|
 | Dhrystone 2.1 | 4.360 | 0.653 | 0.340 | 8.370 | DMIPS |

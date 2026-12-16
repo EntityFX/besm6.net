@@ -167,33 +167,32 @@ Span применён только там, где есть измеримый в
 
 ### Замеры (Release, `--speed max --limit 0`, 105 244 041 инструкция)
 
-Hosted Dubna, plain `CoreMemory` (3 interleaved-раунда, одна сессия):
+Актуальный прогон 2026-12-16 после исправления таймингов (`6f4be71`),
+Whetstone FOREX, `--machine-model dubna --speed max`:
 
-| Режим | Медиана wall, с | Медиана stats, с | Медиана host MIPS |
-|---|---:|---:|---:|
-| Интерпретатор | 10.15 | 10.09 | 10.43 |
-| JIT | 2.61 | 2.57 | 41.03 |
-
-Buffered memory (hosted compatibility), полный прогон:
-
-| Режим | wall, с | stats, с | host MIPS | JIT share |
+| Режим | wall, с | CPU, с | host MIPS | JIT share |
 |---|---:|---:|---:|---:|
-| Интерпретатор | 14.57 | 14.52 | 7.25 | — |
-| JIT | 8.05 | 8.01 | 13.14 | 82.7% |
+| Интерпретатор | 9.625 | 9.688 | 10.987 | — |
+| JIT | 3.072 | 3.359 | 34.892 | 89.2% |
 
-Supervisor-functional (hosted supervisor, mapped memory), первые 1 000 000
-инструкций (проверка совместимости/масштаба, не полный прогон):
+Полная матрица всех 8 бенчмарков ref/JIT для hosted `max`, `virtual`,
+`original`, а также buffered/supervisor-замеры приведена в
+`reports/hosted-jit-benchmarks-2026-12-16.md`. В `hosted original` JIT
+сейчас не исполняет блоки: `HostedOriginalTiming` подписывается на
+`TraceInstruction`/`InstructionExecuted`, поэтому
+`jitInstructionsExecuted=0`, `jitInstructionShare=0`, а результаты и время
+хоста совпадают с интерпретатором.
 
-| Режим | stats, с | host MIPS | инструкций | JIT instructions |
-|---|---:|---:|---:|---:|
-| Интерпретатор | 0.79 | 1.27 | 1 000 000 | — |
-| JIT | ~0.75–0.85 | ~1.2–1.3 | 1 000 000 | 82 746 |
-
-Для hosted Dubna и buffered полный вывод, `memorySha256`
-(`71D6A1C3...AFDE014`) и SHA-256 гостевого вывода
-(`915A4DB5...F36E1AD`) совпадают с интерпретатором. Для
-supervisor-functional на 1M инструкций совпадают `instructions`,
-`memorySha256` (`2C4FAE8E...`) и финальный `K`.
+Buffered Dubna (`--machine-model buffered`, `max`, Whetstone): ref 11.954 с /
+CPU 11.969 с, JIT 9.783 с / CPU 9.703 с, JIT share 89.5%; гостевой результат
+17.9660 с / 4.452855 MWIPS одинаков. Supervisor-functional (Whetstone `max`):
+ref 26.024 с / CPU 25.938 с, JIT 18.016 с / CPU 17.844 с, JIT share 89.5%.
+Полная матрица всех 8 бенчмарков для buffered и hosted `original`/`max`/`virtual`
+— в `reports/hosted-jit-benchmarks-2026-12-16.md`; там же отмечено, что на
+коротких buffered-задачах (Dhrystone, MP-MFLOPS 2 ops) JIT медленнее
+интерпретатора из-за накладных расходов. Прежние исторические замеры до
+исправления таймингов: hosted Dubna 10.15 / 2.61 с; buffered 14.57 / 8.05 с;
+supervisor-functional 1M инструкций 0.79 / ~0.75–0.85 с.
 
 ### Native OS Dubna Hardware: полный Whetstone
 

@@ -472,6 +472,12 @@ fallback, STOP, самозапись, watch abort и исключения. `JitC
 аппаратные наносекунды и `Stopwatch` — разные величины. Более быстрый хостовый
 прогон не должен сам по себе менять аппаратные часы БЭСМ-6. Отдельно учитывается
 режим `virtual`, в котором hosted-сервисы времени намеренно читают часы хоста.
+В hosted `original` подключённый `HostedOriginalTiming` подписывается на
+`TraceInstruction`/`InstructionExecuted`; из-за этого JIT-hook сейчас не
+получает быстрый путь (`jitInstructionsExecuted=0`, `jitInstructionShare=0`) и
+работает как эталонный интерпретатор с pacing. Это известное ограничение, а не
+тайминговый рассинхрон; матрица замеров — в
+`reports/hosted-jit-benchmarks-2026-12-16.md`.
 
 ## 12. Правила развития
 

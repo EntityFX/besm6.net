@@ -451,7 +451,7 @@ dotnet test tests/Besm6.Cli.Tests/Besm6.Cli.Tests.csproj -c Release --no-build -
 
 ### 11.1. Проверки после исправлений
 
-- `Besm6.Runtime.Tests`: **1696 passed, 0 failed, 0 skipped** (1 м 53 с).
+- `Besm6.Runtime.Tests`: **1697 passed, 0 failed, 0 skipped** (финальный полный прогон после `ca80260`).
 - `Besm6.Processor.Tests`: **1723 passed, 0 failed, 0 skipped**.
 - `Besm6.Cli.Tests`: **55 passed, 0 failed, 0 skipped**.
 - `Besm6.Architecture.Tests`: **42 passed**; `Besm6.Assembler.Tests`: **31 passed**;
