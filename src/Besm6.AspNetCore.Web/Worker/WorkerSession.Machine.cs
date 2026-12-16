@@ -171,9 +171,14 @@ public sealed partial class WorkerSession
         FlushPrinter();
         if (result.ErrorMessage is not null || session.Phase == NativeOsBootPhase.Failed)
             return result;
+        if (session.RunDispakJob && session.PlannerReached && !session.DispakJobCompleted)
+            return LoadResult.Failed("DISPAK job did not complete before the limit.", _machine!.Cpu.K, session.Instructions);
+        if (session.RunDispakJob && session.DispakJobCompleted && !session.DispakPrinterCompleted)
+            return LoadResult.Failed("DISPAK printer output did not finish before the limit.", _machine!.Cpu.K, session.Instructions);
         // RunOperator returns the last bounded chunk result, not the phase
         // outcome. Report host success from the resolved operator phase.
-        bool success = session.PlannerReached && (!session.RunCardJob || session.CardJobCompleted);
+        bool success = session.PlannerReached && (!session.RunCardJob || session.CardJobCompleted)
+            && (!session.RunDispakJob || session.DispakPrinterCompleted);
         return success ? LoadResult.Halt(_machine!.Cpu.K, session.Instructions) : result;
     }
 

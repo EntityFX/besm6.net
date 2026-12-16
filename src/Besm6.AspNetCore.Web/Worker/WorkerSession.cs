@@ -253,9 +253,11 @@ public sealed partial class WorkerSession : IDisposable
                     }
                     try
                     {
-                        byte[] merged = await WebExampleAssets.AttachCardDeckAsync(
-                            await File.ReadAllBytesAsync(machinePath),
-                            await File.ReadAllBytesAsync(command.JobPath), _directory);
+                        byte[] machineContent = await File.ReadAllBytesAsync(machinePath);
+                        byte[] jobContent = await File.ReadAllBytesAsync(command.JobPath);
+                        byte[] merged = WebExampleAssets.IsDispakConfiguration(machineContent)
+                            ? await WebExampleAssets.AttachDispakJobAsync(machineContent, jobContent, _directory)
+                            : await WebExampleAssets.AttachCardDeckAsync(machineContent, jobContent, _directory);
                         await File.WriteAllBytesAsync(machinePath, merged);
                         await File.WriteAllBytesAsync(command.JobPath, merged);
                         json = true;

@@ -1583,6 +1583,19 @@ await Check("profiles-modes-and-example-dub", async (page, _) =>
     await page.SelectOptionAsync("#machineModel", "dispak");
     await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='dispak' && document.getElementById('fileName').textContent==='machines/native-dispak.json'");
     if (!string.IsNullOrWhiteSpace(await page.Locator("#error").TextContentAsync())) throw new Exception("DISPAK profile load reported an error");
+    await page.SelectOptionAsync("#exampleSelect", "decks/hello.dub");
+    await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='decks/hello.dub' && document.getElementById('machineModel').value==='dispak'");
+    string dispakSession = Path.Combine(Path.GetTempPath(), "besm6-web", await page.EvaluateAsync<string>("window.__sessionId"));
+    using (var merged = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(dispakSession, "job.dub"))))
+    {
+        var tape = merged.RootElement.GetProperty("devices").GetProperty("paperTapes").EnumerateArray()
+            .Single(entry => entry.GetProperty("reader").GetInt32() == 0);
+        string stagedTape = tape.GetProperty("file").GetString()!;
+        if (!File.Exists(Path.Combine(dispakSession, stagedTape))) throw new Exception("DISPAK job tape was not staged");
+        if (!(await File.ReadAllTextAsync(Path.Combine(dispakSession, stagedTape))).Contains("*NAME HELLO", StringComparison.Ordinal))
+            throw new Exception("DISPAK job tape content differs");
+    }
+    if (!string.IsNullOrWhiteSpace(await page.Locator("#error").TextContentAsync())) throw new Exception("DISPAK .dub example load reported an error");
 });
 
 await Check("os-profiles-live", async (page, _) =>
@@ -1617,6 +1630,40 @@ await Check("os-profiles-live", async (page, _) =>
     await page.WaitForFunctionAsync("n=>window.__events.filter(e=>e.type==='completed').length>n", completed);
     await Status(page, "Completed");
     if (!(await page.Locator("#terminalOutput").TextContentAsync() ?? "").Contains("CM1")) throw new Exception("DISPAK profile did not reach ready marker");
+
+    await page.ClickAsync("#examplesTab");
+    await page.WaitForFunctionAsync("document.querySelector('#exampleSelect option[value=\"decks/hello.dub\"]')");
+    await page.SelectOptionAsync("#exampleSelect", "decks/hello.dub");
+    await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='decks/hello.dub' && document.getElementById('machineModel').value==='dispak'");
+    string dispakSession = Path.Combine(Path.GetTempPath(), "besm6-web", await page.EvaluateAsync<string>("window.__sessionId"));
+    using (var merged = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(dispakSession, "job.dub"))))
+    {
+        var tape = merged.RootElement.GetProperty("devices").GetProperty("paperTapes").EnumerateArray()
+            .Single(entry => entry.GetProperty("reader").GetInt32() == 0);
+        string stagedTape = tape.GetProperty("file").GetString()!;
+        if (!File.Exists(Path.Combine(dispakSession, stagedTape))) throw new Exception("DISPAK job tape was not staged");
+        if (!(await File.ReadAllTextAsync(Path.Combine(dispakSession, stagedTape))).Contains("*NAME HELLO", StringComparison.Ordinal))
+            throw new Exception("DISPAK job tape content differs");
+    }
+    completed = await CompletedCount();
+    await page.ClickAsync("#exampleRun");
+    await page.WaitForFunctionAsync("n=>window.__events.filter(e=>e.type==='completed').length>n", completed);
+    await Status(page, "Completed");
+    if (!(await GuestOutput(page)).Contains("HELLO FROM OS DUBNA", StringComparison.OrdinalIgnoreCase))
+        throw new Exception("DISPAK tape job profile produced no hello listing");
+
+    string uploadDeck = "*NAME UPLOAD\n*FORTRAN\n        PRINT 1000\n        STOP\n 1000   FORMAT(' DISPAK UPLOAD OK')\n        END\n*EXECUTE\n*END FILE\n";
+    await page.Locator("#file").SetInputFilesAsync(new FilePayload
+    {
+        Name = "dispak-upload.dub", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(uploadDeck)
+    });
+    await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='dispak-upload.dub' && document.getElementById('machineModel').value==='dispak'");
+    completed = await CompletedCount();
+    await page.ClickAsync("#run");
+    await page.WaitForFunctionAsync("n=>window.__events.filter(e=>e.type==='completed').length>n", completed);
+    await Status(page, "Completed");
+    if (!(await GuestOutput(page)).Contains("DISPAK UPLOAD OK", StringComparison.OrdinalIgnoreCase))
+        throw new Exception("Uploaded DISPAK .dub job produced no listing");
 });
 
 await Check("source-editor", async (page, _) =>

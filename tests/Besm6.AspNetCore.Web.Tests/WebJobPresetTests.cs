@@ -233,6 +233,62 @@ public sealed class WebJobPresetTests
     }
 
     [TestMethod]
+    public async Task DispakJobAttachesPaperTapeAndReplacesReaderZero()
+    {
+        var catalog = new ExampleCatalog();
+        Assert.IsTrue(catalog.TryGetPath("machines/native-dispak.json", out string example));
+        Assert.IsTrue(catalog.TryGetPath("decks/hello.dub", out string deckPath));
+        byte[] original = await File.ReadAllBytesAsync(example);
+        Assert.IsTrue(WebExampleAssets.IsDispakConfiguration(original));
+        Assert.IsFalse(WebExampleAssets.IsDispakConfiguration(
+            Encoding.UTF8.GetBytes("{\"nativeOs\":\"dubna\"}")));
+        byte[] deck = await File.ReadAllBytesAsync(deckPath);
+        string session = Path.Combine(Path.GetTempPath(), "besm6-web-dispak-job",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(session);
+        try
+        {
+            byte[] merged = await WebExampleAssets.AttachDispakJobAsync(original, deck, session);
+            using (var document = JsonDocument.Parse(merged))
+            {
+                var tapes = document.RootElement.GetProperty("devices").GetProperty("paperTapes")
+                    .EnumerateArray().ToArray();
+                Assert.AreEqual(1, tapes.Length);
+                Assert.AreEqual(0, tapes[0].GetProperty("reader").GetInt32());
+                string staged = tapes[0].GetProperty("file").GetString()!;
+                StringAssert.StartsWith(staged, "media-");
+                string stagedPath = Path.Combine(session, staged);
+                Assert.IsTrue(File.Exists(stagedPath));
+                string text = await File.ReadAllTextAsync(stagedPath);
+                StringAssert.StartsWith(text, "ШИФР 419999 ЗС5^\r\nEEВ1А3\r\n\u001D");
+                StringAssert.Contains(text, "*NAME HELLO");
+                StringAssert.EndsWith(text, "\u001DЕКОНЕЦ\r\n");
+                Assert.IsFalse(text.Contains('`'));
+                string sha = tapes[0].GetProperty("sha256").GetString()!;
+                Assert.AreEqual(64, sha.Length);
+                Assert.AreEqual(sha.ToLowerInvariant(),
+                    Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                        await File.ReadAllBytesAsync(stagedPath))).ToLowerInvariant());
+            }
+
+            byte[] secondDeck = Encoding.UTF8.GetBytes(
+                "*NAME SECOND\n*FORTRAN\n      STOP\n      END\n*EXECUTE\n*END FILE\n");
+            byte[] second = await WebExampleAssets.AttachDispakJobAsync(merged, secondDeck, session);
+            using (var document = JsonDocument.Parse(second))
+            {
+                var tapes = document.RootElement.GetProperty("devices").GetProperty("paperTapes")
+                    .EnumerateArray().ToArray();
+                Assert.AreEqual(1, tapes.Length);
+                Assert.AreEqual(0, tapes[0].GetProperty("reader").GetInt32());
+                string text = await File.ReadAllTextAsync(
+                    Path.Combine(session, tapes[0].GetProperty("file").GetString()!));
+                StringAssert.Contains(text, "*NAME SECOND");
+            }
+        }
+        finally { Directory.Delete(session, recursive: true); }
+    }
+
+    [TestMethod]
     public async Task BundledExampleMediaInsideExamplesRootIsStagedForSession()
     {
         var catalog = new ExampleCatalog();

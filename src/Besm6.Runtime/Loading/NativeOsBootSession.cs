@@ -1,4 +1,6 @@
 using Besm6.Architecture.Machine;
+using Besm6.Architecture.Memory;
+using Besm6.Architecture.Numerics;
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Supervisor;
 using Besm6.Runtime.Configuration;
@@ -105,9 +107,13 @@ public sealed class NativeOsBootSession
     private readonly string? _readyMarker;
     private readonly uint _fallbackEntry;
     private readonly List<NativeOsBootStep> _completedSteps = new();
+    private readonly IReadOnlyList<(int Reader, string Text)> _paperTapes;
     private readonly StringBuilder _consoleBuilder = new();
+    private readonly StringBuilder _dispakConsoleBuilder = new();
     private int _decodedConsoleBytes;
+    private int _decodedDispakBytes;
     private string _consoleSnapshot = "";
+    private string _dispakConsoleSnapshot = "";
     private int _printerLinesSeen;
     private bool _printerJobEnded;
     private int _operatorState;
@@ -120,7 +126,8 @@ public sealed class NativeOsBootSession
         bool hasCardDeck = false, bool dispak = false, string? bootImageText = null,
         string? readyMarker = null, uint fallbackEntry = 8,
         HardwareClockBasis clockBasis = HardwareClockBasis.Book110,
-        NativeOsDeviceTimingPreset deviceTimingPreset = NativeOsDeviceTimingPreset.Transcript)
+        NativeOsDeviceTimingPreset deviceTimingPreset = NativeOsDeviceTimingPreset.Transcript,
+        IReadOnlyList<(int Reader, string Text)>? paperTapes = null)
     {
         Boot = boot ?? throw new ArgumentNullException(nameof(boot));
         Machine = boot.Machine;
@@ -133,8 +140,11 @@ public sealed class NativeOsBootSession
         _bootImageText = bootImageText;
         _readyMarker = readyMarker;
         _fallbackEntry = fallbackEntry;
+        _paperTapes = paperTapes ?? Array.Empty<(int Reader, string Text)>();
         HasCardDeck = !_isDispak && hasCardDeck;
         RunCardJob = _isDispak ? false : (_options.RunCardJob ?? hasCardDeck);
+        RunDispakJob = _isDispak && _paperTapes.Any(tape =>
+            tape.Reader == 0 && !string.IsNullOrWhiteSpace(tape.Text));
     }
 
     /// <summary>Create a native session from an explicit machine configuration.</summary>
@@ -174,18 +184,23 @@ public sealed class NativeOsBootSession
         };
         ResolveDiscoveredMedia(configuration, options);
         boot.AttachMedia(configuration);
+        IReadOnlyList<(int Reader, string Text)> paperTapes =
+            configuration.Devices?.LoadPaperTapeTexts(configuration.AssetDirectory)
+            ?? Array.Empty<(int Reader, string Text)>();
         bool card = configuration.Devices?.Media.Any(entry =>
             string.Equals(entry.Kind, "card", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(entry.Kind, "vu", StringComparison.OrdinalIgnoreCase)) ?? false;
         if (!dispak)
-            return new NativeOsBootSession(boot, options, card, clockBasis: clockBasis, deviceTimingPreset: devicePreset);
+            return new NativeOsBootSession(boot, options, card, clockBasis: clockBasis,
+                deviceTimingPreset: devicePreset, paperTapes: paperTapes);
         if (configuration.BootImage is null)
             throw new ArgumentException("Native OS 'dispak' requires an explicit bootImage (.b6) configuration.");
         if (string.IsNullOrWhiteSpace(configuration.ReadyMarker))
             throw new ArgumentException("Native OS 'dispak' requires an explicit readyMarker console string.");
         string bootText = System.Text.Encoding.UTF8.GetString(ReadBootImage(configuration));
         return new NativeOsBootSession(boot, options, false, true, bootText,
-            configuration.ReadyMarker, configuration.EntryAddress, clockBasis, devicePreset);
+            configuration.ReadyMarker, configuration.EntryAddress, clockBasis, devicePreset,
+            paperTapes);
     }
 
     private static byte[] ReadBootImage(MachineJobConfiguration configuration)
@@ -215,12 +230,16 @@ public sealed class NativeOsBootSession
     public IReadOnlyList<MachineMediaResolution> MediaResolutions => Boot.MediaResolutions;
     public bool HasCardDeck { get; }
     public bool RunCardJob { get; }
+    public bool RunDispakJob { get; }
     public NativeOsBootPhase Phase { get; private set; } = NativeOsBootPhase.Idle;
     public long Instructions => _preparedInstructions + _totalInstructions;
     public LoadResult? LastResult => _lastResult;
     public bool PlannerReached { get; private set; }
     public bool CardJobStarted { get; private set; }
     public bool CardJobCompleted { get; private set; }
+    public bool DispakJobStarted { get; private set; }
+    public bool DispakJobCompleted { get; private set; }
+    public bool DispakPrinterCompleted { get; private set; }
 
     /// <summary>KOI-7 rendering of the operator console (parallel Consul for Dubna, serial tty1 for DISPAK).</summary>
     public string ConsoleText => _isDispak ? Boot.SerialText : Boot.ConsoleText;
@@ -307,6 +326,8 @@ public sealed class NativeOsBootSession
         Boot.ConfigureConsole(_options.SerialPeriodTicks, _options.TimerPeriodTicks, parallelConsole: false);
         Machine.SupervisorIo!.CompletionDelayTicks = 20;
         Machine.SupervisorIo.CardColumnTicks = 2_500;
+        foreach (var tape in _paperTapes)
+            Machine.SupervisorIo.AttachPaperTapeText(tape.Reader, tape.Text);
         if (_options.PrinterUnits > 0)
         {
             Boot.ConfigurePrinter(0);
@@ -391,6 +412,15 @@ public sealed class NativeOsBootSession
         int idleChunks = 0;
         LoadResult last = LoadResult.Halt(Machine.Cpu.K, 0);
         Phase = NativeOsBootPhase.Operator;
+        // Reference driver pacing (functional model ticks/instructions):
+        // WCPP poll after boot, 10M delay before ONL A0, 1M before HOMB.
+        const long shortPoll = 1_000_000;
+        const long longPoll = 10_000_000;
+        long actionAt = 0;
+        int consolePos = 0;
+        int stage = 0;
+        bool hetSeen = false;
+        var io = Machine.SupervisorIo!;
         while (total < budget)
         {
             long chunk = Math.Min(_options.ChunkInstructions, budget - total);
@@ -398,18 +428,89 @@ public sealed class NativeOsBootSession
             total += last.Instructions;
             _lastResult = last;
             idleChunks = last.Instructions == 0 ? idleChunks + 1 : 0;
-            string console = ConsoleText;
-            if (console.Contains(marker, StringComparison.Ordinal) && last.ErrorMessage is null)
-            {
-                PlannerReached = true;
-                Phase = NativeOsBootPhase.Planner;
-                progress?.Invoke(new(Phase, _preparedInstructions + total, "dispак-ready"));
-                break;
-            }
             if (last.ErrorMessage is not null)
             {
                 Phase = NativeOsBootPhase.Failed;
                 break;
+            }
+            string console = PeekDispakConsole();
+            long now = _preparedInstructions + total;
+            if (stage == 0)
+            {
+                int markerIndex = console.IndexOf(marker, StringComparison.Ordinal);
+                if (markerIndex >= 0 && console.IndexOf('\n', markerIndex) >= 0)
+                {
+                    PlannerReached = true;
+                    Phase = NativeOsBootPhase.Planner;
+                    progress?.Invoke(new(Phase, now, "dispak-ready"));
+                    if (!RunDispakJob) break;
+                    DispakJobStarted = true;
+                    DispakPanelRequest(1, 8); // FS8: read the prepared job tape
+                    actionAt = now + shortPoll;
+                    stage = 1;
+                    progress?.Invoke(new(NativeOsBootPhase.Operator, now, "dispak-job"));
+                }
+            }
+            else if (stage == 1)
+            {
+                if (ContainsDispakJobMarker(console))
+                {
+                    DispakJobCompleted = true;
+                    actionAt = now + longPoll;
+                    stage = 2;
+                    progress?.Invoke(new(NativeOsBootPhase.Operator, now, "dispak-job-ended"));
+                }
+                else if (now >= actionAt && io.IsSerialIdle)
+                {
+                    io.ReceiveSerial(1, new byte[] { 87, 67, 80, 80, 3 }); // WCPP + ETX
+                    actionAt = now + longPoll;
+                }
+            }
+            else if (stage == 2)
+            {
+                if (now >= actionAt)
+                {
+                    DispakPanelRequest(8, 1); // ONL A0: bring the printer online
+                    consolePos = console.Length;
+                    stage = 3;
+                }
+            }
+            else if (stage == 3)
+            {
+                if (ContainsDispakResponseLine(console, consolePos, "ECT"))
+                {
+                    actionAt = now + shortPoll;
+                    stage = 4;
+                }
+            }
+            else if (stage == 4)
+            {
+                if (now >= actionAt && io.IsSerialIdle)
+                {
+                    io.ReceiveSerial(1, new byte[] { 72, 79, 77, 66, 3 }); // HOMB + ETX
+                    consolePos = console.Length;
+                    actionAt = now + longPoll;
+                    stage = 5;
+                }
+            }
+            else if (stage == 5)
+            {
+                string added = console.Length >= consolePos ? console[consolePos..] : console;
+                if (ContainsStandaloneHet(added)) hetSeen = true;
+                if (hetSeen && (_options.PrinterUnits == 0 || DispakPrinterJobFinished()))
+                {
+                    DispakPrinterCompleted = true;
+                    Phase = NativeOsBootPhase.Completed;
+                    progress?.Invoke(new(Phase, now, "dispak-printed"));
+                    break;
+                }
+                bool active = added.Contains("A0", StringComparison.Ordinal);
+                if (!hetSeen && (active || now >= actionAt) && io.IsSerialIdle)
+                {
+                    io.ReceiveSerial(1, new byte[] { 72, 79, 77, 66, 3 }); // HOMB + ETX
+                    consolePos = console.Length;
+                    actionAt = now + longPoll;
+                }
             }
             if (idleChunks >= _options.IdleChunkLimit)
             {
@@ -421,14 +522,77 @@ public sealed class NativeOsBootSession
                 Phase = NativeOsBootPhase.Completed;
                 break;
             }
-            progress?.Invoke(new(Phase, _preparedInstructions + total, "dispак-boot"));
+            if (stage != 0)
+                progress?.Invoke(new(NativeOsBootPhase.Operator, now, "dispak-job"));
         }
         _totalInstructions = total;
-        if (Phase != NativeOsBootPhase.Failed && Phase != NativeOsBootPhase.Planner)
+        if (Phase != NativeOsBootPhase.Failed && Phase != NativeOsBootPhase.Planner &&
+            Phase != NativeOsBootPhase.Completed)
             Phase = total >= budget ? NativeOsBootPhase.Completed : Phase;
-        progress?.Invoke(new(Phase, Instructions, PlannerReached ? "dispак-ready" : "dispак-boot",
+        if (!RunDispakJob && Phase == NativeOsBootPhase.Operator && !PlannerReached)
+            Phase = NativeOsBootPhase.Completed;
+        progress?.Invoke(new(Phase, Instructions,
+            PlannerReached ? "dispak-ready" : "dispak-boot",
             PlannerReached ? null : "DISPAK ready marker was not reached"));
         return last;
+    }
+
+    private string PeekDispakConsole()
+    {
+        var bytes = Boot.SerialBytes;
+        if (_decodedDispakBytes < bytes.Count)
+        {
+            for (; _decodedDispakBytes < bytes.Count; _decodedDispakBytes++)
+                _dispakConsoleBuilder.Append(CosyCodec.Koi7ToUnicode((byte)(bytes[_decodedDispakBytes] & 0x7F)));
+            _dispakConsoleSnapshot = _dispakConsoleBuilder.ToString();
+        }
+        return _dispakConsoleSnapshot;
+    }
+
+    private void DispakPanelRequest(ulong selector, ulong parameter, ulong auxiliary = 0)
+    {
+        var memory = Machine.MappedMemory ?? throw new InvalidOperationException("DISPAK requires mapped memory.");
+        memory.SetPanel(6, MemoryWord50.Form(new Word48(selector), true, true));
+        memory.SetPanel(5, MemoryWord50.Form(new Word48(parameter), true, true));
+        memory.SetPanel(4, MemoryWord50.Form(new Word48(auxiliary), true, true));
+        Machine.SupervisorIo!.RaiseInterrupts(SupervisorIoController.PanelRequestInterrupt);
+    }
+
+    private static bool ContainsDispakJobMarker(string console) =>
+        console.Contains("KЗ(", StringComparison.Ordinal) ||
+        console.Contains("КЗ(", StringComparison.Ordinal) ||
+        console.Contains("K3(", StringComparison.Ordinal) ||
+        console.Contains("К3(", StringComparison.Ordinal);
+
+    private static bool ContainsDispakResponseLine(string console, int start, string token)
+    {
+        string added = console.Length >= start ? console[start..] : console;
+        int index = added.IndexOf(token, StringComparison.Ordinal);
+        return index >= 0 && added.IndexOf('\n', index) >= 0;
+    }
+
+    private bool DispakPrinterJobFinished()
+    {
+        if (PrinterLines.Count != _printerLinesSeen)
+        {
+            for (int i = _printerLinesSeen; i < PrinterLines.Count; i++)
+                _printerJobEnded |= PrinterLines[i].Contains("\u0417A\u0414A\u0427\u0418", StringComparison.Ordinal);
+            _printerLinesSeen = PrinterLines.Count;
+        }
+        return _printerJobEnded;
+    }
+
+    private static bool ContainsStandaloneHet(string console)
+    {
+        foreach (string raw in console.Split('\n'))
+        {
+            var builder = new StringBuilder(raw.Length);
+            foreach (char value in raw)
+                if (value >= ' ' && value != '\x7f') builder.Append(value);
+            string line = builder.ToString().Trim();
+            if (line is "HET" or "НЕТ") return true;
+        }
+        return false;
     }
 
     private bool AdvanceOperator(long total, ref long sentAt, Action<NativeOsBootProgress>? progress)

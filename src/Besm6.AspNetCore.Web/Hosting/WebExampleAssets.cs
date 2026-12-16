@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -166,6 +167,82 @@ public static class WebExampleAssets
             ["sha256"] = "",
             ["readOnly"] = true,
             ["allowUnwritten"] = true,
+        });
+
+        return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// <summary>True when the staged machine configuration describes a DISPAK
+    /// cold boot and therefore takes paper-tape jobs instead of card decks.</summary>
+    public static bool IsDispakConfiguration(byte[] machineContent)
+    {
+        ArgumentNullException.ThrowIfNull(machineContent);
+        string text = Encoding.UTF8.GetString(machineContent).TrimStart('\uFEFF');
+        JsonNode? rootNode;
+        try { rootNode = JsonNode.Parse(text); }
+        catch (JsonException) { return false; }
+        return rootNode is JsonObject document &&
+            ReadString(document["nativeOs"])?.Trim().ToLowerInvariant() is "dispak" or "os-dispak";
+    }
+
+    /// <summary>
+    /// Attach a textual .dub job to a staged native DISPAK configuration. The
+    /// deck is wrapped in the DISPAK paper-tape envelope, written as a session
+    /// media file, and installed as reader 0 in devices.paperTapes.
+    /// </summary>
+    public static async Task<byte[]> AttachDispakJobAsync(byte[] machineContent, byte[] jobContent,
+        string sessionDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(machineContent);
+        ArgumentNullException.ThrowIfNull(jobContent);
+        ArgumentNullException.ThrowIfNull(sessionDirectory);
+        if (jobContent.Length is 0 or > 10_000_000)
+            throw new ArgumentException("DISPAK job must be between 1 byte and 10 MB.", nameof(jobContent));
+
+        string text = Encoding.UTF8.GetString(machineContent).TrimStart('\uFEFF');
+        JsonNode? rootNode;
+        try { rootNode = JsonNode.Parse(text); }
+        catch (JsonException ex)
+        {
+            throw new ArgumentException("Native OS machine configuration is invalid JSON: " + ex.Message,
+                nameof(machineContent), ex);
+        }
+        if (rootNode is not JsonObject document)
+            throw new ArgumentException("Native OS machine configuration must be a JSON object.",
+                nameof(machineContent));
+        string? nativeOs = ReadString(document["nativeOs"])?.Trim().ToLowerInvariant();
+        if (nativeOs is not ("dispak" or "os-dispak"))
+            throw new ArgumentException(
+                "DISPAK job requires a machine configuration with nativeOs: \"dispak\".");
+
+        string jobText = Encoding.UTF8.GetString(jobContent).TrimStart('\uFEFF');
+        string prepared = DispakJobTape.Encode(jobText);
+        byte[] bytes = new UTF8Encoding(false).GetBytes(prepared);
+        string mediaName = "media-" + Guid.NewGuid().ToString("N") + ".bin";
+        await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, mediaName), bytes);
+        string sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+        if (document["devices"] is not JsonObject devices)
+        {
+            devices = new JsonObject();
+            document["devices"] = devices;
+        }
+        if (devices["paperTapes"] is not JsonArray tapes)
+        {
+            tapes = new JsonArray();
+            devices["paperTapes"] = tapes;
+        }
+        for (int index = tapes.Count - 1; index >= 0; index--)
+        {
+            if (tapes[index] is not JsonObject entry) continue;
+            if (!TryGetInteger(entry["reader"], out long reader) || reader == 0)
+                tapes.RemoveAt(index);
+        }
+        tapes.Add(new JsonObject
+        {
+            ["reader"] = 0,
+            ["file"] = mediaName,
+            ["sha256"] = sha256,
         });
 
         return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

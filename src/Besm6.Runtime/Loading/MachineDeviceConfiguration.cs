@@ -138,6 +138,32 @@ public sealed class MachineDeviceConfiguration
         foreach (var disk in ScratchDisks) io.CreateScratchDisk(disk.Unit, disk.Volume);
     }
 
+    /// <summary>Load prepared paper-tape text for a native OS session.
+    /// SHA256 is optional for session-staged tapes and verified when present.</summary>
+    internal IReadOnlyList<(int Reader, string Text)> LoadPaperTapeTexts(string directory)
+    {
+        ArgumentNullException.ThrowIfNull(PaperTapes);
+        var readers = new HashSet<int>();
+        var result = new List<(int Reader, string Text)>();
+        foreach (var tape in PaperTapes)
+        {
+            if (tape is null || tape.Reader is < 0 or > 1 || !readers.Add(tape.Reader))
+                throw new ArgumentException("Paper readers must be unique and within 0..1.");
+            if (string.IsNullOrWhiteSpace(tape.File))
+                throw new ArgumentException("A paper tape requires a file.");
+            var bytes = File.ReadAllBytes(Path.GetFullPath(tape.File, directory));
+            if (!string.IsNullOrWhiteSpace(tape.Sha256))
+            {
+                if (tape.Sha256.Length != 64 || !tape.Sha256.All(Uri.IsHexDigit))
+                    throw new ArgumentException("Paper tape SHA256 must be a 64-digit hexadecimal string.");
+                if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(tape.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("Paper tape SHA256 mismatch.");
+            }
+            result.Add((tape.Reader, new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF')));
+        }
+        return result;
+    }
+
     private List<ResolvedMedia> ResolveMedia(string directory)
     {
         var result = new List<ResolvedMedia>();

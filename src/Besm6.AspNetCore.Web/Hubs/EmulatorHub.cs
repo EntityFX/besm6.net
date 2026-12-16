@@ -80,7 +80,12 @@ public sealed class EmulatorHub(SessionRegistry sessions, ExampleCatalog example
                     await File.ReadAllBytesAsync(fallback), fallback, examples.Root, session.Directory,
                     dispakMediaDirectory);
             }
-            try { content = await WebExampleAssets.AttachCardDeckAsync(machineContent, content, session.Directory); }
+            try
+            {
+                content = WebExampleAssets.IsDispakConfiguration(machineContent)
+                    ? await WebExampleAssets.AttachDispakJobAsync(machineContent, content, session.Directory)
+                    : await WebExampleAssets.AttachCardDeckAsync(machineContent, content, session.Directory);
+            }
             catch (Exception ex) when (ex is ArgumentException or IOException or System.Text.Json.JsonException)
             { throw new HubException(ex.Message); }
             json = true;

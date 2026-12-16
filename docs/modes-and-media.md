@@ -138,7 +138,7 @@ profiles:
 
 * `OS Dubna — cold boot to planner` (`os-dubna`);
 * `OS Dubna — card job (selected .dub)` (`os-dubna-card`);
-* `DISPAK — cold boot` (`dispak`, requires the separately distributed images);
+* `DISPAK — cold boot / tape job (.dub)` (`dispak`, requires the separately distributed images);
 * `Hosted / functional`, `Dubna`, `Dubna + buffers`, `Supervisor — functional`,
   `Supervisor — hardware` and `Native / hardware`.
 
@@ -156,6 +156,17 @@ same `NativeOsBootSession` and streams the decoded operator console and printer
 listings to the terminal and print panels. A standalone machine `.json` with
 `"nativeOs": "dubna"` or `"dispak"` still selects the cold-boot worker when
 uploaded explicitly.
+
+For DISPAK the selected `.dub` is not a card deck. The Web layer wraps it with
+`DispakJobTape.Encode` in the reference paper-tape envelope (preamble with GS
+separator, 120-column virtual cards, GS/ENDA3 and trailer; trailing backtick
+card-deck terminator lines are dropped), stages it as `devices.paperTapes`
+reader 0 and replaces any previous reader-0 tape. `NativeOsBootSession` attaches
+that tape to FS0, boots to `CM1`, then runs the reference operator sequence:
+panel request `FS8`, periodic `WCPP` polls until the job-completion marker,
+`ONL A0` to bring the printer online, and `HOMB` polls until the standalone
+`HET` completion response. Printer lines stream to the Web Print panel while the
+job runs. Without a paper tape the DISPAK profile only boots to `CM1`.
 
 OS profiles preset `speed=max`, `full` mode and an instruction limit, and
 disable `decodeMemory`, `statistics`, `jit` and `autoRefresh` (they add tracing
@@ -234,7 +245,10 @@ the host. `CheckInitialSetup` answers the guest operator-panel request via
 become newest, and publish the next OLDEST; panel entries are clean (no MRAM
 write), including the timed hardware path. Exact reference wall-clock tachyon/tty
 calibration is host-nondeterministic, so phase-independent/model-time invariants
-are used.
+are used. DISPAK paper-tape jobs use the reference `input.txt`/`punchtape.ini`
+operator path: FS0 `AttachPaperTapeText`, front-panel FS8, serial `WCPP`, printer
+`ONL A0` and `HOMB`/`HET` completion, with the MD4=ES-5017 configuration and the
+same `extended512k` geometry.
 
 **Card reader (VU).** Two readers follow the documented VU protocol: control on
 `033 0150/0151`, two columns per GRP sync on `04150/04154`, READY2 bits on

@@ -77,4 +77,55 @@ public sealed class NativeDispakBootTests
         StringAssert.Contains(session.ConsoleText, configuration.ReadyMarker!);
         StringAssert.Contains(session.ConsoleText, "ECT");
     }
+
+    [TestMethod]
+    public void DispakPaperTapeJobBootsPrintsAndCompletes()
+    {
+        var configuration = LoadDispakConfig();
+        var media = configuration.Devices?.Media ?? [];
+        var missing = media
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.File))
+            .Where(entry => !File.Exists(Path.GetFullPath(entry.File, configuration.AssetDirectory)))
+            .Select(entry => entry.File)
+            .ToArray();
+        if (missing.Length != 0)
+            Assert.Inconclusive("DISPAK media are not available at the configured relative paths: " +
+                string.Join(", ", missing));
+
+        string deckPath = Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(DispakConfigPath)!, "..", "decks", "hello.dub"));
+        string tapePath = Path.Combine(Path.GetTempPath(), "dispak-tape-" + Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(tapePath, DispakJobTape.Encode(File.ReadAllText(deckPath)));
+        try
+        {
+            configuration.Devices!.PaperTapes.Add(new MachinePaperTape
+            {
+                Reader = 0,
+                File = tapePath,
+                Sha256 = "",
+            });
+            var session = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
+            {
+                ExecutionModel = MachineExecutionModel.Functional,
+                Speed = ExecutionSpeed.Max,
+                InstructionBudget = 150_000_000,
+                ChunkInstructions = 10_000,
+                PrinterUnits = 1,
+            });
+            Assert.IsTrue(session.RunDispakJob);
+            session.Prepare();
+            var result = session.RunOperator();
+
+            Assert.IsNull(result.ErrorMessage, result.ErrorMessage);
+            Assert.IsTrue(session.PlannerReached, session.ConsoleText);
+            Assert.IsTrue(session.DispakJobStarted);
+            Assert.IsTrue(session.DispakJobCompleted);
+            Assert.IsTrue(session.DispakPrinterCompleted, "DISPAK printer output did not reach its done marker.");
+            Assert.AreEqual(NativeOsBootPhase.Completed, session.Phase);
+            Assert.IsTrue(session.PrinterLines.Any(line =>
+                line.Trim().Equals("HELLO FROM OS DUBNA", StringComparison.OrdinalIgnoreCase)),
+                string.Join("\n", session.PrinterLines));
+        }
+        finally { File.Delete(tapePath); }
+    }
 }
