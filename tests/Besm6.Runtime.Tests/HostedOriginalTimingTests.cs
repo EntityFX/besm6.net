@@ -36,9 +36,9 @@ public sealed class HostedOriginalTimingTests
             return loader.Statistics.ModelSeconds!.Value;
         }
         double original = Run(ExecutionSpeed.Original, 1, 2);
-        Assert.IsTrue(original is > .0001 and < .000105);
+        Assert.IsTrue(original is > .00012 and < .000125);
         Assert.AreEqual(original * 2, Run(ExecutionSpeed.Original, 2, 2), 1e-12);
-        Assert.AreEqual(.00005, Run(ExecutionSpeed.Original, 1, 3) - original, 1e-12);
+        Assert.AreEqual(.00006, Run(ExecutionSpeed.Original, 1, 3) - original, 1e-12);
         foreach (var speed in new[] { ExecutionSpeed.Max, ExecutionSpeed.Virtual })
             Assert.AreEqual(Run(speed, 1, 1), Run(speed, 3, 4));
     }
@@ -76,7 +76,7 @@ public sealed class HostedOriginalTimingTests
         var calendar = new HostedTimingCalendar(new HostedTimingParameters(RetainStoredOperands: true));
         calendar.Store(8);
         calendar.Execute(3000, 0, 0);
-        Assert.AreEqual(3220UL, calendar.Read(8));
+        Assert.AreEqual(3330UL, calendar.Read(8));
     }
 
     [TestMethod]
@@ -109,7 +109,7 @@ public sealed class HostedOriginalTimingTests
         Assert.AreEqual(900UL, calendar.Read(8));
         Assert.AreEqual(2900UL, calendar.Read(16));
         Assert.AreEqual(900UL, calendar.Read(9));
-        Assert.AreEqual(220UL, calendar.Read(8)); // operand buffer hit
+        Assert.AreEqual(330UL, calendar.Read(8)); // operand buffer hit: TO-IX 4.2 0.33 us
     }
 
     [TestMethod]
@@ -119,12 +119,12 @@ public sealed class HostedOriginalTimingTests
         calendar.Fetch(8);
         Assert.AreEqual(900UL, calendar.ControlNanoseconds);
         calendar.Store(8);
-        Assert.AreEqual(1120UL, calendar.Read(8));
+        Assert.AreEqual(1230UL, calendar.Read(8));
         calendar.Fetch(8); // store forwarding, no stale instruction-buffer hit
-        Assert.AreEqual(1120UL, calendar.ControlNanoseconds);
+        Assert.AreEqual(1230UL, calendar.ControlNanoseconds);
         calendar.Execute(4000, 0, calendar.ControlNanoseconds);
         calendar.Fetch(8); // no forwarded entry was installed as an instruction hit
-        Assert.AreEqual(6020UL, calendar.ControlNanoseconds);
+        Assert.AreEqual(6130UL, calendar.ControlNanoseconds);
     }
 
     [TestMethod]
@@ -138,13 +138,38 @@ public sealed class HostedOriginalTimingTests
     }
 
     [TestMethod]
+    public void ShadowBuffersMatchPhysicalFourInstructionFourOperandEightStoreOrganization()
+    {
+        var parameters = new HostedTimingParameters(InstructionFetchOverlapNanoseconds: 0);
+        Assert.AreEqual(4, parameters.OperandBufferCapacity);
+
+        var operands = new HostedTimingCalendar(parameters);
+        for (uint address = 8; address < 12; address++) operands.Read(address);
+        Assert.AreEqual(330UL, operands.Read(11));
+        Assert.AreEqual(330UL, operands.Read(8));
+        operands.Read(12); // fifth entry evicts the oldest operand
+        Assert.IsTrue(operands.Read(8) > 330UL, "Fifth operand must evict the oldest of four entries.");
+
+        var instructions = new HostedTimingCalendar(parameters);
+        for (uint address = 8; address < 12; address++) instructions.Fetch(address);
+        ulong beforeHit = instructions.ControlNanoseconds;
+        instructions.Fetch(8);
+        Assert.AreEqual(beforeHit + 330UL, instructions.ControlNanoseconds);
+        instructions.Fetch(12); // fifth word evicts the oldest instruction word
+        ulong beforeMiss = instructions.ControlNanoseconds;
+        instructions.Fetch(8);
+        Assert.IsTrue(instructions.ControlNanoseconds - beforeMiss >= 900UL,
+            "Fifth instruction word must evict the oldest of four entries.");
+    }
+
+    [TestMethod]
     public void MathAliasesHaveSameEstimatedCostAndTimerIsAService()
     {
-        Assert.AreEqual(50_000UL, HostedMathTiming.Nanoseconds((Opcode)0x28, 1));
-        Assert.AreEqual(50_000UL, HostedMathTiming.Nanoseconds((Opcode)0x29, 0));
-        Assert.AreEqual(50_000UL, HostedMathTiming.Nanoseconds((Opcode)0x29, 1));
-        Assert.AreEqual(50_000UL, HostedMathTiming.Nanoseconds((Opcode)0x2a, 0));
-        Assert.AreEqual(80_000UL, HostedMathTiming.Nanoseconds((Opcode)0x2b, 0));
+        Assert.AreEqual(60_000UL, HostedMathTiming.Nanoseconds((Opcode)0x28, 1));
+        Assert.AreEqual(60_000UL, HostedMathTiming.Nanoseconds((Opcode)0x29, 0));
+        Assert.AreEqual(60_000UL, HostedMathTiming.Nanoseconds((Opcode)0x29, 1));
+        Assert.AreEqual(60_000UL, HostedMathTiming.Nanoseconds((Opcode)0x2a, 0));
+        Assert.AreEqual(75_000UL, HostedMathTiming.Nanoseconds((Opcode)0x2b, 0));
         Assert.AreEqual(5_000UL, HostedMathTiming.Nanoseconds((Opcode)0x28, 28808));
         Assert.AreEqual(5_000UL, HostedMathTiming.Nanoseconds((Opcode)0x29, 2));
     }
@@ -166,6 +191,16 @@ public sealed class HostedOriginalTimingTests
             Assert.IsTrue(HostedMathTiming.Lookup((Opcode)opcode, 0).ApplyMathCalibration,
                 $"Expected calibrated math class for 0x{opcode:X}.");
         Assert.IsTrue(HostedMathTiming.Lookup((Opcode)0x28, 0).ApplyMathCalibration); // SQRT
+        // Raw per-function assumptions stay within the book's 55-90 us envelope.
+        for (uint function = 0; function <= 7; function++)
+        {
+            var math = HostedMathTiming.Lookup((Opcode)0x28, function);
+            if (function == 7)
+                Assert.AreEqual(floor, math.Nanoseconds);
+            else
+                Assert.IsTrue(math.Nanoseconds is >= 55_000 and <= 90_000,
+                    $"Function {function} raw estimate {math.Nanoseconds} ns is outside 55-90 us.");
+        }
         // *50 7 is FLOOR, not a transcendental.
         Assert.IsFalse(HostedMathTiming.Lookup((Opcode)0x28, 7).ApplyMathCalibration);
         // Unassessed hosted services keep the explicit generic tariff without MathFactor.
@@ -210,7 +245,7 @@ public sealed class HostedOriginalTimingTests
             machine.Step(); machine.Step();
             ulong before = timing.Nanoseconds;
             machine.Step();
-            Assert.IsTrue(timing.Nanoseconds - before is >= 59_000 and < 61_000);
+            Assert.IsTrue(timing.Nanoseconds - before is >= 63_000 and < 65_000);
         }
         Assert.AreEqual(outside, machine.Cpu.TraceInstruction);
         Assert.IsNull(machine.Cpu.InstructionExecuted);

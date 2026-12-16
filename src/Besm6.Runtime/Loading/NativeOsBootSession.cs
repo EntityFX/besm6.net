@@ -53,6 +53,10 @@ public sealed class NativeOsBootOptions
     public ExecutionSpeed Speed { get; init; } = ExecutionSpeed.Max;
     /// <summary>Functional execution remains the default; Hardware selects HardwareProcessorModel.</summary>
     public MachineExecutionModel ExecutionModel { get; init; } = MachineExecutionModel.Functional;
+    /// <summary>Optional hardware instruction clock override; null uses configuration/default.</summary>
+    public HardwareClockBasis? ClockBasis { get; init; }
+    /// <summary>Optional native OS device preset override; null uses configuration/default.</summary>
+    public NativeOsDeviceTimingPreset? DeviceTimingPreset { get; init; }
     /// <summary>Instruction budget for the operator phase; 0 uses <see cref="DefaultInstructionBudget"/>.</summary>
     public long InstructionBudget { get; init; }
     public long ChunkInstructions { get; init; } = 10_000;
@@ -110,11 +114,15 @@ public sealed class NativeOsBootSession
 
     public NativeOsBootSession(NativeDubnaBoot boot, NativeOsBootOptions? options = null,
         bool hasCardDeck = false, bool dispak = false, string? bootImageText = null,
-        string? readyMarker = null, uint fallbackEntry = 8)
+        string? readyMarker = null, uint fallbackEntry = 8,
+        HardwareClockBasis clockBasis = HardwareClockBasis.Book110,
+        NativeOsDeviceTimingPreset deviceTimingPreset = NativeOsDeviceTimingPreset.Transcript)
     {
         Boot = boot ?? throw new ArgumentNullException(nameof(boot));
         Machine = boot.Machine;
         _options = options ?? new NativeOsBootOptions();
+        ClockBasis = clockBasis;
+        DeviceTimingPreset = deviceTimingPreset;
         if (_options.PrinterUnits is < 0 or > 2)
             throw new ArgumentOutOfRangeException(nameof(options), "PrinterUnits must be 0, 1 or 2.");
         _isDispak = dispak || boot.IsDispak;
@@ -133,6 +141,10 @@ public sealed class NativeOsBootSession
         bool dispak = string.Equals(configuration.NativeOs, "dispak", StringComparison.OrdinalIgnoreCase);
         bool drum25 = options?.Drum25 == true || configuration.Drum25;
         var executionModel = options?.ExecutionModel ?? MachineExecutionModel.Functional;
+        var clockBasis = options?.ClockBasis ??
+            HardwareSupervisorDefaults.ParseClockBasis(configuration.HardwareClockProfile);
+        var devicePreset = options?.DeviceTimingPreset ??
+            HardwareSupervisorDefaults.ParseDevicePreset(configuration.NativeOsDeviceProfile);
         var memory = configuration.MemoryConfiguration.ToLowerInvariant() switch
         {
             "extended512k" => Processor.Memory.MemoryConfiguration.Extended512K,
@@ -149,7 +161,7 @@ public sealed class NativeOsBootSession
         {
             var speed = options?.Speed ?? configuration.ParseSpeed();
             long limit = options?.InstructionBudget > 0 ? options.InstructionBudget : configuration.InstructionLimit;
-            var hardware = HardwareSupervisorDefaults.CreateNativeDubnaOs(speed, limit);
+            var hardware = HardwareSupervisorDefaults.CreateNativeDubnaOs(speed, limit, clockBasis, devicePreset);
             machine.UseHardwareExecution(hardware.Timing!.Create());
         }
         var boot = new NativeDubnaBoot(machine, drum25, dispak)
@@ -162,14 +174,14 @@ public sealed class NativeOsBootSession
             string.Equals(entry.Kind, "card", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(entry.Kind, "vu", StringComparison.OrdinalIgnoreCase)) ?? false;
         if (!dispak)
-            return new NativeOsBootSession(boot, options, card);
+            return new NativeOsBootSession(boot, options, card, clockBasis: clockBasis, deviceTimingPreset: devicePreset);
         if (configuration.BootImage is null)
             throw new ArgumentException("Native OS 'dispak' requires an explicit bootImage (.b6) configuration.");
         if (string.IsNullOrWhiteSpace(configuration.ReadyMarker))
             throw new ArgumentException("Native OS 'dispak' requires an explicit readyMarker console string.");
         string bootText = System.Text.Encoding.UTF8.GetString(ReadBootImage(configuration));
         return new NativeOsBootSession(boot, options, false, true, bootText,
-            configuration.ReadyMarker, configuration.EntryAddress);
+            configuration.ReadyMarker, configuration.EntryAddress, clockBasis, devicePreset);
     }
 
     private static byte[] ReadBootImage(MachineJobConfiguration configuration)
@@ -192,6 +204,10 @@ public sealed class NativeOsBootSession
 
     public MachineCore Machine { get; }
     public NativeDubnaBoot Boot { get; }
+    /// <summary>Effective hardware instruction clock basis selected for this session.</summary>
+    public HardwareClockBasis ClockBasis { get; }
+    /// <summary>Effective native OS hardware device timing preset selected for this session.</summary>
+    public NativeOsDeviceTimingPreset DeviceTimingPreset { get; }
     public IReadOnlyList<MachineMediaResolution> MediaResolutions => Boot.MediaResolutions;
     public bool HasCardDeck { get; }
     public bool RunCardJob { get; }

@@ -59,12 +59,46 @@ public sealed class NativeOsHardwareExecutionTests
     }
 
     [TestMethod]
+    public void NativeOsHardwareSessionHonorsConfiguredProfilesAndOptionOverride()
+    {
+        var job = NativeJob("hardware");
+        job.HardwareClockProfile = "toii100";
+        job.NativeOsDeviceProfile = "historical";
+        var session = NativeOsBootSession.Create(job, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Hardware,
+            Speed = ExecutionSpeed.Max,
+            PrinterUnits = 0
+        });
+        Assert.AreEqual(HardwareClockBasis.ToIi100, session.ClockBasis);
+        Assert.AreEqual(NativeOsDeviceTimingPreset.Historical, session.DeviceTimingPreset);
+
+        var overridden = NativeOsBootSession.Create(job, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Hardware,
+            Speed = ExecutionSpeed.Max,
+            PrinterUnits = 0,
+            ClockBasis = HardwareClockBasis.Book110,
+            DeviceTimingPreset = NativeOsDeviceTimingPreset.Transcript
+        });
+        Assert.AreEqual(HardwareClockBasis.Book110, overridden.ClockBasis);
+        Assert.AreEqual(NativeOsDeviceTimingPreset.Transcript, overridden.DeviceTimingPreset);
+
+        job.HardwareClockProfile = "unknown";
+        Assert.ThrowsExactly<ArgumentException>(() => NativeOsBootSession.Create(job, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Hardware, Speed = ExecutionSpeed.Max, PrinterUnits = 0
+        }));
+    }
+
+    [TestMethod]
     public void DubnaHardwareDefaultsSelectRealTimingAndLogicalBanking()
     {
         var job = HardwareSupervisorDefaults.CreateNativeDubnaOs(ExecutionSpeed.Max, 1_000);
         Assert.AreEqual("hardware", job.ExecutionModel);
         Assert.AreEqual("dubna128k", job.MemoryConfiguration);
         Assert.AreEqual("logicalLowThreeBits", job.Timing!.Banking);
+        Assert.AreEqual(330UL, job.Timing.BufferHitNs);
         var devices = job.Timing.Devices!;
         Assert.AreEqual(20_000UL, devices.ExchangeReadyNs);
         Assert.AreEqual(12_400_000UL, devices.TimerPeriodNs);

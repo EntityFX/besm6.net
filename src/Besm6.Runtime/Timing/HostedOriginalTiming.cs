@@ -166,13 +166,15 @@ internal sealed class HostedOriginalTiming : IDisposable
 }
 
 /// <summary>Separate logical UU/AU clocks and eight-bank memory reservations.
-/// Eight instruction and eight operand entries use FIFO replacement; eight stores
-/// may be outstanding. These are statistical shadow buffers, never guest storage.</summary>
+/// The shadow organization follows the documented 16 fast registers: four
+/// instruction-word entries (BRS), four operand entries (BRCh) and eight pending
+/// stores (BRZ). Replacement is FIFO; these are statistical shadow buffers, never
+/// guest storage. A buffer hit takes the published 0.33 us BRZ cycle (TO-IX 4.2).</summary>
 internal sealed class HostedTimingCalendar
 {
-    private const ulong HitNanoseconds = 220;
+    private const ulong HitNanoseconds = 330;
     private readonly HostedTimingParameters _parameters;
-    private readonly uint[] _instructions = Enumerable.Repeat(uint.MaxValue, 8).ToArray();
+    private readonly uint[] _instructions = Enumerable.Repeat(uint.MaxValue, 4).ToArray();
     private readonly uint[] _operands;
     private readonly ulong[] _banks = new ulong[8];
     private readonly uint[] _storeAddresses = Enumerable.Repeat(uint.MaxValue, 8).ToArray();
@@ -279,26 +281,26 @@ internal sealed class HostedTimingCalendar
 internal sealed record HostedTimingParameters(double ControlFactor = 1,
     ulong InstructionFetchOverlapNanoseconds = 0, double MathFactor = 1,
     bool OperandTransfersOverlapControl = false, bool UseUnnormalizedMinimum = false,
-    bool RetainStoredOperands = false, int OperandBufferCapacity = 8, double ModelTimeFactor = 1)
+    bool RetainStoredOperands = false, int OperandBufferCapacity = 4, double ModelTimeFactor = 1)
 {
     internal static double PositiveFinite(double value, string name) =>
         double.IsFinite(value) && value > 0 ? value :
             throw new ArgumentOutOfRangeException(name, "Timing coefficient must be finite and positive.");
-    // Empirical fit to the cited 2017 Whetstone total and combined N5/N8 time.
-    // This is calibration evidence, not independent historical validation.
+    // Empirical fit to the cited 2017 Whetstone total and combined N5/N8 time,
+    // refitted after the documented buffer-hit, 4+4+8 shadow buffer, and 55-90 us
+    // math-envelope corrections. Calibration evidence, not physical validation.
     internal static HostedTimingParameters Default { get; } = new(
-        InstructionFetchOverlapNanoseconds: 900, MathFactor: 1.769005,
+        InstructionFetchOverlapNanoseconds: 900, MathFactor: 1.736145,
         OperandTransfersOverlapControl: true, UseUnnormalizedMinimum: true,
-        RetainStoredOperands: true, ModelTimeFactor: 0.670839);
+        RetainStoredOperands: true, ModelTimeFactor: 0.613647);
 }
 
 /// <summary>
 /// Hosted per-call software-service estimates, in nanoseconds.
 /// The book explicitly documents elementary functions at 55–90 µs and [x] at
-/// 25 µs; only FLOOR uses its documented value. SQRT/SIN/COS/ATAN/ASIN/LOG/EXP
-/// remain explicitly labelled calibration assumptions (some outside the book
-/// range) fitted to the published Whetstone total; generic hosted OS services
-/// use an unassessed 5 µs tariff. See docs/original-timing.md.
+/// 25 µs. FLOOR uses its documented 25 µs; SQRT/SIN/COS/EXP/ATAN/LOG/ASIN use
+/// explicit per-function assumptions inside the published 55–90 µs envelope.
+/// Generic hosted OS services use an unassessed 5 µs tariff. See docs/original-timing.md.
 /// </summary>
 internal static class HostedMathTiming
 {
@@ -323,13 +325,14 @@ internal static class HostedMathTiming
         };
         return function switch
         {
-            // Calibrated transcendental class (assumption values, not book timings).
-            0 => new(40_000, true), // SQRT
-            1 or 2 => new(50_000, true), // SIN/COS
-            3 => new(80_000, true), // ATAN
-            4 => new(120_000, true), // ASIN
+            // Assumption values within the book's published 55–90 µs envelope;
+            // the book gives only the overall range, not per-function values.
+            0 => new(55_000, true), // SQRT
+            1 or 2 => new(60_000, true), // SIN/COS
+            3 => new(75_000, true), // ATAN
+            4 => new(85_000, true), // ASIN
             5 => new(80_000, true), // LOG
-            6 => new(60_000, true), // EXP
+            6 => new(65_000, true), // EXP
             // Book §6 documents [x] at 25 µs; not part of the Whetstone math fit.
             7 => new(DocumentedFloorNanoseconds, false),
             // Parse/format/CTIME/print/tape/device/all other hosted services:

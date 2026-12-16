@@ -15,6 +15,7 @@ public sealed class OsCommand : ICommand
     public string Description => "Cold-boot native OS Dubna and optionally run an attached card job";
     public string Usage =>
         "besm6 os <machine.json> [--execution functional|hardware] [--hardware] [--speed original|max|virtual] [--limit N] [--timer N] [--serial N] " +
+        "[--clock-profile book110|toii100] [--device-profile transcript|historical] " +
         "[--drum25] [--printer 0|1|2] [--chunk N] [--no-card] [--printer-out FILE] [--json] [--quiet]";
 
     public int Execute(string[] args)
@@ -37,6 +38,8 @@ public sealed class OsCommand : ICommand
         long? limit = null;
         ulong? timer = null;
         ulong? serial = null;
+        HardwareClockBasis? clockProfile = null;
+        NativeOsDeviceTimingPreset? deviceProfile = null;
         long? chunk = null;
         int printers = 1;
         bool drum25 = false;
@@ -64,6 +67,8 @@ public sealed class OsCommand : ICommand
                     case "--limit": limit = long.Parse(args[++i]); break;
                     case "--timer": timer = ulong.Parse(args[++i]); break;
                     case "--serial": serial = ulong.Parse(args[++i]); break;
+                    case "--clock-profile": clockProfile = HardwareSupervisorDefaults.ParseClockBasis(args[++i]); break;
+                    case "--device-profile": deviceProfile = HardwareSupervisorDefaults.ParseDevicePreset(args[++i]); break;
                     case "--chunk": chunk = long.Parse(args[++i]); break;
                     case "--printer": printers = int.Parse(args[++i]); break;
                     case "--printer-out": printerOut = args[++i]; break;
@@ -108,6 +113,8 @@ public sealed class OsCommand : ICommand
                 PrinterUnits = printers,
                 Speed = speed ?? configuration.ParseSpeed(),
                 ExecutionModel = executionModel,
+                ClockBasis = clockProfile,
+                DeviceTimingPreset = deviceProfile,
                 InstructionBudget = budget,
                 ChunkInstructions = chunk is > 0 ? chunk.Value : 10_000,
                 RunCardJob = runCard ? null : false,
@@ -160,6 +167,8 @@ public sealed class OsCommand : ICommand
                     instructions = session.Instructions,
                     speed = options.Speed.ToString(),
                     executionModel = options.ExecutionModel.ToString(),
+                    clockProfile = session.ClockBasis.ToString(),
+                    deviceProfile = session.DeviceTimingPreset.ToString(),
                     timerPeriodTicks = options.TimerPeriodTicks,
                     serialPeriodTicks = options.SerialPeriodTicks,
                     console = session.ConsoleText,

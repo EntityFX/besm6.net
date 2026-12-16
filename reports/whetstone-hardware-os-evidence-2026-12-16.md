@@ -147,6 +147,35 @@ native OS Dubna Hardware Whetstone повторён для интерпрета�
 | N7 ASSIGNMENTS | 3.00000000000000 | 0.097541 | 15.1567 |
 | N8 EXP,SQRT ETC. | 0.75792036295533 | 0.038616 | 7.7067 |
 
+### 2.5. Повторный прогон после приведения буфера к 330 нс (2026-12-16)
+
+После физического аудита `HardwareSupervisorDefaults.BufferHitNs` приведён к
+документированным 330 нс (ТО-IX §4.2; ранее 100 нс). Полный native OS Dubna
+Hardware Whetstone (FOREX) повторён ref/JIT-парой на обновлённых default
+таймингах (`book110`, `transcript`):
+
+| Метрика | Эталон (interpreter) | JIT (`--jit`) |
+|---|---:|---:|
+| instructions | 238 917 313 | 238 917 313 |
+| hardwareNanoseconds | 546 443 772 410 | 546 443 772 410 |
+| wall, с (параллельно с другими) | 706.874 | 202.474 |
+| CPU, с | 596.391 | 138.484 |
+| memorySha256 | `A6900A46...E613A7` | совпадает |
+| outputLength / printerLines | 16 201 / 796 | 16 201 / 796 |
+| финальные K/A/Y/R | `661 / 0 / 0 / 4` | совпадает |
+| GUEST CPU SECONDS | 87.6457 | 87.6457 |
+| GUEST MWIPS | 0.912766 | 0.912766 |
+| GUEST MFLOPS (geomean N1/N2/N6) | 0.372783 | 0.372783 |
+| BAD CONTROL VALUES / ALL 8 MATCH | 0 / YES | 0 / YES |
+
+Итоговое счётное время выросло с 78.8617 до **87.6457 с**, MWIPS снизился до
+**0.912766**, MFLOPS — до **0.372783**; ref/JIT и память/листинг/финальное
+состояние совпали побитово (JIT share `0.8234`, `jitInstructionsExecuted`
+196 723 054, `hookCalls` 11 165 585). Остальные native Hardware бенчмарки
+после того же исправления пересняты в
+`reports/hardware-os-benchmarks-2026-12-16.md` (MPMFLOPS/MemSpeed/Dhrystone,
+части 1–3).
+
 ## 3. Литературная база: что подтверждено, что калибровано
 
 Статусы:
@@ -248,7 +277,7 @@ native OS Dubna Hardware Whetstone повторён для интерпрета�
 13. `src/Besm6.Runtime/Loading/HardwareSupervisorDefaults.cs` — значения hardware-модели native OS Dubna (`TimerPeriodNs=12_400_000`, `CardColumnNs=2_500_000`, `PrinterCharacterNs=1_400_000`, `PrinterZeroNs=1_000_000`, `SerialPeriodNs=3_333_000`).
 14. `docs/modes-and-media.md` (§ 4, Fidelity list) — статус калибровки fast timer 12.4 мс и serial 300 Гц.
 15. `docs/native-boot-hypothesis-tree.md` — история калибровки native hardware (12.4 мс; 4/6.2 мс давали `.19`).
-16. `docs/original-timing.md` — hosted-модель `original`, 20-мс квант, коэффициенты 0.670839/1.769005, отличия от физической точности.
+16. `docs/original-timing.md` — hosted-модель `original`, 20-мс квант, коэффициенты 0.613647/1.736145 (после физического исправления буфера/математики), отличия от физической точности.
 17. `C:\projects\os-dubna\dub_besm\dubna.dd` — исходник ОС Дубна, строки 4902–4913 (`ASTIME`/`MASTIME`, `EXT 4175B/4176B`, поправка `R1.0E-6`).
 18. `tests/Besm6.Runtime.Tests/NativeOsHardwareExecutionTests.cs` — регрессионные тесты idle-skip и аппаратного прерывания (`66cffe6`).
 19. `reports/ai-comparison.md`, `docs/articles/besm6-performance/real-article.md` — примеры уже принятого в проекте оформления сравнений и оговорок о моделях/физической машине.

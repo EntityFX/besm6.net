@@ -204,3 +204,62 @@ MemSpeed на БЭСМ-6 найти не удалось; страницы с ч�
 7. Внутренние отчёты: `reports/extracode-timing-verification-2026-12-16.md`,
    `reports/historical-machine-calibration-2026-12-16.md`,
    `reports/hardware-os-benchmarks-2026-12-16.md`.
+
+## 7. Статус исправления находок (реализовано 2026-12-16)
+
+Матрица §3 выше описывает состояние **до** исправления; ниже — что изменено.
+
+1. **Попадание в буфер = 330 нс.** `HardwareSupervisorDefaults.BufferHitNs` и
+   `HostedTimingCalendar.HitNanoseconds` переведены со 100/220 нс на 330 нс
+   (ТО-IX §4.2, 0.33 мкс; ТО-I §1.2 — 0.3 мкс). Тесный `xta`/`uj`-цикл
+   `tools/ModeBenchmark --mode hardware` теперь даёт 20 000 команд за
+   23 301 670 нс (0.8583069 млн/с) и 1 000 000 за 1 165 001 670 нс
+   (0.85837 млн/с) — паспортные «около 1 млн» относятся к неспецифицированной
+   смеси команд; регрессионный тест обновлён и переименован в
+   `PassportTightLoopReflectsPublishedBufferHitLatency`.
+2. **Теневые буферы hosted `original` = 4 БРС + 4 БРЧ + 8 БРЗ.**
+   `HostedTimingCalendar` хранит 4 слова команд, 4 операнда и 8 записей;
+   `HostedTimingParameters.OperandBufferCapacity` по умолчанию 4. Добавлен
+   тест вытеснения пятого слова/операнда.
+3. **Математика hosted `original` в книжном диапазоне 55–90 мкс.**
+   Сырые допущения: SQRT 55, SIN/COS 60, EXP 65, ATAN 75, LOG 80, ASIN 85 мкс;
+   FLOOR 25 мкс (книга §6) без изменений. Добавлен тест диапазона.
+4. **Калибровка `original` переснята под тот же эталон 2017 года** (это
+   симуляция, не железо) уже на исправленной базе: полный восьмипроходный
+   прогон двумя линейными пробами дал `ModelTimeFactor=0.613647`,
+   `MathFactor=1.736145`; итог 98.85496 с / **0.809266 MWIPS** /
+   MFLOPS 0.375823 (сумма 98.855 с и N5+N8=34.448 с совпадают с эталоном;
+   гостевой вывод с 20-мс квантованием печатает 98.8600 с / 0.809225 MWIPS /
+   0.375028 MFLOPS).
+   `tools/calibrate_original_timing.py` по умолчанию использует capacities
+   `[4,8,16]`; примеры в документации обновлены.
+5. **Явные профили такта и устройств native OS.** Добавлены:
+   - `HardwareClockBasis`: `book110` (по умолчанию, 110 нс) и `toii100`
+     (опубликованные числа тактов ×100 нс, ТО-II §1.1);
+   - `NativeOsDeviceTimingPreset`: `transcript` (по умолчанию: таймер 12,4 мс,
+     карта 2,5 мс, serial 3,333 мс — сохраняет метки `.04/.18`) и `historical`
+     (ТО-IX §9.87: таймер 4 мс/250 Гц, serial 4 мс/250 Гц; ТО-VI §5.7:
+     ВУ-700 700 карт/мин ≈ 2 142 857 нс на две колонки). Обмен/консоль 20 мкс
+     остаются явной транскриптной калибровкой в обоих профилях, т. к. прямого
+     числа в ТО нет.
+   Профили выбираются через поля machine JSON `hardwareClockProfile` /
+   `nativeOsDeviceProfile`, `NativeOsBootOptions.ClockBasis` /
+   `DeviceTimingPreset` и CLI `os --clock-profile` / `--device-profile`.
+   Добавлены тесты `ToIi100ClockProfileScalesPublishedCyclesTo100Nanoseconds`,
+   `NativeOsDeviceProfilesSeparateTranscriptCompatibilityFromPublishedReferences`,
+   `NativeOsHardwareSessionHonorsConfiguredProfilesAndOptionOverride`.
+6. **Документация и отчёты обновлены:** `docs/original-timing.md`,
+   `docs/besm6-machine.md`, `docs/modes-and-media.md`,
+   `reports/historical-machine-calibration-2026-12-16.md`,
+   `reports/hosted-jit-benchmarks-2026-12-16.md`,
+   `reports/hardware-os-benchmarks-2026-12-16.md`; примеры
+   `examples/machine-timing.json`, `examples/machines/supervisor-hardware.json`,
+   `examples/original-timing.json`. Исторические отчёты-аудиты сохранены как
+   снимки прежнего состояния.
+7. **Дополнительный поиск физических бенчмарков** (GitHub repos/issues и
+   организация `besm6`, Internet Archive full-text, StackExchange
+   Retrocomputing, Bing RSS/HTML, русские запросы) снова не нашёл измерений
+   Whetstone/Dhrystone/MP-MFLOPS/MemSpeed на реальной БЭСМ-6; `besm6/mesm6`
+   и `micro-besm` — Verilog-реплики/симуляторы, а не публикации замеров
+   исходного железа. Физическая валидация по-прежнему требует внешнего
+   датасета.

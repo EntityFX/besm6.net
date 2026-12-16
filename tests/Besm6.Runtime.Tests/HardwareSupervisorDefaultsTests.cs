@@ -38,6 +38,7 @@ public sealed class HardwareSupervisorDefaultsTests
         Assert.AreEqual(3UL * CycleNs, durations["Xta"]);
         Assert.AreEqual(3UL * CycleNs, durations["APlusX"]);
         Assert.AreEqual(CycleNs, defaults.Timing.ArithmeticCycleNs);
+        Assert.AreEqual(330UL, defaults.Timing.BufferHitNs, "TO-IX §4.2 fast-buffer cycle is 0.33 us.");
 
         // The numeric keys must survive MachineTimingConfiguration parsing into the
         // supervisor execution configuration instead of being rejected as unknown opcodes.
@@ -89,15 +90,73 @@ public sealed class HardwareSupervisorDefaultsTests
         Assert.AreEqual(5830UL, hardware.Execution.ArithmeticDuration(Opcode.Aux).Nanoseconds);
         Assert.AreEqual(275UL, hardware.Execution.ArithmeticDuration(Opcode.Aex).Nanoseconds);
         Assert.AreEqual(770UL, hardware.Execution.ControlDuration((Opcode)0x38).Nanoseconds);
+        Assert.AreEqual(330UL, hardware.Execution.BufferHit.Nanoseconds);
     }
 
     [TestMethod]
-    public void PassportTightLoopMatchesHistoricalOneMillionShortCommandsPerSecond()
+    public void ToIi100ClockProfileScalesPublishedCyclesTo100Nanoseconds()
     {
-        // Historical passport: ~1 million one-address commands per second
-        // (1976 book §1; TO-I §2.6). The loop is the same xta/uj loop as
-        // tools/ModeBenchmark: 20,000 commands consume 20,000,000 ns plus
-        // 1,770 ns of cold-start edge = 0.9999115 M instructions/s.
+        var defaults = HardwareSupervisorDefaults.CreateNativeDubnaOs(ExecutionSpeed.Max, 1_000,
+            clockBasis: HardwareClockBasis.ToIi100);
+        Assert.AreEqual(100UL, defaults.Timing!.ArithmeticCycleNs);
+        var durations = defaults.Timing.ControlDurationsNs;
+        Assert.AreEqual(700UL, durations[nameof(Opcode.Stop)]);
+        Assert.AreEqual(300UL, durations[nameof(Opcode.Xta)]);
+        Assert.AreEqual(300UL, durations[nameof(Opcode.APlusX)]);
+        Assert.AreEqual(200UL, durations[nameof(Opcode.Mod)]);
+        Assert.AreEqual(300UL, durations[nameof(Opcode.Ext)]);
+        Assert.AreEqual(700UL, durations["40"], "Extracode entry stays 7 cycles at 100 ns.");
+        Assert.AreEqual(200UL, durations[nameof(Opcode.Op46)], "Unpublished fallback stays 2 cycles.");
+        Assert.AreEqual(330UL, defaults.Timing.BufferHitNs);
+
+        var arithmetic = defaults.Timing.ArithmeticDurationsNs;
+        Assert.AreEqual(1_100UL, arithmetic[nameof(Opcode.APlusX)]);
+        Assert.AreEqual(1_800UL, arithmetic[nameof(Opcode.AMulX)]);
+        Assert.AreEqual(5_000UL, arithmetic[nameof(Opcode.ADivX)]);
+        Assert.AreEqual(250UL, arithmetic[nameof(Opcode.Aex)]);
+        Assert.AreEqual(300UL, arithmetic[nameof(Opcode.Mod)]);
+        Assert.AreEqual(800UL, arithmetic[nameof(Opcode.Ext)]);
+
+        var hardware = defaults.Timing.Create();
+        Assert.AreEqual(100UL, hardware.Execution.ArithmeticCycle.Nanoseconds);
+        Assert.AreEqual(400UL, hardware.Execution.ArithmeticDuration(Opcode.Aax).Nanoseconds);
+        Assert.AreEqual(400UL, hardware.Execution.ArithmeticDuration(Opcode.Aox).Nanoseconds);
+        Assert.AreEqual(5_300UL, hardware.Execution.ArithmeticDuration(Opcode.Apx).Nanoseconds);
+        Assert.AreEqual(5_300UL, hardware.Execution.ArithmeticDuration(Opcode.Aux).Nanoseconds);
+        Assert.AreEqual(700UL, hardware.Execution.ControlDuration((Opcode)0x38).Nanoseconds);
+    }
+
+    [TestMethod]
+    public void NativeOsDeviceProfilesSeparateTranscriptCompatibilityFromPublishedReferences()
+    {
+        var transcript = HardwareSupervisorDefaults.CreateNativeDubnaOs(ExecutionSpeed.Max, 1_000);
+        Assert.AreEqual(12_400_000UL, transcript.Timing!.Devices!.TimerPeriodNs);
+        Assert.AreEqual(2_500_000UL, transcript.Timing.Devices.CardColumnNs);
+        Assert.AreEqual(3_333_000UL, transcript.Timing.Devices.SerialPeriodNs);
+
+        var historical = HardwareSupervisorDefaults.CreateNativeDubnaOs(ExecutionSpeed.Max, 1_000,
+            devicePreset: NativeOsDeviceTimingPreset.Historical);
+        var devices = historical.Timing!.Devices!;
+        Assert.AreEqual(HardwareSupervisorDefaults.HistoricalTimerPeriodNs, devices.TimerPeriodNs);
+        Assert.AreEqual(HardwareSupervisorDefaults.HistoricalCardColumnNs, devices.CardColumnNs);
+        Assert.AreEqual(HardwareSupervisorDefaults.HistoricalSerialPeriodNs, devices.SerialPeriodNs);
+        Assert.AreEqual(4_000_000UL, devices.TimerPeriodNs, "TO-IX §9.87: 250 Hz/4 ms.");
+        Assert.AreEqual(4_000_000UL, devices.SerialPeriodNs, "TO-IX §9.87: 250 Hz generator.");
+        Assert.AreEqual(2_142_857UL, devices.CardColumnNs, "TO-VI §5.7: VU-700 700 cards/min.");
+        Assert.AreEqual(1_400_000UL, devices.PrinterCharacterNs);
+        Assert.AreEqual(1_000_000UL, devices.PrinterZeroNs);
+        Assert.AreEqual(20_000UL, devices.ExchangeReadyNs,
+            "No TO numeric exchange timing exists; the explicit transcript value remains documented.");
+        Assert.AreEqual(20_000UL, devices.ConsoleReplyNs);
+    }
+
+    [TestMethod]
+    public void PassportTightLoopReflectsPublishedBufferHitLatency()
+    {
+        // Historical passport: ~1 million one-address commands per second for an
+        // unspecified command mix (1976 book §1; TO-I §2.6). The same xta/uj loop
+        // as tools/ModeBenchmark now includes the published 330 ns buffer hit
+        // (TO-IX §4.2): 20,000 commands consume 23,301,670 ns = 0.8583069 M/s.
         var job = HardwareSupervisorDefaults.Create(ExecutionSpeed.Max, 20_000, "dubna128k");
         var machine = job.CreateMachine(MachineExecutionModel.Hardware);
         machine.Cpu.Supervisor!.Status = new ControlUnitStatus(
@@ -112,8 +171,8 @@ public sealed class HardwareSupervisorDefaultsTests
         machine.Cpu.StartAt(512);
         _ = machine.RunInstructions(20_000, ExecutionSpeed.Max, true);
         ulong nanoseconds = machine.HardwareTimeline.Now.Nanoseconds;
-        Assert.AreEqual(20_001_770UL, nanoseconds);
+        Assert.AreEqual(23_301_670UL, nanoseconds);
         double mips = 20_000.0 / (nanoseconds / 1e9) / 1e6;
-        Assert.AreEqual(0.9999115, mips, 0.000001);
+        Assert.AreEqual(0.8583069, mips, 0.000001);
     }
 }

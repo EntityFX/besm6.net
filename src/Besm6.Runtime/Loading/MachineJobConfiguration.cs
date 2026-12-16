@@ -21,6 +21,10 @@ public sealed class MachineJobConfiguration
     public string MemoryConfiguration { get; set; } = "classical32k";
     /// <summary>Optional native OS family for a cold-boot configuration ("dubna" or "dispak").</summary>
     public string? NativeOs { get; set; }
+    /// <summary>Hardware instruction clock basis: "book110" (default) or "toii100".</summary>
+    public string HardwareClockProfile { get; set; } = "book110";
+    /// <summary>Native OS hardware device preset: "transcript" (default) or "historical".</summary>
+    public string NativeOsDeviceProfile { get; set; } = "transcript";
     /// <summary>Textual .b6 boot image loaded before starting a native OS (e.g. DISPAK boot_dispak.b6).</summary>
     public MachineBootImage? BootImage { get; set; }
     /// <summary>Console marker that means a native OS boot reached its ready prompt (e.g. DISPAK "CM1").</summary>

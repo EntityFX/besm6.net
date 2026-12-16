@@ -2,11 +2,21 @@
 
 Дата: 2026-12-16  
 Репозиторий: `C:\projects\besm6.net`  
-Связанный отчёт: `reports/extracode-timing-verification-2026-12-16.md` §11.
+Связанные отчёты: `reports/extracode-timing-verification-2026-12-16.md` §11,
+`reports/physical-timing-fidelity-research-2026-12-16.md` §7.
+
+> **Обновление после физического исправления буфера.** Таблицы ниже сняты
+> заново после приведения попадания в буфер к 330 нс (ТО-IX §4.2; ранее было
+> 100 нс). Из-за этого гостевые времена и рейтинги native Hardware стали
+> медленнее, а число инструкций/финальное состояние ОС в некоторых прогонах
+> изменились из-за тайминг-зависимых прерываний загрузки/компиляции; пары
+> ref/JIT по-прежнему детерминированно совпадают между собой. Прежние числа
+> до исправления буфера сохранены в истории git и непригодны для сравнения.
 
 ## 1. Условия
 
-- машина: native OS Dubna (`dubna128k`, `executionModel=hardware`, `speed=max`);
+- машина: native OS Dubna (`dubna128k`, `executionModel=hardware`, `speed=max`,
+  профиль такта `book110`, профиль устройств `transcript`);
 - загрузка ОС: холодный старт с канонических образов
   `C:\projects\os-dubna\BUILD\data\base` (read-only; SHA-256 проверены до/после);
 - инструмент: `tools/WhetstoneJitProbe` (тот же тракт, что и Whetstone-прогон
@@ -18,129 +28,120 @@
   `dhrystone.dub` (Dhrystone 2.1, 5000 проходов, 18 контрольных значений);
 - команда: `--machine-model hardware --speed max --limit 0` и та же команда с
   `--jit` для JIT-пары;
-- прогоны выполнены после исправления таймингов (единая книжная шкала 110 нс,
-  вход экстракода 7 тактов). MPMFLOPS/MemSpeed/Dhrystone ref/JIT выполнялись
-  последовательно на 8-ядерном хосте; часть wall time пересекалась с
-  Whetstone-прогоном, поэтому для оценки ускорения используйте и CPU seconds.
+- все 16 прогонов (8 бенчмарков × ref/JIT) запускались параллельно на
+  8-ядерном хосте; поэтому wall/CPU time включают конкуренцию и служат только
+  для оценки порядка ускорения JIT, а не как изолированный бенчмарк хоста.
+  Гостевые `hardwareNanoseconds`, рейтинги, память и листинг детерминированы.
 
 ## 2. Результаты
 
-### 2.1. MPMFLOPS native, part 1
+### 2.1. Whetstone native OS Dubna (FOREX)
 
 | Метрика | Эталон (interpreter) | JIT (`--jit`) |
 |---|---:|---:|
 | success / cardJobCompleted | true / true | true / true |
-| instructions | 42 247 322 | 42 247 322 |
-| hardwareNanoseconds | 186 342 624 550 | 186 342 624 550 |
-| wall, с | 94.097 (вызов 96.38) | 25.981 (вызов 28.86) |
-| CPU, с | 87.188 | 23.469 |
-| host MIPS | 0.449 | 1.626 |
-| memorySha256 | `C5F2FEB2...E19B61` | совпадает |
-| listing SHA-256 | `76ed3e03...5ef21872` | совпадает |
-| final K/A/Y/R | `23752 / 0 / 0 / 4` | совпадает |
-| GUEST CPU SECONDS | 2.0100 | 2.0100 |
-| GUEST MFLOPS | 0.268657 | 0.268657 |
-| BAD CONTROL VALUES / ALL SAME | 0 / YES | 0 / YES |
+| instructions | 238 917 313 | 238 917 313 |
+| hardwareNanoseconds | 546 443 772 410 | 546 443 772 410 |
+| wall, с (параллельно с другими) | 706.874 | 202.474 |
+| CPU, с | 596.391 | 138.484 |
+| host MIPS | 0.338 | 1.180 |
+| memorySha256 | `A6900A46...E613A7` | совпадает |
+| listing SHA-256 | `a8bfcb55...2eb92` | совпадает |
+| outputLength / printerLines | 16 201 / 796 | совпадает |
+| final K/A/Y/R | `661 / 0 / 0 / 4` | совпадает |
+| GUEST CPU SECONDS | 87.6457 | 87.6457 |
+| GUEST MWIPS | 0.912766 | 0.912766 |
+| GUEST MFLOPS (geomean N1/N2/N6) | 0.372783 | 0.372783 |
+| BAD CONTROL VALUES / ALL 8 MATCH | 0 / YES | 0 / YES |
 
-JIT: `jitInstructionsExecuted=32 966 150`, `jitInstructionShare=0.7803`,
-`hookCalls=2 454 674`, `exceptions=473`, `compilations=968`,
-`invalidations=10 965`.
+JIT: `jitInstructionsExecuted=196 723 054`, `jitInstructionShare=0.8234`,
+`hookCalls=11 165 585`, `exceptions=453`, `compilations=2 119`,
+`invalidations=64 002`, `cacheEntries=15 351`, `compileMilliseconds=1 938.187`.
 
-### 2.2. MemSpeed native, part 1
+### 2.2. MPMFLOPS native, части 1–3
 
-| Метрика | Эталон (interpreter) | JIT (`--jit`) |
-|---|---:|---:|
-| success / cardJobCompleted | true / true | true / true |
-| instructions | 92 427 333 | 92 427 333 |
-| hardwareNanoseconds | 254 085 058 950 | 254 085 058 950 |
-| wall, с | 236.283 (вызов 237.82) | 34.488 (вызов 37.31) |
-| CPU, с | 210.016 | 34.328 |
-| host MIPS | 0.391 | 2.680 |
-| memorySha256 | `30C3FD50...F1161E` | совпадает |
-| listing SHA-256 | `fdf3789f...71512b` | совпадает |
-| final K/A/Y/R | `2105 / 2 / 6610 / 4` | совпадает |
-| GUEST CPU SECONDS | 23.2667 | 23.2667 |
-| GUEST MB/S | 2.112550 | 2.112550 |
-| BAD ELEMENTS / ALL VALUES MATCH | 0 / YES | 0 / YES |
+| Метрика | MPM 2 ops (1): ref / JIT | MPM 8 ops (2): ref / JIT | MPM 32 ops (3): ref / JIT |
+|---|---:|---:|---:|
+| instructions | 42 327 322 / 42 327 322 | 46 107 322 / 46 107 322 | 60 807 319 / 60 807 319 |
+| hardwareNanoseconds | 190 798 533 565 / совпадает | 190 795 416 385 / совпадает | 228 879 861 865 / совпадает |
+| wall, с | 168.121 / 44.170 | 186.701 / 41.888 | 298.043 / 78.690 |
+| CPU, с | 123.438 / 29.016 | 138.266 / 31.031 | 204.406 / 56.453 |
+| host MIPS | 0.252 / 0.958 | 0.247 / 1.101 | 0.204 / 0.773 |
+| JIT share | 77.69% | 78.89% | 69.09% |
+| memorySha256 | `4E362488...5453E6` / совпадает | `76308092...98FEBB` / совпадает | `319DEF9B...30B247` / совпадает |
+| listing SHA-256 | `fd972541...d7e16c` / совпадает | `0e7fd8eb...389ba7a` / совпадает | `b92a64ce...f08bff5b` / совпадает |
+| final K/A/Y/R | `23614 / 0 / 129742372077568 / 7` | `23641 / 3 / 3 / 7` | `23624 / 244091581366272 / 0 / 7` |
+| GUEST CPU SECONDS | 2.1600 / 2.1600 | 4.3033 / 4.3033 | 12.6233 / 12.6233 |
+| GUEST MFLOPS | 0.250000 / 0.250000 | 0.501936 / 0.501936 | 0.684447 / 0.684447 |
+| BAD CONTROL VALUES | 0 / совпадает | 0 / совпадает | 0 / совпадает |
 
-JIT: `jitInstructionsExecuted=82 435 581`, `jitInstructionShare=0.8919`,
-`hookCalls=3 441 847`, `exceptions=418`, `compilations=920`,
-`invalidations=8 782`.
+JIT-счётчики: part 1 — `jitInstructionsExecuted=32 882 594` (share 0.7769),
+`hookCalls=2 491 238`, `exceptions=488`, `compilations=995`,
+`invalidations=11 206`; part 2 — `36 375 159` (0.7889),
+`hookCalls=2 772 936`, `exceptions=485`, `compilations=1 005`,
+`invalidations=10 947`; part 3 — `42 012 995` (0.6909),
+`hookCalls=5 357 628`, `exceptions=490`, `compilations=1 210`,
+`invalidations=116 536`.
 
-### 2.3. MPMFLOPS native, части 2 и 3
+### 2.3. MemSpeed native, части 1–3
 
-| Метрика | MPMFLOPS 8 ops (2): ref / JIT | MPMFLOPS 32 ops (3): ref / JIT |
-|---|---:|---:|
-| instructions | 46 017 322 / 46 017 322 | 60 717 320 / 60 717 320 |
-| hardwareNanoseconds | 186 325 095 405 / совпадает | 224 425 083 175 / совпадает |
-| wall, с | 134.158 / 37.909 | 175.033 / 65.112 |
-| CPU, с | 118.969 / 30.031 | 156.203 / 50.562 |
-| host MIPS | 0.343 / 1.214 | 0.347 / 0.933 |
-| JIT share | 78.91% | 69.19% |
-| memorySha256 | `E1228886...A96640` / совпадает | `75823676...7629AA` / совпадает |
-| final K | 23 709 / совпадает | 693 / совпадает |
-| GUEST CPU SECONDS | 3.9767 / 3.9767 | 11.6500 / 11.6500 |
-| GUEST MFLOPS | 0.543168 / 0.543168 | 0.741631 / 0.741631 |
-| BAD CONTROL VALUES / ALL SAME | 0 / YES | 0 / YES |
+| Метрика | Mem copy (1): ref / JIT | Mem add (2): ref / JIT | Mem multiply-add (3): ref / JIT |
+|---|---:|---:|---:|
+| instructions | 92 487 333 / 92 487 333 | 100 717 333 / 100 717 333 | 101 327 333 / 101 327 333 |
+| hardwareNanoseconds | 258 302 000 565 / совпадает | 258 281 649 675 / совпадает | 296 368 258 380 / совпадает |
+| wall, с | 354.572 / 54.756 | 361.585 / 73.243 | 339.505 / 79.134 |
+| CPU, с | 268.609 / 42.453 | 286.781 / 50.766 | 282.297 / 52.453 |
+| host MIPS | 0.261 / 1.689 | 0.279 / 1.375 | 0.298 / 1.280 |
+| JIT share | 89.12% | 89.60% | 89.47% |
+| memorySha256 | `B74C6BDE...F1B8290` / совпадает | `1352A30D...AA1CE7D9` / совпадает | `05BFF645...D4CC927DC` / совпадает |
+| listing SHA-256 | `ec3eda3a...8a5edcf9b8` / совпадает | `74375ec2...a4ca7c` / совпадает | `b2978825...3281e134` / совпадает |
+| final K/A/Y/R | `29818 / 6891 / 6891 / 4` | `767 / 1099511627776 / 1099511627776 / 7` | `2133 / 140737471972864 / 140737488355328 / 4` |
+| GUEST CPU SECONDS | 25.3133 / 25.3133 | 29.8367 / 29.8367 | 32.9000 / 32.9000 |
+| GUEST MB/S | 1.941743 / 1.941743 | 2.471054 / 2.471054 | 2.240973 / 2.240973 |
+| BAD ELEMENTS / ALL MATCH | 0 / YES | 0 / YES | 0 / YES |
 
-MPM part 2 JIT: `jitInstructionsExecuted=36 311 085` (share 0.7891),
-`hookCalls=2 729 844`, `exceptions=473`, `compilations=989`; part 3:
-`jitInstructionsExecuted=42 008 623` (share 0.6919), `hookCalls=5 235 927`,
-`exceptions=473`, `compilations=1 162`.
+JIT-счётчики: copy — `jitInstructionsExecuted=82 420 501` (share 0.8912),
+`hookCalls=3 514 461`, `exceptions=427`, `compilations=916`,
+`invalidations=8 983`; add — `90 239 293` (0.8960), `hookCalls=3 857 389`,
+`exceptions=427`, `compilations=922`, `invalidations=9 028`; multiply-add —
+`90 653 492` (0.8947), `hookCalls=3 999 600`, `exceptions=428`,
+`compilations=933`, `invalidations=8 916`.
 
-### 2.4. MemSpeed native, части 2 и 3
-
-| Метрика | MemSpeed add (2): ref / JIT | MemSpeed multiply-add (3): ref / JIT |
-|---|---:|---:|
-| instructions | 100 667 333 / 100 667 333 | 100 677 333 / 100 677 333 |
-| hardwareNanoseconds | 254 118 765 615 / совпадает | 254 104 593 005 / совпадает |
-| wall, с | 233.639 / 58.303 | 244.032 / 63.473 |
-| CPU, с | 217.547 / 47.094 | 223.734 / 49.625 |
-| host MIPS | 0.431 / 1.727 | 0.413 / 1.586 |
-| JIT share | 89.76% | 89.64% |
-| memorySha256 | `1C51060F...9CA86D` / совпадает | `FBE2CE9F...09082E9` / совпадает |
-| final K | 23 751 / совпадает | 814 / совпадает |
-| GUEST CPU SECONDS | 27.5533 / 27.5533 | 30.5200 / 30.5200 |
-| GUEST MB/S | 2.675829 / 2.675829 | 2.415727 / 2.415727 |
-| BAD ELEMENTS / ALL VALUES MATCH | 0 / YES | 0 / YES |
-
-JIT share MemSpeed add/multiply-add: 0.8976 / 0.8964; полные JIT-счётчики — в
-`results-timing-fix`. Все native Hardware пары parts 1–3 завершились
-`cardJobCompleted=true` и совпали с эталоном по состоянию, памяти, листингу и
-аппаратному времени.
-
-### 2.5. Dhrystone 2.1 native (5000 проходов)
+### 2.4. Dhrystone 2.1 native (5000 проходов)
 
 | Метрика | Эталон (interpreter) | JIT (`--jit`) |
 |---|---:|---:|
 | success / cardJobCompleted | true / true | true / true |
-| instructions | 74 727 311 | 74 727 311 |
-| hardwareNanoseconds | 264 516 714 025 | 264 516 714 025 |
-| wall, с | 135.369 (вызов 136.89) | 27.472 (вызов 28.87) |
-| CPU, с | 133.438 | 27.703 |
-| host MIPS | 0.552 | 2.720 |
-| memorySha256 | `015CF027...1BDF03` | совпадает |
-| listing SHA-256 | `7ec9e6af...0f382c8` | совпадает |
-| final K/A/Y/R | `23640 / 3 / 3 / 7` | совпадает |
+| instructions | 74 877 311 | 74 877 311 |
+| hardwareNanoseconds | 270 048 985 835 | 270 048 985 835 |
+| wall, с (параллельно с другими) | 257.947 | 73.394 |
+| CPU, с | 210.781 | 48.875 |
+| host MIPS | 0.290 | 1.020 |
+| memorySha256 | `DEE6BED3...D856C4D6` | совпадает |
+| listing SHA-256 | `00f8a5cb...A63523299` | совпадает |
+| final K/A/Y/R | `23760 / 0 / 0 / 4` | совпадает |
 | ALL 18 CONTROL VALUES MATCH | YES | YES |
-| DHRYSTONE GUEST CPU SECONDS | 5.5600 | 5.5600 |
-| DHRYSTONE GUEST DMIPS | 0.511827 | 0.511827 |
+| DHRYSTONE GUEST CPU SECONDS | 6.1367 | 6.1367 |
+| DHRYSTONE GUEST DMIPS | 0.463731 | 0.463731 |
 
-JIT: `jitInstructionsExecuted=56 870 802`, `jitInstructionShare=0.7610`,
-`hookCalls=4 532 473`, `exceptions=508`, `compilations=1 637`,
-`invalidations=42 890`.
+JIT: `jitInstructionsExecuted=56 876 836`, `jitInstructionShare=0.7596`,
+`hookCalls=4 604 092`, `exceptions=503`, `compilations=1 654`,
+`invalidations=44 791`.
 
 ## 3. Выводы
 
-- В каждом из бенчмарков JIT включается только опционально (`--jit`) и даёт
-  точное побитовое совпадение с эталонным интерпретатором по инструкциям,
-  аппаратному времени, памяти, листингу, контрольным значениям и финальному
-  состоянию (включая JIT-пару MPMFLOPS/MemSpeed/Dhrystone и Whetstone §2.4).
-- Ускорение native Hardware+OS JIT на этих нагрузках (Whetstone, Dhrystone,
-  MPMFLOPS 1–3, MemSpeed 1–3) составляет примерно **2.7–6.8×** по wall time
-  (**3.1–6.1×** по CPU time) при доле JIT-инструкций 69–90%; это ускорение
-  хоста, а не изменение гостевого модельного времени.
-- Все три задачи завершаются штатно (`cardJobCompleted=true`), а их
-  контрольные значения проходят. Значения `GUEST ...` относятся к новой
-  аппаратной временной базе после исправления таймингов и не сравниваются
-  напрямую с прежними прогонами до 2026-12-16.
+- После исправления буфера (330 нс) все восемь native OS Dubna Hardware
+  бенчмарков завершаются `cardJobCompleted=true`, контрольные значения и
+  гостевые формулы проходят; в каждой паре ref/JIT совпадают `instructions`,
+  `hardwareNanoseconds`, `memorySha256`, листинг, контрольные значения и
+  финальное состояние. JIT меняет только время хоста.
+- На этих нагрузках opt-in JIT даёт примерно **2.0–6.5×** по CPU time и
+  **2.0–4.5×** по wall time при доле JIT-инструкций 69–90% (измерено при
+  параллельной фоновой нагрузке; для изолированных чисел нужен отдельный
+  прогон). В `original` hosted JIT по-прежнему не исполняет блоки.
+- Числа `GUEST ...` — результат аппаратной временной модели Besm6.Net с
+  буфером 330 нс, а не измерение физической БЭСМ-6. Прежние результаты с
+  буфером 100 нс были оптимистичнее и заменены; Whetstone native HW изменился
+  с 78.8617 с / 1.014435 MWIPS до **87.6457 с / 0.912766 MWIPS**.
+- Все 8 контрольных значений Whetstone, 18 Dhrystone, BAD ELEMENTS MPM/MemSpeed
+  равны нулю; канонические SHA-256 образов ОС до/после не изменились.

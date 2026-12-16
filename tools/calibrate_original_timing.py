@@ -5,12 +5,15 @@ The functional job runs at max speed; shadow calendars never change its timer
 or state. Reduced-pass results are extrapolations, not final benchmark scores.
 Build the Release CLI first, then validate the chosen model on all eight passes.
 
-By default the reference is the published 2017 model run. A physical-machine
-reference can be supplied with --reference-seconds (eight Whetstone section
-times, in seconds); with --fit-reference the two empirical coefficients
-(originalMathFactor, originalTimeFactor) are solved from the total time and
-the N5+N8 total using two linear probe runs, without hardcoding benchmark names
-or addresses in production code.
+The default shadow model follows the documented 4 BRS + 4 BRCh + 8 BRZ
+organization with a 330 ns buffer hit and raw math assumptions inside the book's
+55-90 us envelope. By default the reference is the published 2017 model run (not
+a physical-machine measurement). A physical-machine reference can be supplied
+with --reference-seconds (eight Whetstone section times, in seconds); with
+--fit-reference the two empirical coefficients (originalMathFactor,
+originalTimeFactor) are solved from the total time and the N5+N8 total using two
+linear probe runs, without hardcoding benchmark names or addresses in production
+code.
 """
 import argparse
 import json
@@ -93,7 +96,7 @@ def solve_factors(reference, first, second, math1=1.0, math2=2.0):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--operand-capacities', nargs='+', type=int, default=[8,16,32])
+    parser.add_argument('--operand-capacities', nargs='+', type=int, default=[4,8,16])
     parser.add_argument('--math-factor', type=float, default=1)
     parser.add_argument('--time-factor', type=float, default=1)
     parser.add_argument('--reference-seconds', nargs=8, type=float, default=None,

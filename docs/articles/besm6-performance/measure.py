@@ -104,7 +104,7 @@ def main():
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     config = dict(tapes=str(ROOT / 'tapes'), useWallClock=False, forexAsFortran=False,
-                  originalTimeFactor=.670839, originalMathFactor=1.769005)
+                  originalTimeFactor=.613647, originalMathFactor=1.736145)
     (out / 'config.json').write_text(json.dumps(config, indent=2))
     env = dict(commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                platform=platform.platform(), cpu=Path('/proc/cpuinfo').read_text().split('model name')[1].split('\n')[0].strip(': \t'),

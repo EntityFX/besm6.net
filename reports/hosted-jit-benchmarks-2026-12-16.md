@@ -1,7 +1,10 @@
 # Бенчмарки с учётом JIT (2026-12-16)
 
 Дата: 2026-12-16  
-Репозиторий: `C:\projects\besm6.net` (после исправления таймингов `6f4be71`).  
+Репозиторий: `C:\projects\besm6.net` (после исправления таймингов `6f4be71` и
+физического аудита 2026-12-16: буфер 330 нс, hosted 4+4+8, математика
+55–90 мкс; таблица `original` переснята, native Hardware — в
+`reports/hardware-os-benchmarks-2026-12-16.md`).
 Инструмент: `tools/WhetstoneJitProbe`, `threshold=1024`, `max-block=64`,
 `--machine-model dubna` для hosted-режимов, `--machine-model hardware` для
 native OS Dubna Hardware. Колоды — штатные `examples/*-forex.dub` (для частей
@@ -56,18 +59,24 @@ MFLOPS Whetstone `virtual`: ref 3.311550, JIT 9.621966.
 
 | Бенчмарк | Guest CPU seconds | Рейтинг original |
 |---|---:|---:|
-| Whetstone | 98.8500 | 0.809307 MWIPS (0.389304 MFLOPS) |
-| Dhrystone 2.1 | 4.3600 | 0.652697 DMIPS |
-| MemSpeed copy (1) | 8.6800 | 5.662673 MB/s |
-| MemSpeed add (2) | 16.7400 | 4.404301 MB/s |
-| MemSpeed multiply-add (3) | 17.6400 | 4.179592 MB/s |
-| MP-MFLOPS 2 ops (1) | 1.1000 | 0.490909 MFLOPS |
-| MP-MFLOPS 8 ops (2) | 3.3400 | 0.646707 MFLOPS |
-| MP-MFLOPS 32 ops (3) | 13.5400 | 0.638109 MFLOPS |
+| Whetstone | 98.8600 | 0.809225 MWIPS (0.375028 MFLOPS) |
+| Dhrystone 2.1 | 4.1000 | 0.694088 DMIPS |
+| MemSpeed copy (1) | 7.9400 | 6.190428 MB/s |
+| MemSpeed add (2) | 15.3200 | 4.812533 MB/s |
+| MemSpeed multiply-add (3) | 16.1400 | 4.568030 MB/s |
+| MP-MFLOPS 2 ops (1) | 1.0000 | 0.540000 MFLOPS |
+| MP-MFLOPS 8 ops (2) | 3.2600 | 0.662577 MFLOPS |
+| MP-MFLOPS 32 ops (3) | 12.4400 | 0.694534 MFLOPS |
 
-Wall ref/JIT для `original` практически одинаков (например, Whetstone
-106.66/106.67 с, MemSpeed copy 11.47/11.47 с); JIT-хук в этом режиме является
-no-op/fallback, а не ускорением.
+Значения пересняты после исправления физических допущений (буфер 330 нс,
+теневые буферы 4+4+8, математика 55–90 мкс) и переснятой калибровки
+`originalTimeFactor=0.613647`, `originalMathFactor=1.736145`; точный
+непрерывный итог Whetstone 98.85496 с / 0.809266 MWIPS, расхождение с гостевым
+20-мс выводом — квантование CTIME. Остальные рейтинги изменились вслед за
+общим `ModelTimeFactor`, поскольку подгонка по-прежнему выполнена только по
+Whetstone. Wall ref/JIT для `original` практически одинаков; JIT-хук в этом
+режиме является no-op/fallback, а не ускорением (в `original` блоки JIT не
+исполняются: `jitInstructionsExecuted=0`, `jitInstructionShare=0`).
 
 ### 3.1. Buffered Dubna (`--machine-model buffered`, `max`)
 
@@ -120,13 +129,13 @@ MP-MFLOPS выигрыш мал.
 ## 4. Native OS Dubna Hardware: JIT даёт точное совпадение с эталоном
 
 Для native Hardware измерены JIT/ref пары (полные данные —
-`reports/whetstone-hardware-os-evidence-2026-12-16.md` §2.4,
-`reports/hardware-os-benchmarks-2026-12-16.md` и обновляемый
-`results-timing-fix`): Whetstone, Dhrystone, MP-MFLOPS parts 1–3, MemSpeed
+`reports/whetstone-hardware-os-evidence-2026-12-16.md` §2.4–2.5,
+`reports/hardware-os-benchmarks-2026-12-16.md`, артефакты
+`results-physical-fix`): Whetstone, Dhrystone, MP-MFLOPS parts 1–3, MemSpeed
 parts 1–3. Во всех парах совпадают `instructions`, `hardwareNanoseconds`,
 `memorySha256`, листинг, контрольные значения и финальное состояние; JIT
-меняет только wall/CPU хоста. Тяжёлые части 2/3 MP-MFLOPS/MemSpeed добавлены
-в `reports/hardware-os-benchmarks-2026-12-16.md`.
+меняет только wall/CPU хоста. После исправления буфера 330 нс Whetstone native
+Hardware даёт 87.6457 с / 0.912766 MWIPS / 0.372783 MFLOPS (ref=JIT).
 
 ## 5. Ограничения
 

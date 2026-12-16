@@ -39,8 +39,9 @@ public sealed class GuestClockTests
             Assert.IsTrue(loader.HaltedByStop);
             Assert.AreEqual(Word48.Zero, machine.Memory.Read(66)); // 0102: run begins at zero.
             // Max retains NTR1 + VLM2 legacy cycles. Original overlaps fetch
-            // with book UU durations and applies its documented calibration.
-            double expected = speed == ExecutionSpeed.Original ? .10 : .04;
+            // with book UU durations, published 330 ns buffer hits, and its
+            // documented 2017-simulation calibration (20 ms quantized result).
+            double expected = speed == ExecutionSpeed.Original ? .08 : .04;
             Assert.AreEqual(Word48.FromDouble(expected), machine.Memory.Read(64)); // commercial time
             Assert.AreEqual(Word48.FromDouble(expected), machine.Memory.Read(65)); // CPU time
             Assert.IsTrue(loader.Statistics!.ModelSeconds > expected && loader.Statistics.ModelSeconds < expected + .02);
