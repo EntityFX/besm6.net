@@ -96,16 +96,37 @@ no-op/fallback, а не ускорением.
 1.254043 MFLOPS. Полная матрица всех 8 бенчмарков для supervisor-functional
 не снималась.
 
+### 4.1. Native OS Dubna Functional + JIT (`--machine-model native-functional`, `max`)
+
+Для всех завершившихся задач гостевой результат, `memorySha256`, листинг и
+финальное состояние ref/JIT совпадают:
+
+| Бенчмарк | Гостевой результат (ref = JIT) | Wall ref / JIT, с | CPU ref / JIT, с | JIT share |
+|---|---:|---:|---:|---:|
+| Whetstone | 19.1247 с; 4.183079 MWIPS; 1.936679 MFLOPS | 49.229 / 38.551 | 49.063 / 39.891 | 65.2% |
+| MemSpeed copy (1) | 6.0133 с; 8.173836 MB/s | 50.894 / 41.158 | 31.172 / 24.000 | 65.7% |
+| MemSpeed add (2) | 6.8733 с; 10.726673 MB/s | 52.071 / 44.028 | 33.828 / 26.375 | 67.7% |
+| MemSpeed multiply-add (3) | 6.8733 с; 10.726673 MB/s | 53.499 / 43.650 | 33.766 / 26.563 | 67.7% |
+| MP-MFLOPS 2 ops (1) | 0.4533 с; 1.191176 MFLOPS | 29.419 / 30.841 | 15.281 / 15.250 | 20.7% |
+| MP-MFLOPS 8 ops (2) | 0.8500 с; 2.541176 MFLOPS | 33.466 / 30.348 | 16.578 / 16.031 | 25.9% |
+| MP-MFLOPS 32 ops (3) | 2.3200 с; 3.724138 MFLOPS | 39.545 / 38.220 | 22.203 / 19.922 | 36.0% |
+
+Dhrystone 2.1 в native-functional не завершился за 600 млн инструкций
+(card job timeout в функциональном владельце; ref и JIT шли одинаково до
+лимита) — это ограничение native-functional тракта, а не расхождение JIT.
+JIT здесь ускоряет только часть блоков (share 20–68%), поэтому на коротких
+MP-MFLOPS выигрыш мал.
+
 ## 4. Native OS Dubna Hardware: JIT даёт точное совпадение с эталоном
 
-Для native Hardware уже измерены JIT/ref пары (полные данные —
-`reports/whetstone-hardware-os-evidence-2026-12-16.md` §2.4 и
-`reports/hardware-os-benchmarks-2026-12-16.md`): Whetstone, Dhrystone,
-MP-MFLOPS part 1, MemSpeed part 1. Во всех парах совпадают `instructions`,
-`hardwareNanoseconds`, `memorySha256`, листинг, контрольные значения и
-финальное состояние; JIT меняет только wall/CPU хоста (ускорение CPU
-3.7–6.1× при JIT share 76–89%, JIT share Whetstone 82.25%). Части 2/3
-MP-MFLOPS/MemSpeed в native Hardware не запускались.
+Для native Hardware измерены JIT/ref пары (полные данные —
+`reports/whetstone-hardware-os-evidence-2026-12-16.md` §2.4,
+`reports/hardware-os-benchmarks-2026-12-16.md` и обновляемый
+`results-timing-fix`): Whetstone, Dhrystone, MP-MFLOPS parts 1–3, MemSpeed
+parts 1–3. Во всех парах совпадают `instructions`, `hardwareNanoseconds`,
+`memorySha256`, листинг, контрольные значения и финальное состояние; JIT
+меняет только wall/CPU хоста. Тяжёлые части 2/3 MP-MFLOPS/MemSpeed добавлены
+в `reports/hardware-os-benchmarks-2026-12-16.md`.
 
 ## 5. Ограничения
 

@@ -67,7 +67,49 @@ JIT: `jitInstructionsExecuted=82 435 581`, `jitInstructionShare=0.8919`,
 `hookCalls=3 441 847`, `exceptions=418`, `compilations=920`,
 `invalidations=8 782`.
 
-### 2.3. Dhrystone 2.1 native (5000 проходов)
+### 2.3. MPMFLOPS native, части 2 и 3
+
+| Метрика | MPMFLOPS 8 ops (2): ref / JIT | MPMFLOPS 32 ops (3): ref / JIT |
+|---|---:|---:|
+| instructions | 46 017 322 / 46 017 322 | 60 717 320 / 60 717 320 |
+| hardwareNanoseconds | 186 325 095 405 / совпадает | 224 425 083 175 / совпадает |
+| wall, с | 134.158 / 37.909 | 175.033 / 65.112 |
+| CPU, с | 118.969 / 30.031 | 156.203 / 50.562 |
+| host MIPS | 0.343 / 1.214 | 0.347 / 0.933 |
+| JIT share | 78.91% | 69.19% |
+| memorySha256 | `E1228886...A96640` / совпадает | `75823676...7629AA` / совпадает |
+| final K | 23 709 / совпадает | 693 / совпадает |
+| GUEST CPU SECONDS | 3.9767 / 3.9767 | 11.6500 / 11.6500 |
+| GUEST MFLOPS | 0.543168 / 0.543168 | 0.741631 / 0.741631 |
+| BAD CONTROL VALUES / ALL SAME | 0 / YES | 0 / YES |
+
+MPM part 2 JIT: `jitInstructionsExecuted=36 311 085` (share 0.7891),
+`hookCalls=2 729 844`, `exceptions=473`, `compilations=989`; part 3:
+`jitInstructionsExecuted=42 008 623` (share 0.6919), `hookCalls=5 235 927`,
+`exceptions=473`, `compilations=1 162`.
+
+### 2.4. MemSpeed native, части 2 и 3
+
+| Метрика | MemSpeed add (2): ref / JIT | MemSpeed multiply-add (3): ref / JIT |
+|---|---:|---:|
+| instructions | 100 667 333 / 100 667 333 | 100 677 333 / 100 677 333 |
+| hardwareNanoseconds | 254 118 765 615 / совпадает | 254 104 593 005 / совпадает |
+| wall, с | 233.639 / 58.303 | 244.032 / 63.473 |
+| CPU, с | 217.547 / 47.094 | 223.734 / 49.625 |
+| host MIPS | 0.431 / 1.727 | 0.413 / 1.586 |
+| JIT share | 89.76% | 89.64% |
+| memorySha256 | `1C51060F...9CA86D` / совпадает | `FBE2CE9F...09082E9` / совпадает |
+| final K | 23 751 / совпадает | 814 / совпадает |
+| GUEST CPU SECONDS | 27.5533 / 27.5533 | 30.5200 / 30.5200 |
+| GUEST MB/S | 2.675829 / 2.675829 | 2.415727 / 2.415727 |
+| BAD ELEMENTS / ALL VALUES MATCH | 0 / YES | 0 / YES |
+
+JIT share MemSpeed add/multiply-add: 0.8976 / 0.8964; полные JIT-счётчики — в
+`results-timing-fix`. Все native Hardware пары parts 1–3 завершились
+`cardJobCompleted=true` и совпали с эталоном по состоянию, памяти, листингу и
+аппаратному времени.
+
+### 2.5. Dhrystone 2.1 native (5000 проходов)
 
 | Метрика | Эталон (interpreter) | JIT (`--jit`) |
 |---|---:|---:|
@@ -94,9 +136,10 @@ JIT: `jitInstructionsExecuted=56 870 802`, `jitInstructionShare=0.7610`,
   точное побитовое совпадение с эталонным интерпретатором по инструкциям,
   аппаратному времени, памяти, листингу, контрольным значениям и финальному
   состоянию (включая JIT-пару MPMFLOPS/MemSpeed/Dhrystone и Whetstone §2.4).
-- Ускорение native Hardware+OS JIT на этих нагрузках составляет примерно
-  3.6–6.8× по wall time (3.7–6.1× по CPU time) при доле JIT-инструкций
-  76–89%; это ускорение хоста, а не изменение гостевого модельного времени.
+- Ускорение native Hardware+OS JIT на этих нагрузках (Whetstone, Dhrystone,
+  MPMFLOPS 1–3, MemSpeed 1–3) составляет примерно **2.7–6.8×** по wall time
+  (**3.1–6.1×** по CPU time) при доле JIT-инструкций 69–90%; это ускорение
+  хоста, а не изменение гостевого модельного времени.
 - Все три задачи завершаются штатно (`cardJobCompleted=true`), а их
   контрольные значения проходят. Значения `GUEST ...` относятся к новой
   аппаратной временной базе после исправления таймингов и не сравниваются

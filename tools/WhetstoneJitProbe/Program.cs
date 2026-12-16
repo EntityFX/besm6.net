@@ -51,7 +51,9 @@ config.MemoryWatchpointBatching = jit;
 bool buffered = string.Equals(machineModel, "buffered", StringComparison.OrdinalIgnoreCase);
 bool supervisor = string.Equals(machineModel, "supervisor-functional", StringComparison.OrdinalIgnoreCase);
 bool hardware = string.Equals(machineModel, "hardware", StringComparison.OrdinalIgnoreCase);
-if (machineModel is not ("dubna" or "buffered" or "supervisor-functional" or "hardware"))
+bool nativeFunctional = string.Equals(machineModel, "native-functional", StringComparison.OrdinalIgnoreCase);
+bool nativeOs = hardware || nativeFunctional;
+if (machineModel is not ("dubna" or "buffered" or "supervisor-functional" or "hardware" or "native-functional"))
     throw new ArgumentException($"Unsupported machine model: {machineModel}");
 config.BufferedMemory = buffered;
 config.SupervisorHostedServices = supervisor;
@@ -70,7 +72,7 @@ bool? cardJobCompleted = null;
 NativeOsBootPhase? nativePhase = null;
 try
 {
-    if (hardware)
+    if (nativeOs)
     {
         string? media = NativeDubnaBoot.FindOsDubnaMediaDirectory()
             ?? throw new InvalidOperationException("os-dubna pristine media are not available; set BESM6_OSDUBNA_IMAGES.");
@@ -93,7 +95,7 @@ try
         long budget = limit > 0 ? limit : 400_000_000;
         var job = new MachineJobConfiguration
         {
-            ExecutionModel = "hardware",
+            ExecutionModel = nativeFunctional ? "functional" : "hardware",
             NativeOs = "dubna",
             Drum25 = true,
             MemoryConfiguration = "dubna128k",
@@ -121,9 +123,10 @@ try
         };
         var boot = NativeOsBootSession.Create(job, new NativeOsBootOptions
         {
-            ExecutionModel = MachineExecutionModel.Hardware,
+            ExecutionModel = nativeFunctional ? MachineExecutionModel.Functional : MachineExecutionModel.Hardware,
             Speed = speed,
             InstructionBudget = budget,
+            CardJobTimeoutInstructions = Math.Max(budget, 300_000_000),
             PrinterUnits = 2,
             ChunkInstructions = 10_000,
         });
@@ -192,7 +195,7 @@ try
         timeScale = "guest-clock",
         threshold = jit ? threshold : (int?)null,
         maxBlockInstructions = jit ? maxBlockInstructions : (int?)null,
-        success = hardware ? result.ErrorMessage is null && (cardJobCompleted ?? true) &&
+        success = nativeOs ? result.ErrorMessage is null && (cardJobCompleted ?? true) &&
             nativePhase is not NativeOsBootPhase.Failed : result.Success,
         stopped = result.Stopped,
         limitExceeded = result.LimitExceeded,

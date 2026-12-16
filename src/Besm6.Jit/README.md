@@ -160,10 +160,13 @@ Span применён только там, где есть измеримый в
 - без `--jit` — интерпретаторный прогон с JSON-статистикой;
 - с `--jit` — подключает `JitProcessorHook` (по умолчанию `--threshold 1024`,
   `--max-block 64`);
-- `--machine-model dubna|buffered|supervisor-functional|hardware` (или
-  `--buffered`, `--supervisor-functional`) выбирает профиль памяти/машины;
-  `hardware` запускает native OS Dubna Hardware card job с Whetstone-колодой
-  (копии канонических медиа во временном каталоге, без изменения оригиналов).
+- `--machine-model dubna|buffered|supervisor-functional|hardware|native-functional`
+  (или `--buffered`, `--supervisor-functional`) выбирает профиль памяти/машины;
+  `hardware` и `native-functional` запускают native OS Dubna card job с
+  Whetstone-колодой (копии канонических медиа во временном каталоге, без
+  изменения оригиналов). Native-functional Whetstone: ref 49.229 с /
+  JIT 38.551 с, JIT share 65.2%, гостевой результат 19.1247 с /
+  4.183079 MWIPS и SHA-256 памяти/листинга совпадают.
 
 ### Замеры (Release, `--speed max --limit 0`, 105 244 041 инструкция)
 
