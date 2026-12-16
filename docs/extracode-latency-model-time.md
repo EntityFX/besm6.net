@@ -18,6 +18,11 @@ The functional execution domain has one clock and one scheduler:
 * The hardware execution owner has a separate nanosecond `HardwareTimeline`;
   the two time domains are independent. This document covers the functional
   supervisor/native path only.
+* Consequently the functional 20-tick completion delay (2.0 µs at 10 MHz) must
+  not be equated with the hardware defaults `ExchangeReadyNs` /
+  `ConsoleReplyNs = 20 000` ns (20 µs). The latter are explicit nanosecond
+  transcript calibrations in `HardwareSupervisorDefaults`; the 10× difference
+  is intentional model calibration, not a unit conversion.
 
 CLI `besm6 machine ...` prints `modelTicks`, `modelSecondsAt10Mhz` and
 `deviceLatency`; `tools/NativeBootProbe` prints the same plus native-boot

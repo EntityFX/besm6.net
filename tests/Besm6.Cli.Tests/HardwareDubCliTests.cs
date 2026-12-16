@@ -52,8 +52,8 @@ public sealed class HardwareDubCliTests
             using var json = JsonDocument.Parse(line["Machine state: ".Length..]);
             var state = json.RootElement;
             Assert.AreEqual("Hardware", state.GetProperty("executionModel").GetString());
-            Assert.AreEqual(7_000UL, state.GetProperty("hardwareNanoseconds").GetUInt64(),
-                "The 50-cycle extracode and 2-cycle STOP must contribute 7000 ns of model time.");
+            Assert.AreEqual(3_340UL, state.GetProperty("hardwareNanoseconds").GetUInt64(),
+                "Two 900 ns fetches + 7*110 ns extracode entry + 7*110 ns STOP equal 3340 ns.");
             Assert.IsTrue(state.GetProperty("buffers").EnumerateArray()
                 .Any(buffer => buffer.GetProperty("name").GetString() == "БРЧ"));
             Assert.AreEqual(string.Empty, error.ToString());

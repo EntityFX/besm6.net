@@ -201,34 +201,38 @@ supervisor-functional на 1M инструкций совпадают `instructi
 `dotnet run --project tools/WhetstoneJitProbe/WhetstoneJitProbe.csproj -c Release --no-build -- --machine-model hardware --speed max --limit 0 --jit`
 (плюс `--output <file>` для гостевого вывода).
 
+Прогон 2026-12-16 после исправления таймингов (единая книжная шкала 110 нс,
+вход экстракода 7 тактов; эталон и JIT выполнялись при фоновой нагрузке, поэтому
+wall включает конкуренцию — см. `reports/whetstone-hardware-os-evidence-2026-12-16.md` §2.4):
+
 | Показатель | Эталон (interpreter) | JIT (`--jit`) |
 |---|---:|---:|
-| wall, с | 413.085 | 74.463 |
-| CPU, с | 406.531 | 73.500 |
-| host MIPS | 0.574 | 3.183 |
-| instructions | 237 027 317 | 237 027 317 |
-| hardwareNanoseconds | 422 142 084 140 | 422 142 084 140 |
-| memorySha256 | `F4339E93B87A3189CE92557CB5C165339B7CEBBC16E86E7A38CBF884FE052589` | совпадает |
+| wall, с | 588.411 | 111.930 |
+| CPU, с | 533.922 | 102.156 |
+| host MIPS | 0.405 | 2.128 |
+| instructions | 238 147 315 | 238 147 315 |
+| hardwareNanoseconds | 503 645 522 580 | 503 645 522 580 |
+| memorySha256 | `A184EC0FBA18334E3FCBC8D57DCA9721447ACB1945CA206C9237ED58964E0AAC` | совпадает |
 | outputLength / printerLines | 16 201 / 796 | 16 201 / 796 |
-| финальные `K/A/Y/R/M` | `321 / 5652 / 5652 / 4`, `M0=0`, `M1..15=256` | совпадает |
-| GUEST CPU SECONDS | 60.7850 | 60.7850 |
-| GUEST MWIPS | 1.316114 | 1.316114 |
-| GUEST MFLOPS | 0.527363 | 0.527363 |
+| финальные `K/A/Y/R` | `23614 / 14 / 103 / 7`, `half=false` | совпадает |
+| финальный `M[0..15]` | `0,14,24181,32762,24010,24012,32766,182,2,25,0,3,0,23642,23554,23834` | совпадает |
+| GUEST CPU SECONDS | 78.8617 | 78.8617 |
+| GUEST MWIPS | 1.014435 | 1.014435 |
+| GUEST MFLOPS | 0.413090 | 0.413090 |
 | BAD CONTROL VALUES / ALL 8 MATCH | 0 / YES | 0 / YES |
 
 JIT-статистика полного прогона (`threshold=1024`, `max-block=64`):
-`hookCalls=10 574 451`, `jitBlocksExecuted=34 177 635`,
-`jitInstructionsExecuted=197 970 122`, `fallbackBlocksExecuted=6 060 788`,
-`fallbackInstructionsExecuted=32 111 941`, `jitInstructionShare=0.8352`,
-`exceptions=455`, `privilegedFallbacks=0`, `observations=11 621 488`,
-`compilations=2 109`, `invalidations=55 084`, `compileMilliseconds=756.383`,
-`cacheEntries=15 021`, `codeModifiedExits=72`.
+`hookCalls=10 793 986`, `jitBlocksExecuted=34 040 925`,
+`jitInstructionsExecuted=195 866 075`, `fallbackBlocksExecuted=6 469 214`,
+`fallbackInstructionsExecuted=35 189 572`, `jitInstructionShare=0.8225`,
+`exceptions=454`, `privilegedFallbacks=0`, `observations=12 111 595`,
+`compilations=2 097`, `invalidations=60 007`, `compileMilliseconds=1 122.574`,
+`cacheEntries=15 164`, `codeModifiedExits=78`.
 
-Короткий 30M-фрагмент (`--limit 30000000`): `instructions=30 527 555`,
-`hardwareNanoseconds=111 259 142 495`, `memorySha256=A0C87189...220B269`,
-`final K/A/Y/R=14780/67138928771072/0/6`, wall ~10.96 с (hostMips ~2.79),
-JIT share 76.5%, `exceptions=394`, `privilegedFallbacks=0`; те же значения
-времени/памяти/состояния, что и у эталона.
+Короткий 30M-фрагмент (`--limit 30000000`) после исправления таймингов отдельно
+не переснимался; совпадение эталона и JIT по `instructions`,
+`hardwareNanoseconds`, `memorySha256` и состоянию покрывается
+differential-тестами `HardwareJitIntegrationTests` и полным прогоном выше.
 
 ## Тесты
 

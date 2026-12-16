@@ -59,7 +59,7 @@ public sealed class ExecutionSpeedCliTests
             var measured = json.RootElement.GetProperty("statistics");
             Assert.AreEqual(speed, measured.GetProperty("speed").GetString());
             Assert.AreEqual(2L, measured.GetProperty("completedInstructions").GetInt64());
-            Assert.AreEqual(3L, measured.GetProperty("modelCycles").GetInt64());
+            Assert.AreEqual(8L, measured.GetProperty("modelCycles").GetInt64()); // Vtm 1 + Stop 7
             StringAssert.Contains(output.ToString(), "Инструкций: 2");
             Assert.AreEqual(12L, new FileInfo(dump).Length);
             Assert.IsTrue(new FileInfo(registers).Length > 0);

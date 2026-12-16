@@ -3,18 +3,22 @@ using Besm6.Architecture.Isa;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
 using Besm6.Runtime.Profiling;
+using Besm6.Runtime.Timing.Specifications;
 
 namespace Besm6.Tests;
 
 [TestClass]
 public sealed class HardwareSupervisorDefaultsTests
 {
+    private const ulong CycleNs = BookTimingSpecification.NanosecondsPerCycle;
+
     [TestMethod]
     public void SupervisorHardwareDefaultsConfigureEveryExtracodeDuration()
     {
         var defaults = HardwareSupervisorDefaults.Create(ExecutionSpeed.Max, 1_000);
         var durations = defaults.Timing!.ControlDurationsNs;
-        ulong extracode = (ulong)Besm6Timing.ExtracodeCycles * Besm6Timing.NanosecondsPerCycle;
+        ulong extracode = (ulong)Besm6Timing.ExtracodeEntryCycles * CycleNs;
+        Assert.AreEqual(7UL * 110, extracode, "TO-IX §3.55 defines a 7-cycle extracode entry.");
 
         for (int code = 0x28; code <= 0x3F; code++)
         {
@@ -25,11 +29,60 @@ public sealed class HardwareSupervisorDefaultsTests
         Assert.AreEqual(extracode, durations["128"]);
         Assert.AreEqual(extracode, durations["136"]);
 
-        Assert.AreEqual((ulong)Besm6Timing.CyclesOf(Opcode.Stop) * Besm6Timing.NanosecondsPerCycle, durations["Stop"]);
-        Assert.AreEqual((ulong)Besm6Timing.CyclesOf(Opcode.Xta) * Besm6Timing.NanosecondsPerCycle, durations["Xta"]);
+        Assert.AreEqual(7UL * CycleNs, durations["Stop"]);
+        Assert.AreEqual(3UL * CycleNs, durations["Xta"]);
+        Assert.AreEqual(3UL * CycleNs, durations["APlusX"]);
+        Assert.AreEqual(CycleNs, defaults.Timing.ArithmeticCycleNs);
 
         // The numeric keys must survive MachineTimingConfiguration parsing into the
         // supervisor execution configuration instead of being rejected as unknown opcodes.
         _ = defaults.Timing.Create();
+    }
+
+    [TestMethod]
+    public void ControlAndArithmeticDurationsUseTheBookAndToIxSourceTables()
+    {
+        var defaults = HardwareSupervisorDefaults.CreateNativeDubnaOs(ExecutionSpeed.Max, 1_000);
+        var durations = defaults.Timing!.ControlDurationsNs;
+
+        // Every book opcode uses its published UU value; no legacy 100 ns table.
+        foreach (Opcode opcode in Enum.GetValues<Opcode>())
+        {
+            if (!BookTimingSpecification.TryGet(opcode, out var book))
+                continue;
+            ulong expected = book.ControlSecond is { } second
+                ? Math.Max(book.ControlFirst.Nanoseconds, second.Nanoseconds)
+                : book.ControlFirst.Nanoseconds;
+            Assert.AreEqual(expected, durations[opcode.ToString()],
+                $"{opcode} must use the book UU value on the unified 110 ns cycle basis.");
+        }
+
+        // TO-IX entries for opcodes absent from the book appendix.
+        Assert.AreEqual(2UL * CycleNs, durations[nameof(Opcode.Mod)]);
+        Assert.AreEqual(3UL * CycleNs, durations[nameof(Opcode.Ext)]);
+        Assert.AreEqual(3UL * CycleNs, durations[nameof(Opcode.Op33)]);
+        Assert.AreEqual(7UL * CycleNs, durations[nameof(Opcode.Stop)]);
+        Assert.AreEqual(7UL * CycleNs, durations[nameof(Opcode.Op36)]);
+        // Explicit non-source fallback documented for unused 046/047.
+        Assert.AreEqual((ulong)Besm6Timing.DefaultCycles * CycleNs, durations[nameof(Opcode.Op46)]);
+        Assert.AreEqual((ulong)Besm6Timing.DefaultCycles * CycleNs, durations[nameof(Opcode.Op47)]);
+
+        var arithmetic = defaults.Timing.ArithmeticDurationsNs;
+        Assert.AreEqual(2.5 * CycleNs, arithmetic[nameof(Opcode.Aex)],
+            "Aex comes from the book envelope (2.5 cycles = 275 ns), not a 400 ns fallback.");
+        Assert.AreEqual(11UL * CycleNs, arithmetic[nameof(Opcode.APlusX)]);
+        Assert.AreEqual(18UL * CycleNs, arithmetic[nameof(Opcode.AMulX)]);
+        Assert.AreEqual(50UL * CycleNs, arithmetic[nameof(Opcode.ADivX)]);
+        Assert.AreEqual(3UL * CycleNs, arithmetic[nameof(Opcode.Mod)]);
+        Assert.AreEqual(8UL * CycleNs, arithmetic[nameof(Opcode.Op33)]);
+
+        var hardware = defaults.Timing.Create();
+        Assert.AreEqual(CycleNs, hardware.Execution.ArithmeticCycle.Nanoseconds);
+        Assert.AreEqual(440UL, hardware.Execution.ArithmeticDuration(Opcode.Aax).Nanoseconds);
+        Assert.AreEqual(440UL, hardware.Execution.ArithmeticDuration(Opcode.Aox).Nanoseconds);
+        Assert.AreEqual(5830UL, hardware.Execution.ArithmeticDuration(Opcode.Apx).Nanoseconds);
+        Assert.AreEqual(5830UL, hardware.Execution.ArithmeticDuration(Opcode.Aux).Nanoseconds);
+        Assert.AreEqual(275UL, hardware.Execution.ArithmeticDuration(Opcode.Aex).Nanoseconds);
+        Assert.AreEqual(770UL, hardware.Execution.ControlDuration((Opcode)0x38).Nanoseconds);
     }
 }

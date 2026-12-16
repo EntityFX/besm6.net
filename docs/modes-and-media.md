@@ -171,7 +171,15 @@ model-time cadence: 3,333 µs/bit (`1000*MSEC/300`), calibrated to 26,664
 functional ticks (`32,000 ticks / 4 ms`) and 3,333,000 ns in hardware timing.
 Hardware native OS timing calibrates the fast timer to 12,400,000 ns so the
 boot/job timestamps match functional and hardware/reference behavior (`.04` boot, `.18` job-end;
-4 ms and 6.2 ms produced `.19`).
+4 ms and 6.2 ms produced `.19`). Hardware instruction UU/AU defaults in
+`HardwareSupervisorDefaults` use one consistent 110 ns book cycle basis: book
+appendix 1 UU/AU values, TO-IX cycles for opcodes missing from the book
+(002, 032, 033, Stop, 036), and the TO-IX §3.55 7-cycle (770 ns) extracode
+entry; 046/047 keep an explicitly documented 2-cycle (220 ns) fallback, not the
+legacy 100 ns `Besm6Timing` table. The hardware `ExchangeReadyNs`/`ConsoleReplyNs`
+20,000 ns values are nanosecond transcript calibrations, distinct from the
+functional 20-tick (2.0 µs at 10 MHz) completion delay; memory buffer hits also
+differ by model owner (hardware 100 ns, hosted original 220 ns, TO-IX БРЗ 330 ns).
 
 **Simplified / open:** functional ticks are not cycle-exact to iron; BRS/BRZ
 are serialized rather than overlapped; no P&R timing; idle tty ticks

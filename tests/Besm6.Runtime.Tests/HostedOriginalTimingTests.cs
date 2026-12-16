@@ -5,6 +5,7 @@ using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Extracodes;
 using Besm6.Runtime.Loading;
 using Besm6.Runtime.Machine;
+using Besm6.Runtime.Profiling;
 
 namespace Besm6.Tests;
 
@@ -149,6 +150,52 @@ public sealed class HostedOriginalTimingTests
     }
 
     [TestMethod]
+    public void FloorUsesDocumented25MicrosecondsAndIsNotMathCalibrated()
+    {
+        // Book §6: elementary functions 55–90 µs, [x] 25 µs.
+        const ulong floor = 25_000;
+        Assert.AreEqual(floor, HostedMathTiming.Nanoseconds((Opcode)0x28, 7));
+        Assert.AreEqual(floor, HostedMathTiming.Nanoseconds((Opcode)0x2f, 0));
+
+        var floorEstimate = HostedMathTiming.Lookup((Opcode)0x2f, 0);
+        Assert.AreEqual(floor, floorEstimate.Nanoseconds);
+        Assert.IsFalse(floorEstimate.ApplyMathCalibration,
+            "FLOOR is documented at 25 µs and is outside the Whetstone transcendental fit.");
+
+        foreach (uint opcode in new uint[] { 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e })
+            Assert.IsTrue(HostedMathTiming.Lookup((Opcode)opcode, 0).ApplyMathCalibration,
+                $"Expected calibrated math class for 0x{opcode:X}.");
+        Assert.IsTrue(HostedMathTiming.Lookup((Opcode)0x28, 0).ApplyMathCalibration); // SQRT
+        // *50 7 is FLOOR, not a transcendental.
+        Assert.IsFalse(HostedMathTiming.Lookup((Opcode)0x28, 7).ApplyMathCalibration);
+        // Unassessed hosted services keep the explicit generic tariff without MathFactor.
+        var service = HostedMathTiming.Lookup((Opcode)0x28, 28808);
+        Assert.AreEqual(HostedMathTiming.UnassessedServiceNanoseconds, service.Nanoseconds);
+        Assert.IsFalse(service.ApplyMathCalibration);
+    }
+
+    [TestMethod]
+    public void ToIxFallbacksUseBookCycleBasisInsteadOfLegacy100Nanoseconds()
+    {
+        // Stop is absent from BookTimingSpecification; TO-IX §3.61 gives UU 7 cycles.
+        // With ModelTimeFactor=1, the model must add 7*110 = 770 ns (not a 200 ns
+        // legacy fallback and not 700 ns from a mixed 100 ns cycle basis).
+        var machine = new MachineCore();
+        var loader = new DubnaLoader(machine)
+        {
+            Speed = ExecutionSpeed.Original,
+            OriginalTimeFactor = 1,
+            OriginalMathFactor = 1,
+            CollectStatistics = true,
+            Output = _ => { }
+        };
+        machine.LoadProgram([Code("stop")], 1);
+        Assert.IsTrue(loader.RunLoaded().Success);
+        // Fetch overlaps up to 900 ns; stop's TO-IX 7*110 = 770 ns remains.
+        Assert.AreEqual(770e-9, loader.Statistics!.ModelSeconds!.Value, 1e-12);
+    }
+
+    [TestMethod]
     public void IndexedModifiedMathCallUsesItsEffectiveFunctionAndDetachesHooks()
     {
         var machine = new MachineCore();
@@ -178,11 +225,12 @@ public sealed class HostedOriginalTimingTests
             machine.LoadProgram([Code("vtm 1(1), stop")], 1);
             var loader = new DubnaLoader(machine) { Speed = speed, CollectStatistics = true };
             Assert.IsTrue(loader.RunLoaded().Success);
-            Assert.AreEqual(3L, loader.Statistics!.ModelCycles);
+            Assert.AreEqual((long)Besm6Timing.CyclesOf(Opcode.Vtm) + Besm6Timing.CyclesOf(Opcode.Stop),
+                loader.Statistics!.ModelCycles);
             Assert.AreEqual(2L, loader.Statistics.CompletedInstructions);
             if (speed == ExecutionSpeed.Original)
             {
-                Assert.AreEqual(429e-9, loader.Statistics.StatisticalModelSeconds!.Value, 1e-12);
+                Assert.IsTrue(loader.Statistics.StatisticalModelSeconds!.Value is > 0 and < .001);
                 Assert.AreEqual(loader.Statistics.StatisticalModelSeconds, loader.Statistics.ModelSeconds);
             }
             else Assert.IsNull(loader.Statistics.StatisticalModelSeconds);

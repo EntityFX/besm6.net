@@ -3,21 +3,31 @@ using Besm6.Architecture.Isa;
 namespace Besm6.Runtime.Profiling
 {
     /// <summary>
-    /// Документированная модель времени выполнения команд БЭСМ-6 в тактах.
-    /// Источник: <c>book/03-instruction-set.md</c> §3.4 («Полная таблица команд»)
-    /// и §3.7 («Временные характеристики команд»).
+    /// Упрощённая legacy-модель времени выполнения команд БЭСМ-6 в тактах (100 нс).
+    /// Основной источник: <c>book/03-instruction-set.md</c> §3.4 («Полная таблица
+    /// команд») и §3.7 («Временные характеристики команд»); вход экстракода и
+    /// отсутствующие в ней команды дополнены ТО-IX (7 тактов входа экстракода и
+    /// явные значения для 002/032/033/Stop/036; 046/047 — помеченный fallback).
     ///
-    /// Модель используется профайлером <see cref="OpcodeProfiler"/> для расчёта
-    /// модельного (детерминированного) времени работы задания и метрик Dhrystone,
-    /// не зависящих от скорости host-машины.
+    /// Модель остаётся для профайлера <see cref="OpcodeProfiler"/> и совместимости
+    /// <c>max</c>/<c>virtual</c> CTIME. Аппаратная native-модель и статистическое
+    /// время <c>original</c> используют <c>BookTimingSpecification</c>,
+    /// <c>ToIxTimingSpecification</c> и <c>HostedMathTiming</c>, а не эту таблицу.
     /// </summary>
     public static class Besm6Timing
     {
         /// <summary>Длительность одного такта процессора БЭСМ-6, нс (≈10 МГц).</summary>
         public const int NanosecondsPerCycle = 100;
 
-        /// <summary>Такты экстракода (050–077): документально «~50–100». Нижняя граница.</summary>
-        public const int ExtracodeCycles = 50;
+        /// <summary>
+        /// Такты входа экстракода (050–077, длинные 0200/0210) в УУ по ТО-IX §3.55:
+        /// 7 тактов, в АУ экстракод не поступает. Это стоимость входа инструкции,
+        /// а не длительность hosted-сервиса (см. HostedMathTiming).
+        /// </summary>
+        public const int ExtracodeEntryCycles = Timing.Specifications.ToIxTimingSpecification.ExtracodeEntryCycles;
+
+        /// <summary>Совместимый псевдоним <see cref="ExtracodeEntryCycles"/>.</summary>
+        public const int ExtracodeCycles = ExtracodeEntryCycles;
 
         /// <summary>Такты по умолчанию для опкода, отсутствующего в таблице.</summary>
         public const int DefaultCycles = 2;
@@ -39,7 +49,7 @@ namespace Besm6.Runtime.Profiling
         {
             // Экстракоды 050–077 (oct) = 0x28–0x3F, а также длинные 0200/0210.
             if (IsExtracode(opcode))
-                return ExtracodeCycles;
+                return ExtracodeEntryCycles;
 
             return opcode switch
             {
@@ -83,15 +93,15 @@ namespace Besm6.Runtime.Profiling
                 Opcode.JPlusM => 1,   // 045 сли
 
                 // ── Привилегированные и режимные ──
-                Opcode.Mod => 2,      // 002 рег (привилегированная)
+                Opcode.Mod => 2,      // 002 ЗпР: УУ 2 по ТО-IX §3.57 (АУ 3/3/3 здесь не моделируется)
                 Opcode.Xtr => 1,      // 027 рж
                 Opcode.Rte => 1,      // 030 счрж
                 Opcode.Yta => 1,      // 031 счмр
-                Opcode.Ext => 2,      // 032 увв (привилегированная)
-                Opcode.Op33 => 2,     // 033 ост/счп
+                Opcode.Ext => 3,      // 032: в супервизоре как ОВУ (033), УУ 3 по ТО-IX §3.59/§3.62
+                Opcode.Op33 => 3,     // 033 ОВУ: УУ 3 по ТО-IX §3.59
                 Opcode.Ntr => 1,      // 037 ржа
-                Opcode.Op46 => 2,     // 046 соп (привилегированная)
-                Opcode.Op47 => 2,     // 047 зарезервированная
+                Opcode.Op46 => DefaultCycles, // 046: ТО-IX не задаёт время; явный fallback 2 такта
+                Opcode.Op47 => DefaultCycles, // 047: ТО-IX не задаёт время; явный fallback 2 такта
 
                 // ── Модификация и адресация (1 такт) ──
                 Opcode.Utc => 1,      // 0220 мода
@@ -105,10 +115,10 @@ namespace Besm6.Runtime.Profiling
                 Opcode.Uj => 2,       // 0300 пб
                 Opcode.Vjm => 2,      // 0310 пп
                 Opcode.Ij => 2,       // 0320 выпр
-                Opcode.Stop => 2,     // 0330 стоп
+                Opcode.Stop => 7,     // 0330 Ост: УУ 7 по ТО-IX §3.61
                 Opcode.Vzm => 2,      // 0340 пио
                 Opcode.V1m => 2,      // 0350 пино
-                Opcode.Op36 => 2,     // 0360 э36
+                Opcode.Op36 => 7,     // 0360: как 034 (ПИО), старшая альтернатива УУ 7 по ТО-IX §3.65
                 Opcode.Vlm => 2,      // 0370 цикл
 
                 _ => DefaultCycles,

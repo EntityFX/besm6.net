@@ -77,7 +77,7 @@ public sealed class ExecutionSpeedTests
             machine.LoadProgram(new[] { new Word48(word) }, 1);
             Assert.IsTrue(loader.RunLoaded().Success);
             Assert.AreEqual(2L, loader.Statistics!.CompletedInstructions);
-            Assert.AreEqual(3L, loader.Statistics.ModelCycles);
+            Assert.AreEqual(8L, loader.Statistics.ModelCycles); // Vtm 1 + Stop 7 (TO-IX §3.61)
             Assert.AreEqual((ulong)(2 * (run + 1)), machine.Clock.Tick);
             Assert.AreEqual(2 * (run + 1), outside);
             Assert.AreEqual(outside, inside);

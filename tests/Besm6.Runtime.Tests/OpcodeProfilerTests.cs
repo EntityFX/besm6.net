@@ -29,13 +29,31 @@ public sealed class OpcodeProfilerTests
     }
 
     [TestMethod]
-    public void CyclesOf_AnyExtracode_UsesExtracodeCost()
+    public void CyclesOf_AnyExtracode_UsesExtracodeEntryCost()
     {
+        // ТО-IX §3.55: экстракоды 050–077 занимают УУ 7 тактов и не входят в АУ.
         // Опкоды экстракодов не имеют имён в enum Opcode (они в Besm6.Architecture.Extracode):
         // 050 oct = 40 dec = 0x28, 064 oct = 52 dec = 0x34, 076 oct = 62 dec = 0x3E.
-        Assert.AreEqual(Besm6Timing.ExtracodeCycles, Besm6Timing.CyclesOf((Opcode)0x28));
-        Assert.AreEqual(Besm6Timing.ExtracodeCycles, Besm6Timing.CyclesOf((Opcode)0x34));
-        Assert.AreEqual(Besm6Timing.ExtracodeCycles, Besm6Timing.CyclesOf((Opcode)0x3E));
+        Assert.AreEqual(7, Convert.ToInt32(ReadConst(nameof(Besm6Timing.ExtracodeEntryCycles))));
+        Assert.AreEqual(Besm6Timing.ExtracodeEntryCycles, Besm6Timing.CyclesOf((Opcode)0x28));
+        Assert.AreEqual(Besm6Timing.ExtracodeEntryCycles, Besm6Timing.CyclesOf((Opcode)0x34));
+        Assert.AreEqual(Besm6Timing.ExtracodeEntryCycles, Besm6Timing.CyclesOf((Opcode)0x3E));
+        Assert.AreEqual(Besm6Timing.ExtracodeEntryCycles, Besm6Timing.CyclesOf((Opcode)0x80));
+        Assert.AreEqual(Besm6Timing.ExtracodeEntryCycles, Besm6Timing.CyclesOf((Opcode)0x88));
+    }
+
+    [TestMethod]
+    public void CyclesOf_ToIxSupervisorOpcodes_UsePublishedUuCycles()
+    {
+        // Values absent from book appendix 1 are taken from TO-IX sections cited in
+        // ToIxTimingSpecification; 046/047 remain an explicit 2-cycle fallback.
+        Assert.AreEqual(2, Besm6Timing.CyclesOf(Opcode.Mod));  // 002 §3.57 УУ 2
+        Assert.AreEqual(3, Besm6Timing.CyclesOf(Opcode.Ext));  // 032 §3.62 как ОВУ §3.59 УУ 3
+        Assert.AreEqual(3, Besm6Timing.CyclesOf(Opcode.Op33)); // 033 §3.59 УУ 3
+        Assert.AreEqual(7, Besm6Timing.CyclesOf(Opcode.Stop)); // 0330 §3.61 УУ 7
+        Assert.AreEqual(7, Besm6Timing.CyclesOf(Opcode.Op36)); // 036 §3.65 как 034 (ПИО), УУ 7
+        Assert.AreEqual(Besm6Timing.DefaultCycles, Besm6Timing.CyclesOf(Opcode.Op46));
+        Assert.AreEqual(Besm6Timing.DefaultCycles, Besm6Timing.CyclesOf(Opcode.Op47));
     }
 
     [TestMethod]

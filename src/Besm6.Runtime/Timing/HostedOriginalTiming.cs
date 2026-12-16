@@ -106,15 +106,31 @@ internal sealed class HostedOriginalTiming : IDisposable
 
         if (Besm6Timing.IsExtracode(opcode))
         {
-            ulong duration = HostedMathTiming.Nanoseconds(opcode, effective);
-            _calendar.Service(duration > 5_000 ? (ulong)Math.Round(duration * _parameters.MathFactor) : duration);
+            // HostedMathTiming values are complete per-call service estimates
+            // (not a reconstruction of guest handler microcode). The explicit
+            // flag selects only the calibrated math-function class for MathFactor.
+            var estimate = HostedMathTiming.Lookup(opcode, effective);
+            ulong duration = estimate.ApplyMathCalibration
+                ? (ulong)Math.Round(estimate.Nanoseconds * _parameters.MathFactor)
+                : estimate.Nanoseconds;
+            _calendar.Service(duration);
             return;
         }
         if (!BookTimingSpecification.TryGet(opcode, out var timing))
         {
-            // STOP and unused/privileged forms have no entry in the book table.
-            // Hosted fallback is explicitly the legacy estimate, not a book value.
-            _calendar.Execute((ulong)(Besm6Timing.CyclesOf(opcode) * 100), 0, operandReady);
+            if (ToIxTimingSpecification.TryGet(opcode, out var toIx))
+            {
+                ulong toIxFirst = ToIxCycles(toIx.ControlCycles);
+                ulong toIxSecond = toIx.ControlSecondCycles is { } secondCycles ? ToIxCycles(secondCycles) : toIxFirst;
+                ulong toIxControl = _branchTaken ? Math.Max(toIxFirst, toIxSecond) : Math.Min(toIxFirst, toIxSecond);
+                ulong toIxArithmetic = toIx.ArithmeticAverageCycles is { } average ? ToIxCycles(average) :
+                    toIx.ArithmeticMinimumCycles is { } minimum ? ToIxCycles(minimum) : 0;
+                _calendar.Execute((ulong)Math.Round(toIxControl * _parameters.ControlFactor), toIxArithmetic, operandReady);
+                return;
+            }
+            // 046/047 and unknown opcodes have no published TO-IX/book timing.
+            // Explicit fallback uses the same 110 ns cycle basis as the rest of this model.
+            _calendar.Execute(BookTimingSpecification.Cycles((ulong)Besm6Timing.DefaultCycles).Nanoseconds, 0, operandReady);
             return;
         }
         ulong control = timing.ControlFirst.Nanoseconds;
@@ -131,12 +147,14 @@ internal sealed class HostedOriginalTiming : IDisposable
             // Immediate shifts have a known distance. Memory shifts use the
             // published upper bound; timing never performs extra guest reads.
             arithmetic = opcode == Opcode.Asn ?
-                (ulong)(4 + Math.Abs((int)(effective & 127) - 64)) * 110 : 68 * 110;
+                ToIxCycles((ulong)(4 + Math.Abs((int)(effective & 127) - 64))) : ToIxCycles(68);
         }
         _calendar.Execute((ulong)Math.Round(control * _parameters.ControlFactor), arithmetic, operandReady);
         // Modifier writes from AU cannot be consumed early by following UU commands.
         if (opcode is Opcode.Ati or Opcode.Sti or Opcode.Wtc) _calendar.WaitForArithmetic();
     }
+
+    private static ulong ToIxCycles(ulong cycles) => BookTimingSpecification.Cycles(cycles).Nanoseconds;
 
     public void Dispose()
     {
@@ -275,13 +293,21 @@ internal sealed record HostedTimingParameters(double ControlFactor = 1,
 }
 
 /// <summary>
-/// Initial statistical software-service estimates, in nanoseconds. These are
-/// assumptions, not measured timings or a reconstruction of Dubna microcode.
-/// See docs/original-timing.md for provenance, uncertainty and validation scope.
+/// Hosted per-call software-service estimates, in nanoseconds.
+/// The book explicitly documents elementary functions at 55–90 µs and [x] at
+/// 25 µs; only FLOOR uses its documented value. SQRT/SIN/COS/ATAN/ASIN/LOG/EXP
+/// remain explicitly labelled calibration assumptions (some outside the book
+/// range) fitted to the published Whetstone total; generic hosted OS services
+/// use an unassessed 5 µs tariff. See docs/original-timing.md.
 /// </summary>
 internal static class HostedMathTiming
 {
-    internal static ulong Nanoseconds(Opcode opcode, uint address)
+    internal const ulong UnassessedServiceNanoseconds = 5_000;
+    internal const ulong DocumentedFloorNanoseconds = 25_000;
+
+    internal readonly record struct Estimate(ulong Nanoseconds, bool ApplyMathCalibration);
+
+    internal static Estimate Lookup(Opcode opcode, uint address)
     {
         int function = (uint)opcode switch
         {
@@ -292,17 +318,25 @@ internal static class HostedMathTiming
             0x2c when address == 0 => 4,
             0x2d when address == 0 => 5,
             0x2e when address == 0 => 6,
+            0x2f when address == 0 => 7, // *57 0 = FLOOR
             _ => -1,
         };
         return function switch
         {
-            0 => 40_000, // SQRT
-            1 or 2 => 50_000, // SIN/COS
-            3 => 80_000, // ATAN
-            4 => 120_000, // ASIN
-            5 => 80_000, // LOG
-            6 => 60_000, // EXP
-            _ => 5_000, // FLOOR and other hosted OS services: legacy estimate.
+            // Calibrated transcendental class (assumption values, not book timings).
+            0 => new(40_000, true), // SQRT
+            1 or 2 => new(50_000, true), // SIN/COS
+            3 => new(80_000, true), // ATAN
+            4 => new(120_000, true), // ASIN
+            5 => new(80_000, true), // LOG
+            6 => new(60_000, true), // EXP
+            // Book §6 documents [x] at 25 µs; not part of the Whetstone math fit.
+            7 => new(DocumentedFloorNanoseconds, false),
+            // Parse/format/CTIME/print/tape/device/all other hosted services:
+            // a documented unassessed tariff, not a historical timing.
+            _ => new(UnassessedServiceNanoseconds, false),
         };
     }
+
+    internal static ulong Nanoseconds(Opcode opcode, uint address) => Lookup(opcode, address).Nanoseconds;
 }

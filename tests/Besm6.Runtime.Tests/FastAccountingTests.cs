@@ -45,7 +45,8 @@ public sealed class FastAccountingTests
         Assert.IsTrue(machine.Cpu.RightInstruction);
         Assert.IsTrue(machine.ExecuteBlock(256, ref completed));
         Assert.AreEqual(4L, completed);
-        Assert.AreEqual(6L, accounting.TotalCycles);
+        // Xta 2 + Stop 7 (TO-IX §3.61) on top of the first three instructions' 4 cycles.
+        Assert.AreEqual(11L, accounting.TotalCycles);
     }
 
     [TestMethod]
@@ -63,7 +64,8 @@ public sealed class FastAccountingTests
             var loop = new ExecutionLoop(machine) { CollectStatistics = true, InstructionLimit = 20 };
             Assert.IsTrue(loop.Run().Success);
             Assert.AreEqual(6L, loop.Statistics!.CompletedInstructions);
-            Assert.AreEqual(16L, loop.Statistics.ModelCycles);
+            // 2 + 2 + 7 + 2 + 1 + Stop(7, TO-IX §3.61) = 21.
+            Assert.AreEqual(21L, loop.Statistics.ModelCycles);
             Assert.IsNull(machine.Cpu.InstructionAccounting);
         }
         Assert.AreEqual(6, seen.Count);
@@ -95,7 +97,7 @@ public sealed class FastAccountingTests
         Assert.AreEqual(2, observed);
         Assert.AreEqual(5UL, machine.Clock.Tick);
         Assert.AreEqual(5L, loop.Statistics!.CompletedInstructions);
-        Assert.AreEqual(6L, loop.Statistics.ModelCycles);
+        Assert.AreEqual(11L, loop.Statistics.ModelCycles); // four Vtm (1 each) + Stop (7)
         Assert.IsNotNull(machine.Cpu.InstructionExecuted);
     }
 
@@ -111,7 +113,7 @@ public sealed class FastAccountingTests
         Assert.AreEqual(1L, loop.InstructionsExecuted);
         Assert.AreEqual(1UL, machine.Clock.Tick);
         Assert.AreEqual(2L, loop.Statistics!.CompletedInstructions);
-        Assert.AreEqual(14L, loop.Statistics.ModelCycles);
+        Assert.AreEqual(19L, loop.Statistics.ModelCycles); // A/X 12 + Stop 7 (TO-IX §3.61)
         Assert.IsNull(machine.Cpu.InstructionAccounting);
     }
 
@@ -126,7 +128,7 @@ public sealed class FastAccountingTests
         Assert.AreEqual(0L, loop.InstructionsExecuted);
         Assert.AreEqual(0UL, machine.Clock.Tick);
         Assert.AreEqual(1L, loop.Statistics!.CompletedInstructions);
-        Assert.AreEqual(50L, loop.Statistics.ModelCycles);
+        Assert.AreEqual(7L, loop.Statistics.ModelCycles); // TO-IX §3.55 extracode entry
     }
 
     [TestMethod]
@@ -145,7 +147,7 @@ public sealed class FastAccountingTests
         var loop = new ExecutionLoop(machine) { Speed = ExecutionSpeed.Original, InstructionLimit = 20 };
         Assert.IsTrue(loop.Run().Success);
         Assert.AreEqual(2L, loop.Statistics!.CompletedInstructions);
-        Assert.AreEqual(52L, loop.Statistics.ModelCycles);
+        Assert.AreEqual(14L, loop.Statistics.ModelCycles); // extracode entry 7 + Stop 7
         Assert.IsNull(machine.Cpu.InstructionAccounting);
         Assert.IsFalse(machine.Cpu.InstructionCacheEnabled);
     }
@@ -182,7 +184,7 @@ public sealed class FastAccountingTests
         // fresh session; prior accounting is not carried into this run.
         Assert.IsTrue(loop.Run().Success);
         Assert.AreEqual(1L, loop.Statistics!.CompletedInstructions);
-        Assert.AreEqual(2L, loop.Statistics.ModelCycles);
+        Assert.AreEqual(7L, loop.Statistics.ModelCycles); // Stop = 7 cycles (TO-IX §3.61)
         Assert.AreEqual(2UL, machine.Clock.Tick);
         Assert.IsNull(machine.Cpu.InstructionAccounting);
     }
@@ -204,7 +206,7 @@ public sealed class FastAccountingTests
             machine.Cpu.StartAt(1);
             Assert.IsTrue(loop.Run().Success);
             Assert.AreEqual(2L, loop.Statistics!.CompletedInstructions);
-            Assert.AreEqual(3L, loop.Statistics.ModelCycles);
+            Assert.AreEqual(8L, loop.Statistics.ModelCycles); // Vtm 1 + Stop 7
             Assert.AreSame(listener, machine.Cpu.InstructionExecuted);
             Assert.IsNull(machine.Cpu.InstructionAccounting);
         }
