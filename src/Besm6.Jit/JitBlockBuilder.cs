@@ -1,4 +1,5 @@
 using Besm6.Architecture.Isa;
+using Besm6.Jit.Contracts;
 
 namespace Besm6.Jit;
 

@@ -1,3 +1,5 @@
+using Besm6.Jit.Contracts;
+
 namespace Besm6.Jit;
 
 public enum JitRunOutcome
@@ -87,6 +89,7 @@ public sealed class JitBlockRunner
             JitBlockExit.Stopped => JitRunOutcome.Stopped,
             JitBlockExit.CodeModified => JitRunOutcome.CodeModified,
             JitBlockExit.BudgetExhausted => JitRunOutcome.BudgetExhausted,
+            JitBlockExit.Aborted => JitRunOutcome.Fallback,
             _ => JitRunOutcome.Exited,
         };
         return new JitRunResult(outcome, block, context.CompletedInstructionsInBlock, exitCode);

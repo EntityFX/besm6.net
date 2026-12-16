@@ -156,6 +156,151 @@ public sealed class HardwareJitIntegrationTests
     }
 
     [TestMethod]
+    [DataRow("ati 2(1)")]
+    [DataRow("ita 2(1)")]
+    [DataRow("mtj 2(1)")]
+    [DataRow("j+m 2(1)")]
+    [DataRow("sti 2(1)")]
+    [DataRow("sti 15(1)")]
+    [DataRow("sti 21")]
+    [DataRow("its 2(1)")]
+    [DataRow("its 33")]
+    [DataRow("ati 20")]
+    [DataRow("ati 21")]
+    [DataRow("ati 27")]
+    [DataRow("ita 27")]
+    [DataRow("mtj 27(1)")]
+    [DataRow("j+m 27(1)")]
+    [DataRow("vtm 0(0)")]
+    [DataRow("utm 0(0)")]
+    public void HardwareJitSupervisorPrivilegedInstructionMatchesReference(string code)
+    {
+        var expected = CreateMachine(code + ", stop");
+        var actual = CreateMachine(code + ", stop");
+        expected.Cpu.Supervisor!.Mode = SupervisorMode.Extracode;
+        actual.Cpu.Supervisor!.Mode = SupervisorMode.Extracode;
+        using var hook = JitProcessorHook.Attach(actual.Cpu, FastOptions);
+
+        var referenceResult = expected.RunInstructions(1, ExecutionSpeed.Max, true);
+        var jitResult = actual.RunInstructions(1, ExecutionSpeed.Max, true);
+
+        Assert.AreEqual(referenceResult.Outcome.Instructions, jitResult.Outcome.Instructions, code);
+        Assert.AreEqual(Snapshot(expected), Snapshot(actual), code);
+        Assert.IsTrue(hook.Stats.HookCalls > 0, code + " hook not consulted");
+        Assert.IsTrue(hook.Stats.JitInstructionsExecuted > 0, code + " did not execute JIT instruction");
+        Assert.AreEqual(1L, jitResult.Outcome.Instructions, code);
+    }
+
+    [TestMethod]
+    [DataRow("ati 34")]
+    [DataRow("ita 21")]
+    [DataRow("sti 35")]
+    public void HardwareJitUnsupportedPrivilegedTargetFallsBackAndMatchesReference(string code)
+    {
+        var expected = CreateMachine(code + ", stop");
+        var actual = CreateMachine(code + ", stop");
+        expected.Cpu.Supervisor!.Mode = SupervisorMode.Extracode;
+        actual.Cpu.Supervisor!.Mode = SupervisorMode.Extracode;
+        using var hook = JitProcessorHook.Attach(actual.Cpu, FastOptions);
+
+        var referenceResult = expected.RunInstructions(1, ExecutionSpeed.Max, true);
+        var jitResult = actual.RunInstructions(1, ExecutionSpeed.Max, true);
+
+        Assert.AreEqual(referenceResult.Outcome.Instructions, jitResult.Outcome.Instructions, code);
+        Assert.AreEqual(Snapshot(expected), Snapshot(actual), code);
+        Assert.IsTrue(hook.Stats.HookCalls > 0, code + " hook not consulted");
+    }
+
+    [TestMethod]
+    public void HardwareJitPrivilegedSpecialPrefixRollsBackOnUnsupportedTarget()
+    {
+        var expected = CreateMachine("ati 27, ati 34, stop");
+        var actual = CreateMachine("ati 27, ati 34, stop");
+        expected.Cpu.Supervisor!.Mode = SupervisorMode.Extracode;
+        actual.Cpu.Supervisor!.Mode = SupervisorMode.Extracode;
+        using var hook = JitProcessorHook.Attach(actual.Cpu, FastOptions);
+
+        var referenceResult = expected.RunInstructions(2, ExecutionSpeed.Max, true);
+        var jitResult = actual.RunInstructions(2, ExecutionSpeed.Max, true);
+
+        Assert.AreEqual(referenceResult.Outcome.Instructions, jitResult.Outcome.Instructions);
+        Assert.AreEqual(Snapshot(expected), Snapshot(actual));
+        Assert.IsTrue(hook.Stats.HookCalls > 0);
+    }
+
+    [TestMethod]
+    public void HardwareJitDecodedFallbackPlanMatchesCompiledAndReference()
+    {
+        static DecodedInstruction D(Opcode opcode, int register, int address) =>
+            new((byte)register, opcode, (ushort)address,
+                (uint)opcode >= 0x80 ? InstructionFormat.Long : InstructionFormat.Short);
+        static Word48 Pair(DecodedInstruction left, DecodedInstruction right) =>
+            new(InstructionCodec.EncodeWord(left, right));
+        static MachineCore Create()
+        {
+            var machine = CreateMachine("stop, stop");
+            machine.MappedMemory!.PhysicalMemory.WriteRaw(8,
+                MemoryWord50.Form(Pair(D(Opcode.Xta, 0, 20), D(Opcode.APlusX, 0, 21)), false, false));
+            machine.MappedMemory.PhysicalMemory.WriteRaw(9,
+                MemoryWord50.Form(Pair(D(Opcode.Atx, 0, 22), D(Opcode.APlusX, 0, 20)), false, false));
+            machine.MappedMemory.PhysicalMemory.WriteRaw(10,
+                MemoryWord50.Form(Pair(D(Opcode.EPlusN, 0, 100), D(Opcode.Uj, 0, 8)), false, false));
+            return machine;
+        }
+
+        const long limit = 200;
+        var reference = Create();
+        var decoded = Create();
+        using var decodedHook = JitProcessorHook.Attach(decoded.Cpu,
+            new JitCacheOptions { CompileThreshold = 10_000, MaxBlockInstructions = 16 });
+        var referenceResult = reference.RunInstructions(limit, ExecutionSpeed.Max, true);
+        var decodedResult = decoded.RunInstructions(limit, ExecutionSpeed.Max, true);
+        Assert.AreEqual(referenceResult.Outcome.Instructions, decodedResult.Outcome.Instructions);
+        Assert.AreEqual(Snapshot(reference), Snapshot(decoded));
+        Assert.IsTrue(decodedHook.Stats.FallbackInstructionsExecuted > 0);
+        Assert.AreEqual(0L, decodedHook.Stats.JitInstructionsExecuted);
+
+        var warmed = Create();
+        using var warmedHook = JitProcessorHook.Attach(warmed.Cpu,
+            new JitCacheOptions { CompileThreshold = 4, MaxBlockInstructions = 16 });
+        var warmedResult = warmed.RunInstructions(limit, ExecutionSpeed.Max, true);
+        Assert.AreEqual(referenceResult.Outcome.Instructions, warmedResult.Outcome.Instructions);
+        Assert.AreEqual(Snapshot(reference), Snapshot(warmed));
+        Assert.IsTrue(warmedHook.Stats.JitInstructionsExecuted > 0);
+        Assert.IsTrue(warmedHook.Stats.FallbackInstructionsExecuted > 0);
+    }
+
+    [TestMethod]
+    public void HardwareJitVtmZeroUnblocksPendingExternalInterruptAtNextFetch()
+    {
+        static MachineCore Create()
+        {
+            var machine = new MachineCore(ProcessorProfile.Supervisor);
+            machine.Cpu.Supervisor!.Status = new((ControlUnitFlags)0x403);
+            machine.MappedMemory!.PhysicalMemory.WriteRaw(8, MemoryWord50.Form(
+                new(Assembler.Legacy.Assembler.Asm("vtm 0, stop")), false, false));
+            machine.MappedMemory.PhysicalMemory.WriteRaw(0x141, MemoryWord50.Form(
+                new(Assembler.Legacy.Assembler.Asm("vtm 11(2), stop")), false, false));
+            machine.Cpu.StartAt(8);
+            machine.UseHardwareExecution(Configuration());
+            machine.SupervisorIo!.WriteRegister(30, new Word48(SupervisorIoController.TimerInterrupt));
+            machine.SupervisorIo.RaiseInterrupts(SupervisorIoController.TimerInterrupt);
+            return machine;
+        }
+
+        var expected = Create();
+        var actual = Create();
+        using var hook = JitProcessorHook.Attach(actual.Cpu, FastOptions);
+        var referenceResult = expected.RunInstructions(100, ExecutionSpeed.Max, true);
+        var jitResult = actual.RunInstructions(100, ExecutionSpeed.Max, true);
+
+        Assert.AreEqual(referenceResult.Outcome.Stopped, jitResult.Outcome.Stopped);
+        Assert.AreEqual(referenceResult.Outcome.Instructions, jitResult.Outcome.Instructions);
+        Assert.AreEqual(Snapshot(expected), Snapshot(actual));
+        Assert.IsTrue(hook.Stats.JitInstructionsExecuted > 0);
+    }
+
+    [TestMethod]
     public void HardwareJitMultiInstructionLoopMatchesReferenceTimelineAndState()
     {
         static DecodedInstruction D(Opcode opcode, int register, int address) =>

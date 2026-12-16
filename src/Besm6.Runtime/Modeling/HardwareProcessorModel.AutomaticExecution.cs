@@ -80,7 +80,7 @@ internal sealed partial class HardwareProcessorModel
         finally { _automaticRunning = false; }
     }
 
-    private static bool IsAutomaticRegisterOrControl(Opcode opcode) => opcode is
+    internal static bool IsAutomaticRegisterOrControl(Opcode opcode) => opcode is
         Opcode.Rte or Opcode.Yta or Opcode.Asn or Opcode.Ntr or Opcode.Ati or Opcode.Ita or
         Opcode.Mtj or Opcode.JPlusM or Opcode.Utc or Opcode.Vtm or Opcode.Utm or Opcode.Uza or
         Opcode.U1a or Opcode.Uj or Opcode.Vjm or Opcode.Ij or Opcode.Stop or Opcode.Vzm or
@@ -88,7 +88,7 @@ internal sealed partial class HardwareProcessorModel
 
     // Supervisor special commands use shared register/device control semantics at UU retirement.
     // Hosted extracodes/CTX may touch memory synchronously and remain outside this route.
-    private bool IsAutomaticSupervisorControl(Opcode opcode) => _processor.Supervisor is not null &&
+    internal bool IsAutomaticSupervisorControl(Opcode opcode) => _processor.Supervisor is not null &&
         (opcode is Opcode.Mod or Opcode.Ext or Opcode.Op33 or Opcode.Op46 or Opcode.Op47 ||
          (uint)opcode is >= 0x28 and <= 0x3F or 0x80 or 0x88);
 

@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 
-namespace Besm6.Jit.Emit;
+namespace Besm6.Jit.Contracts;
 
 /// <summary>Opaque local handle shared by emitter backends.</summary>
 public sealed class JitLocal

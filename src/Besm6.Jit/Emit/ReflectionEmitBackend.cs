@@ -1,9 +1,10 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Threading;
-using Besm6.Jit.Emit;
+using Besm6.Jit;
+using Besm6.Jit.Contracts;
 
-namespace Besm6.Jit;
+namespace Besm6.Jit.Emit;
 
 /// <summary>
 /// Live backend based on runtime-emitted static methods in a non-collectible dynamic

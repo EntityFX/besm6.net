@@ -2,6 +2,9 @@ using Besm6.Architecture.Isa;
 using Besm6.Jit;
 using Besm6.Jit.Integration;
 using Besm6.Processor.Memory;
+using Besm6.Jit.Contracts;
+using Besm6.Jit.Emit;
+using Besm6.Jit.Memory;
 
 namespace Besm6.Jit.Tests;
 

@@ -1,7 +1,8 @@
+using Besm6.Jit.Contracts;
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 
-namespace Besm6.Jit.Integration;
+namespace Besm6.Jit.Memory;
 
 /// <summary>
 /// Fallback adapter for custom operand/instruction memory implementations. It keeps

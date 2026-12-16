@@ -1,4 +1,5 @@
 using Besm6.Architecture.Machine;
+using Besm6.Processor.Contracts;
 
 namespace Besm6.Processor.Execution;
 

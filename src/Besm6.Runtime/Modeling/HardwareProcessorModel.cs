@@ -23,6 +23,7 @@ internal sealed partial class HardwareProcessorModel
     private ArithmeticStageController? _arithmeticController;
     private ArithmeticInterruptionPort? _arithmeticInterruptions;
     internal HardwareTimeline Timeline { get; } = new();
+    internal Besm6.Architecture.Supervisor.ISupervisorControl? Supervisor => _processor.Supervisor;
     internal uint[] InspectArithmeticCommands() => _arithmeticUnitStages?.SnapshotCommands() ?? [];
     private readonly Func<bool> _fetchBoundary, _dataBoundary, _completionBoundary, _retirementBoundary;
     private readonly Action<HardwareBufferedRead> _fetchCompleted, _dataReadCompleted;

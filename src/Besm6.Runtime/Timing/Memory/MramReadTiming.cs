@@ -56,11 +56,18 @@ public sealed class MramReadTiming
     /// <summary>Fast CPU-only path used while no queued port requests exist.</summary>
     internal HardwareInstant[] SnapshotAvailability() => (HardwareInstant[])_available.Clone();
 
+    internal void SnapshotAvailability(HardwareInstant[] target)
+    {
+        if (target.Length != _available.Length)
+            throw new ArgumentException("Invalid bank availability snapshot.", nameof(target));
+        _available.AsSpan().CopyTo(target);
+    }
+
     internal void RestoreAvailability(HardwareInstant[] snapshot)
     {
         if (snapshot.Length != _available.Length)
             throw new ArgumentException("Invalid bank availability snapshot.", nameof(snapshot));
-        snapshot.CopyTo(_available, 0);
+        snapshot.AsSpan().CopyTo(_available);
     }
 
     internal MramReadReservation ReserveAtOrAfter(uint physicalAddress, HardwareInstant requestTime)

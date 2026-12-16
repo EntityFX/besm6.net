@@ -3,6 +3,7 @@ using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Supervisor;
+using Besm6.Processor.Contracts;
 
 namespace Besm6.Runtime.Execution;
 

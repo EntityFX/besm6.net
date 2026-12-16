@@ -207,14 +207,14 @@ public sealed class BufferedMemory
 
         public void ReplaceAndTouch(int index, MemoryBufferEntry entry)
         {
-            Array.Copy(_entries, 0, _entries, 1, index);
+            for (int i = index - 1; i >= 0; i--) _entries[i + 1] = _entries[i];
             _entries[0] = entry;
         }
 
         public void Insert(MemoryBufferEntry entry)
         {
             int shifted = Math.Min(Count, _entries.Length - 1);
-            Array.Copy(_entries, 0, _entries, 1, shifted);
+            for (int i = shifted - 1; i >= 0; i--) _entries[i + 1] = _entries[i];
             _entries[0] = entry;
             if (!IsFull) Count++;
         }
@@ -224,7 +224,8 @@ public sealed class BufferedMemory
         {
             int index = Find(address);
             if (index < 0) return;
-            Array.Copy(_entries, index + 1, _entries, index, Count - index - 1);
+            int last = Count - 1;
+            for (int i = index; i < last; i++) _entries[i] = _entries[i + 1];
             _entries[--Count] = default;
         }
         public void Clear()

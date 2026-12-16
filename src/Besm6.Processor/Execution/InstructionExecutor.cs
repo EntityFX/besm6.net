@@ -6,6 +6,7 @@ using Besm6.Architecture.State;
 using Besm6.Processor.Arithmetic;
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Memory;
+using Besm6.Processor.Contracts;
 
 namespace Besm6.Processor.Execution
 {

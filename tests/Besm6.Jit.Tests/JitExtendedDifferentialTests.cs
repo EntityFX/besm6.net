@@ -7,6 +7,8 @@ using Besm6.Jit.Integration;
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Memory;
 using CpuProcessor = global::Besm6.Processor.Cpu.Processor;
+using Besm6.Jit.Emit;
+using Besm6.Jit.Memory;
 
 namespace Besm6.Jit.Tests;
 

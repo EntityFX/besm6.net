@@ -67,8 +67,27 @@ internal sealed partial class HardwareProcessorModel
         if (_executionStateChanged is { } observer) observer(active);
         else Ownership?.HardwareExecutionChanged(active);
     }
-    internal Action<HardwareInstructionOutcome>? InstructionCompleted { get; set; }
-    internal Action<HardwareInstructionOutcome>? DiagnosticInstructionObserver { get; set; }
+    private Action<HardwareInstructionOutcome>? _instructionCompleted;
+    private Action<HardwareInstructionOutcome>? _diagnosticInstructionObserver;
+    private bool _onlyDiagnosticInstructionObserver = true;
+    internal Action<HardwareInstructionOutcome>? InstructionCompleted
+    {
+        get => _instructionCompleted;
+        set
+        {
+            _instructionCompleted = value;
+            _onlyDiagnosticInstructionObserver = ReferenceEquals(_instructionCompleted, _diagnosticInstructionObserver);
+        }
+    }
+    internal Action<HardwareInstructionOutcome>? DiagnosticInstructionObserver
+    {
+        get => _diagnosticInstructionObserver;
+        set
+        {
+            _diagnosticInstructionObserver = value;
+            _onlyDiagnosticInstructionObserver = ReferenceEquals(_instructionCompleted, _diagnosticInstructionObserver);
+        }
+    }
     internal ulong IssuedInstructions { get; private set; }
     internal ulong CompletedInstructions { get; private set; }
     internal ulong CancelledInstructions { get; private set; }

@@ -3,6 +3,7 @@ using Besm6.Architecture.Machine;
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Arithmetic;
 using Besm6.Processor.Execution;
+using Besm6.Processor.Contracts;
 
 namespace Besm6.Processor.Cpu
 {
@@ -33,8 +34,8 @@ namespace Besm6.Processor.Cpu
         bool IFunctionalProcessorExecution.ExecuteUnobservedBlock(int count, ref long completed, ref ulong tick) =>
             ExecuteUnobservedBlock(count, ref completed, ref tick);
         long IFunctionalProcessorExecution.FailedStepAttempts => _failedStepAttempts;
-        Execution.IGuestJitHook? IFunctionalProcessorExecution.GuestJitHook => GuestJitHook;
-        int IFunctionalProcessorExecution.TryExecuteGuestJit(Execution.IGuestJitHook hook,
+        IGuestJitHook? IFunctionalProcessorExecution.GuestJitHook => GuestJitHook;
+        int IFunctionalProcessorExecution.TryExecuteGuestJit(IGuestJitHook hook,
             int maxInstructions, ref long completed, ref ulong tick, out bool stopped, out bool stopRequested) =>
             hook.TryExecute(this, maxInstructions, ref completed, ref tick, out stopped, out stopRequested);
         bool IPreparedProcessorExecution.HasPreparedInstruction => HasPreparedInstruction;

@@ -8,14 +8,37 @@ using Besm6.Jit.Integration;
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Execution;
 using Besm6.Processor.Memory;
+using Besm6.Processor.Supervisor;
+using Besm6.Architecture.Machine;
 using Besm6.Runtime.Timing;
 using Besm6.Runtime.Timing.Calendar;
 using Besm6.Runtime.Timing.Memory;
+using Besm6.Jit.Contracts;
 
 namespace Besm6.Runtime.Modeling;
 
 internal sealed partial class HardwareProcessorModel
 {
+    private sealed class HardwareBlockPlanInfo
+    {
+        internal bool Eligible;
+        internal bool PrivilegedSafe;
+        internal bool BoundComputed;
+        internal ulong UpperBound;
+    }
+
+    private readonly Dictionary<JitBlockPlan, HardwareBlockPlanInfo> _hardwarePlanCache = new();
+    private MappedMemoryBackend.HardwareBufferSnapshot? _hardwareBufferSnapshot;
+    private readonly HardwareInstant[] _hardwareBankSnapshot = new HardwareInstant[8];
+    private readonly Dictionary<uint, MemoryWord50> _hardwareOverlay = new();
+    private HardwareJitMemory? _hardwareJitMemory;
+    private Func<JitBlockPlan, bool>? _hardwareChainApprover;
+    private Func<JitExecutionContext, JitInstruction, bool>? _hardwareChainStopPredicate;
+    private const uint DispatcherIdleAddress = 0x920;
+    internal bool DubnaIdleSkipEnabled { get; set; }
+    private ControlUnitStatus _hardwareSupervisorStatus;
+    private uint _hardwareSavedFlags, _hardwareSpecial26, _hardwareSpecial27;
+
     /// <summary>
     /// Opt-in hardware JIT fast path. The reference staged timeline remains the
     /// authority; this path executes a compiled semantic block only when the
@@ -50,14 +73,7 @@ internal sealed partial class HardwareProcessorModel
              arithmeticController.QueuedCommands != 0 ||
              arithmeticController.Transitioned is not null))
             return false;
-        if (InstructionCompleted is { } observer)
-        {
-            Delegate[] handlers = observer.GetInvocationList();
-            if (handlers.Length > 1 || DiagnosticInstructionObserver is null ||
-                !ReferenceEquals(handlers[0], DiagnosticInstructionObserver))
-                return false;
-        }
-        else if (DiagnosticInstructionObserver is not null)
+        if (!_onlyDiagnosticInstructionObserver)
             return false;
         if (!ReferenceEquals(_mappedMemory.PhysicalMemory, _physicalMemory))
             return false;
@@ -74,14 +90,23 @@ internal sealed partial class HardwareProcessorModel
             _processor.InstructionAccounting is not null)
             return false;
 
-        bool supervisorProfile = _processor.Supervisor is not null;
         bool privilegedSupervisor = false;
         if (_processor.Supervisor is { } supervisor)
         {
-            var snapshot = supervisor.Snapshot();
-            if (snapshot.InstructionWatchActive || snapshot.OperandWatchActive ||
-                snapshot.InstructionWatchDelay != 0 || !supervisor.AcceptsExternalInterrupt)
-                return false;
+            if (supervisor is SupervisorControl fastSupervisor)
+            {
+                // Active instruction/operand watchpoints are checked by the
+                // backend admission callbacks during the block. Only a pending
+                // watch delay needs per-instruction CompletedInstruction ticks.
+                if (fastSupervisor.FastInstructionWatchDelay != 0 || !supervisor.AcceptsExternalInterrupt)
+                    return false;
+            }
+            else
+            {
+                var snapshot = supervisor.Snapshot();
+                if (snapshot.InstructionWatchDelay != 0 || !supervisor.AcceptsExternalInterrupt)
+                    return false;
+            }
             privilegedSupervisor = supervisor.Mode != SupervisorMode.Mathematical;
             if (supervisor.Io is { } io &&
                 (io.PendingExternalInterrupts != 0 || io.PendingPeripheralInterrupt) &&
@@ -89,51 +114,64 @@ internal sealed partial class HardwareProcessorModel
                 return false;
         }
 
-        if (!jitHook.TryGetHardwareBlock(_processor, out CompiledJitBlock? block) || block is null)
+        if (!jitHook.TryGetHardwareBlock(_processor, out CompiledJitBlock? block,
+                out JitBlockPlan? fallbackPlan) || (block is null && fallbackPlan is null))
             return false;
-        JitBlockPlan plan = block.Plan;
-        if (plan.InstructionCount == 0 || plan.InstructionCount > maxInstructions ||
-            !plan.ExplicitInstructionFetches || !plan.NotifyInstructionCompletion)
+        JitBlockPlan plan = block?.Plan ?? fallbackPlan!;
+        if (plan.InstructionCount == 0 || plan.InstructionCount > maxInstructions)
             return false;
-        foreach (JitInstruction instruction in plan.Instructions)
+        if (!_hardwarePlanCache.TryGetValue(plan, out HardwareBlockPlanInfo? info))
         {
-            if (instruction.Opcode == Opcode.Stop)
-                return false;
-            if (privilegedSupervisor && !IsSafePrivilegedSupervisorInstruction(instruction))
-                return false;
-            bool arithmetic = MemoryInstructionExecutor.CanCaptureArithmetic(instruction.Opcode);
-            bool data = MemoryInstructionExecutor.CanExecuteData(instruction.Opcode);
-            bool control = IsAutomaticRegisterOrControl(instruction.Opcode) ||
-                IsAutomaticSupervisorControl(instruction.Opcode);
-            if (!arithmetic && !data && !control)
-                return false;
+            info = AnalyzeHardwarePlan(configuration, plan);
+            if (_hardwarePlanCache.Count > 65536)
+                _hardwarePlanCache.Clear();
+            _hardwarePlanCache[plan] = info;
         }
-
+        if (!info.Eligible || (privilegedSupervisor && !info.PrivilegedSafe))
+            return false;
+        if (privilegedSupervisor && IsPrivilegedTargetInstruction(plan.Instructions[0]) &&
+            !PrivilegedTargetSafe(plan.Instructions[0], state))
+            return false;
         if (Timeline.NextEventTime is { } nextEvent)
         {
-            if (!TryComputeHardwareBlockUpperBound(configuration, plan, out ulong bound))
+            if (!info.BoundComputed)
                 return false;
             ulong available = nextEvent.Nanoseconds > Timeline.Now.Nanoseconds
                 ? nextEvent.Nanoseconds - Timeline.Now.Nanoseconds : 0;
             // Strict inequality keeps any external event at the same instant out
             // of the batched interval and preserves same-time event ordering.
-            if (available <= bound)
+            if (available <= info.UpperBound)
                 return false;
         }
 
-        var bufferSnapshot = _mappedMemory.CaptureHardwareBufferSnapshot();
-        var bankSnapshot = _memoryPort.SnapshotBankAvailability();
-        var overlay = new Dictionary<uint, MemoryWord50>();
-        var hardwareMemory = new HardwareJitMemory(
-            this, _mappedMemory, configuration, _memoryPort, overlay, Timeline.Now);
+        if (_processor.Supervisor is { } statusSupervisor)
+        {
+            _hardwareSupervisorStatus = statusSupervisor.Status;
+            if (statusSupervisor is SupervisorControl fastSupervisor)
+            {
+                _hardwareSavedFlags = fastSupervisor.JitSavedFlags;
+                _hardwareSpecial26 = fastSupervisor.JitSpecial26;
+                _hardwareSpecial27 = fastSupervisor.JitSpecial27;
+            }
+        }
+        var bufferSnapshot = _mappedMemory.CaptureHardwareBufferSnapshot(_hardwareBufferSnapshot);
+        _hardwareBufferSnapshot = bufferSnapshot;
+        _memoryPort.SnapshotBankAvailability(_hardwareBankSnapshot);
+        _hardwareOverlay.Clear();
+        HardwareJitMemory hardwareMemory = _hardwareJitMemory ??= new HardwareJitMemory(
+            this, _mappedMemory, configuration, _memoryPort, _hardwareOverlay);
+        hardwareMemory.Reset(Timeline.Now);
         bool ok;
         int done;
         JitInstruction lastInstruction;
         bool stopped;
+        Func<JitBlockPlan, bool> approver = _hardwareChainApprover ??= ApproveHardwareChainPlan;
+        Func<JitExecutionContext, JitInstruction, bool> stopPredicate =
+            _hardwareChainStopPredicate ??= StopHardwareChain;
         try
         {
-            ok = jitHook.TryExecuteHardwareBlock(_processor, block, hardwareMemory,
-                out done, out lastInstruction, out stopped);
+            ok = jitHook.TryExecuteHardwareChain(_processor, hardwareMemory, maxInstructions,
+                approver, stopPredicate, out done, out lastInstruction, out stopped);
         }
         catch
         {
@@ -145,7 +183,8 @@ internal sealed partial class HardwareProcessorModel
         if (!ok || done <= 0)
         {
             _mappedMemory.RestoreHardwareBufferSnapshot(bufferSnapshot);
-            _memoryPort.RestoreBankAvailability(bankSnapshot);
+            _memoryPort.RestoreBankAvailability(_hardwareBankSnapshot);
+            RestoreHardwareSupervisorState();
             return false;
         }
 
@@ -153,10 +192,11 @@ internal sealed partial class HardwareProcessorModel
         if (finalTime.Nanoseconds < Timeline.Now.Nanoseconds)
         {
             _mappedMemory.RestoreHardwareBufferSnapshot(bufferSnapshot);
-            _memoryPort.RestoreBankAvailability(bankSnapshot);
+            _memoryPort.RestoreBankAvailability(_hardwareBankSnapshot);
+            RestoreHardwareSupervisorState();
             return false;
         }
-        foreach (var pair in overlay)
+        foreach (var pair in _hardwareOverlay)
             _mappedMemory.PhysicalMemory.WriteRaw(pair.Key, pair.Value);
         Timeline.AdvanceTo(finalTime);
 
@@ -175,11 +215,141 @@ internal sealed partial class HardwareProcessorModel
         return true;
     }
 
+    private void RestoreHardwareSupervisorState()
+    {
+        if (_processor.Supervisor is not { } supervisor)
+            return;
+        supervisor.Status = _hardwareSupervisorStatus;
+        if (supervisor is SupervisorControl fastSupervisor)
+        {
+            fastSupervisor.JitSavedFlags = _hardwareSavedFlags;
+            fastSupervisor.JitSpecial26 = _hardwareSpecial26;
+            fastSupervisor.JitSpecial27 = _hardwareSpecial27;
+        }
+    }
+
+        private bool StopHardwareChain(JitExecutionContext context, JitInstruction lastInstruction)
+    {
+        if (!DubnaIdleSkipEnabled || _processor.Profile != Architecture.Machine.ProcessorProfile.Supervisor)
+            return false;
+        if (context.IsRightHalf) return false;
+        return IsDubnaIdleReturn(lastInstruction.Opcode, lastInstruction.WordAddress,
+            lastInstruction.RightHalf, context.K, context.IsRightHalf, context.CActive, context.M);
+    }
+
+    internal bool IsDubnaIdleReturn(Opcode opcode, uint executedAddress, bool executedRightHalf) =>
+        IsDubnaIdleReturn(opcode, executedAddress, executedRightHalf, _processor.K,
+            _processor.RightInstruction, _processor.CActive, _processor.MutableState.M);
+
+    private bool IsDubnaIdleReturn(Opcode opcode, uint executedAddress, bool executedRightHalf,
+        uint k, bool nextRightHalf, bool cActive, uint[] m)
+    {
+        if (!DubnaIdleSkipEnabled || _processor.Profile != Architecture.Machine.ProcessorProfile.Supervisor)
+            return false;
+        if (nextRightHalf) return false;
+        if (opcode == Opcode.Vlm && !cActive &&
+            _processor.Supervisor is { Mode: SupervisorMode.Extracode, ArithmeticStopBlocked: true } &&
+            k == DispatcherIdleAddress)
+            return true;
+        if (opcode != Opcode.U1a || executedRightHalf) return false;
+        uint target = k;
+        if (executedAddress != ((target + 2) & ArchitectureConstants.AddrMask)) return false;
+        if (_mappedMemory is not { } mapped) return false;
+        ulong w0 = mapped.HostMemory.Read(target).Value;
+        ulong w1 = mapped.HostMemory.Read((target + 1) & ArchitectureConstants.AddrMask).Value;
+        ulong w2 = mapped.HostMemory.Read((target + 2) & ArchitectureConstants.AddrMask).Value;
+        var a = InstructionCodec.DecodeHalf((uint)(w0 >> 24));
+        var b = InstructionCodec.DecodeHalf((uint)w0);
+        var c = InstructionCodec.DecodeHalf((uint)(w1 >> 24));
+        var d = InstructionCodec.DecodeHalf((uint)w1);
+        var branch = InstructionCodec.DecodeHalf((uint)(w2 >> 24));
+        if (a.Opcode != Opcode.Xta || b.Opcode != Opcode.Arx ||
+            c.Opcode != Opcode.Atx || d.Opcode != Opcode.Aex || branch.Opcode != Opcode.U1a)
+            return false;
+        if (b.Address != 0x1EF || a.Address != c.Address ||
+            (a.Register | b.Register | c.Register | d.Register) != 0)
+            return false;
+        return ArchitectureConstants.NormalizeAddress(branch.Address + m[branch.Register & 0xF]) == target;
+    }
+
+    private bool ApproveHardwareChainPlan(JitBlockPlan plan)
+    {
+        if (_automaticConfiguration is not { } configuration || _hardwareJitMemory is not { } memory)
+            return false;
+        if (!_hardwarePlanCache.TryGetValue(plan, out HardwareBlockPlanInfo? info))
+        {
+            info = AnalyzeHardwarePlan(configuration, plan);
+            if (_hardwarePlanCache.Count > 65536)
+                _hardwarePlanCache.Clear();
+            _hardwarePlanCache[plan] = info;
+        }
+        bool privilegedSupervisor = _processor.Supervisor is { Mode: not SupervisorMode.Mathematical };
+        if (!info.Eligible || (privilegedSupervisor && !info.PrivilegedSafe))
+            return false;
+        if (Timeline.NextEventTime is { } nextEvent)
+        {
+            if (!info.BoundComputed)
+                return false;
+            ulong now = memory.CurrentTime.Nanoseconds;
+            ulong available = nextEvent.Nanoseconds > now ? nextEvent.Nanoseconds - now : 0;
+            if (available <= info.UpperBound)
+                return false;
+        }
+        return true;
+    }
+
+    private HardwareBlockPlanInfo AnalyzeHardwarePlan(
+        HardwareExecutionConfiguration configuration, JitBlockPlan plan)
+    {
+        var info = new HardwareBlockPlanInfo();
+        if (!plan.ExplicitInstructionFetches || !plan.NotifyInstructionCompletion)
+            return info;
+        bool privilegedSafe = true;
+        for (int index = 0; index < plan.Instructions.Count; index++)
+        {
+            JitInstruction instruction = plan.Instructions[index];
+            if (instruction.Opcode == Opcode.Stop)
+                return info;
+            if (!IsSafePrivilegedSupervisorInstruction(instruction))
+                privilegedSafe = false;
+            bool arithmetic = MemoryInstructionExecutor.CanCaptureArithmetic(instruction.Opcode);
+            bool data = MemoryInstructionExecutor.CanExecuteData(instruction.Opcode);
+            bool control = IsAutomaticRegisterOrControl(instruction.Opcode) ||
+                IsAutomaticSupervisorControl(instruction.Opcode);
+            if (!arithmetic && !data && !control)
+                return info;
+        }
+        info.PrivilegedSafe = privilegedSafe;
+        info.BoundComputed = TryComputeHardwareBlockUpperBound(configuration, plan, out ulong bound);
+        info.UpperBound = bound;
+        info.Eligible = true;
+        return info;
+    }
+
     private static bool IsSafePrivilegedSupervisorInstruction(JitInstruction instruction) =>
-        instruction.Opcode is not (Opcode.Ati or Opcode.Sti or Opcode.Ita or Opcode.Its or
-            Opcode.Mtj or Opcode.JPlusM or Opcode.Mod or Opcode.Ext or Opcode.Op33 or
-            Opcode.Ij or Opcode.Op46 or Opcode.Op47) &&
-        !((instruction.Opcode is Opcode.Vtm or Opcode.Utm) && instruction.Register == 0);
+        instruction.Opcode is not (Opcode.Mod or Opcode.Ext or Opcode.Op33 or
+            Opcode.Ij or Opcode.Op46 or Opcode.Op47);
+
+    private static bool IsPrivilegedTargetInstruction(JitInstruction instruction) =>
+        instruction.Opcode is Opcode.Ati or Opcode.Ita or Opcode.Mtj or Opcode.JPlusM or
+            Opcode.Sti or Opcode.Its;
+
+    private static bool PrivilegedTargetSafe(JitInstruction instruction, IMutableProcessorState state)
+    {
+        uint baseAddress = (instruction.OperandAddress + (state.CActive ? state.C : 0u)) & 0x7FFF;
+        uint target = instruction.Opcode switch
+        {
+            Opcode.Ati or Opcode.Ita or Opcode.Sti or Opcode.Its =>
+                (baseAddress + state.M[instruction.Register]) & 31u,
+            Opcode.Mtj or Opcode.JPlusM => baseAddress & 31u,
+            _ => 0u,
+        };
+        if (target < 16) return true;
+        bool read = instruction.Opcode is Opcode.Ita or Opcode.Its;
+        return read
+            ? target is 16 or 23 or 26 or 27
+            : target is 16 or 17 or 23 or 26 or 27;
+    }
 
     private static bool TryComputeHardwareBlockUpperBound(
         HardwareExecutionConfiguration configuration, JitBlockPlan plan, out ulong bound)
@@ -236,204 +406,6 @@ internal sealed partial class HardwareProcessorModel
         {
             bound = 0;
             return false;
-        }
-    }
-
-    private sealed class HardwareJitFallbackException : Exception
-    {
-    }
-
-    private sealed class HardwareJitMemory : IHardwareJitMemory
-    {
-        private readonly HardwareProcessorModel _model;
-        private readonly MappedMemoryBackend _backend;
-        private readonly HardwareExecutionConfiguration _configuration;
-        private readonly MramMemoryPort _port;
-        private readonly Dictionary<uint, MemoryWord50> _overlay;
-        private HardwareInstant _now;
-        private HardwareInstant _fetchEnd;
-        private HardwareInstant _dataStart;
-        private HardwareInstant _operandReplyTime;
-        private bool _operandRead;
-        private bool _hasDataAccess;
-        private Opcode _opcode;
-        private bool _arithmetic;
-        private bool _arithmeticImmediate;
-        private bool _dataMemory;
-
-        internal HardwareJitMemory(HardwareProcessorModel model, MappedMemoryBackend backend,
-            HardwareExecutionConfiguration configuration, MramMemoryPort port,
-            Dictionary<uint, MemoryWord50> overlay, HardwareInstant startTime)
-        {
-            _model = model;
-            _backend = backend;
-            _configuration = configuration;
-            _port = port;
-            _overlay = overlay;
-            _now = startTime;
-        }
-
-        internal HardwareInstant CurrentTime => _now;
-        public Action HardwareInstructionCompleted => CompleteInstruction;
-        public int Size => _backend.Size;
-        public bool RequiresExplicitInstructionFetch => true;
-        public bool RequiresInstructionCompletionNotification => true;
-        public bool SupportsNativeStop => false;
-        public bool RequiresFingerprintValidation => true;
-        public bool TracksZeroOperandAddress => true;
-
-        public Word48 Read(uint address)
-        {
-            var (word, completion) = ReadOperand(address & 0x7FFF, _dataStart, false);
-            _dataStart = completion;
-            _hasDataAccess = true;
-            if (_arithmetic && !_arithmeticImmediate && !_operandRead)
-            {
-                _operandReplyTime = completion;
-                _operandRead = true;
-            }
-            return word;
-        }
-
-        public void Write(uint address, Word48 word)
-        {
-            HardwareInstant completion = StoreOperand(address & 0x7FFF, word, _dataStart);
-            _dataStart = completion;
-            _hasDataAccess = true;
-        }
-
-        public Word48 ReadInstruction(uint address) => _backend.PeekInstructionWord(address, false);
-
-        public Word48 FetchInstructionForJit(uint address, bool rightHalf)
-        {
-            HardwareInstant requestTime = _now;
-            var admission = _backend.AdmitHardwareRead(address, true, rightHalf);
-            HardwareInstant completion;
-            Word48 word;
-            if (admission.BufferedWord is { } buffered)
-            {
-                completion = requestTime + _configuration.BufferHit;
-                word = _backend.CompleteHardwareRead(admission, buffered);
-            }
-            else
-            {
-                if (admission.PhysicalAddress is not { } physical)
-                    throw new HardwareJitFallbackException();
-                completion = _port.ReserveFastOperation(physical, requestTime, false, out _);
-                MemoryWord50 raw = SamplePhysical(physical);
-                word = _backend.CompleteHardwareRead(admission, raw);
-            }
-            _fetchEnd = completion;
-            _dataStart = completion;
-            _operandReplyTime = default;
-            _operandRead = false;
-            _hasDataAccess = false;
-            uint rawHalf = rightHalf
-                ? (uint)(word.Value & 0xFFFFFFUL)
-                : (uint)((word.Value >> 24) & 0xFFFFFFUL);
-            var decoded = InstructionCodec.DecodeHalf(rawHalf);
-            _opcode = decoded.Opcode;
-            _arithmetic = MemoryInstructionExecutor.CanCaptureArithmetic(_opcode);
-            _arithmeticImmediate = _opcode is Opcode.EPlusN or Opcode.EMinusN;
-            _dataMemory = MemoryInstructionExecutor.CanExecuteData(_opcode);
-            if (!_arithmetic && !_dataMemory &&
-                !HardwareProcessorModel.IsAutomaticRegisterOrControl(_opcode) &&
-                !_model.IsAutomaticSupervisorControl(_opcode))
-                throw new HardwareJitFallbackException();
-            return word;
-        }
-
-        public void PrefetchInstruction(uint address) { }
-
-        private (Word48 Word, HardwareInstant Completion) ReadOperand(
-            uint address, HardwareInstant requestTime, bool instruction)
-        {
-            var admission = _backend.AdmitHardwareRead(address, instruction, false);
-            if (admission.BufferedWord is { } buffered)
-            {
-                HardwareInstant completion = requestTime + _configuration.BufferHit;
-                Word48 word = _backend.CompleteHardwareRead(admission, buffered);
-                return (word, completion);
-            }
-            if (admission.PhysicalAddress is not { } physical)
-                throw new HardwareJitFallbackException();
-            HardwareInstant ready = _port.ReserveFastOperation(physical, requestTime, false, out _);
-            MemoryWord50 raw = SamplePhysical(physical);
-            Word48 data = _backend.CompleteHardwareRead(admission, raw);
-            return (data, ready);
-        }
-
-        private HardwareInstant StoreOperand(uint address, Word48 word, HardwareInstant requestTime)
-        {
-            var admission = _backend.AdmitHardwareStore(address, word);
-            HardwareInstant local = requestTime + _configuration.BufferHit;
-            if (admission.Kind == MemoryAddressKind.ZeroOperand)
-                return local;
-            if (admission.Kind == MemoryAddressKind.PanelRegister)
-                throw new HardwareJitFallbackException();
-            var acceptance = _backend.AcceptHardwareStore(admission, false);
-            if (acceptance == BufferedStoreAcceptance.WaitingForSlot)
-                throw new HardwareJitFallbackException();
-            if (acceptance == BufferedStoreAcceptance.Accepted)
-                return local;
-            MappedWriteAdmission? publication = _backend.CaptureOldestHardwareWrite();
-            if (publication is null)
-                throw new HardwareJitFallbackException();
-            HardwareInstant ready = _port.ReserveFastOperation(
-                publication.PhysicalAddress, local, true, out _);
-            _overlay[publication.PhysicalAddress] = publication.Entry.Word;
-            if (!_backend.CompleteHardwareWrite(publication))
-                throw new HardwareJitFallbackException();
-            return ready;
-        }
-
-        private MemoryWord50 SamplePhysical(uint physical) =>
-            _overlay.TryGetValue(physical, out var word)
-                ? word : _backend.PhysicalMemory.ReadRaw(physical);
-
-        private void CompleteInstruction()
-        {
-            HardwareInstant completion;
-            if (_arithmetic)
-            {
-                ulong control = _configuration.ControlDuration(_opcode).Nanoseconds;
-                ulong arithmetic = _configuration.ArithmeticDuration(_opcode).Nanoseconds;
-                HardwareInstant controlDone = _fetchEnd + new HardwareDuration(control);
-                HardwareInstant start;
-                if (_arithmeticImmediate)
-                {
-                    start = _fetchEnd;
-                }
-                else
-                {
-                    if (!_operandRead)
-                        throw new HardwareJitFallbackException();
-                    ulong cycle = _configuration.ArithmeticCycle.Nanoseconds;
-                    HardwareInstant accept = _operandReplyTime +
-                        new HardwareDuration(checked(cycle + cycle / 2));
-                    start = accept;
-                }
-                HardwareInstant arithmeticDone = start + new HardwareDuration(arithmetic);
-                completion = arithmeticDone.Nanoseconds > controlDone.Nanoseconds
-                    ? arithmeticDone : controlDone;
-            }
-            else if (_dataMemory)
-            {
-                if (!_hasDataAccess)
-                    throw new HardwareJitFallbackException();
-                ulong control = _configuration.ControlDuration(_opcode).Nanoseconds;
-                HardwareInstant controlDone = _fetchEnd + new HardwareDuration(control);
-                completion = _dataStart.Nanoseconds > controlDone.Nanoseconds
-                    ? _dataStart : controlDone;
-            }
-            else
-            {
-                ulong control = _configuration.ControlDuration(_opcode).Nanoseconds;
-                completion = _fetchEnd + new HardwareDuration(control);
-            }
-            if (completion.Nanoseconds < _fetchEnd.Nanoseconds)
-                throw new HardwareJitFallbackException();
-            _now = completion;
         }
     }
 }

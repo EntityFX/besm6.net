@@ -57,6 +57,12 @@ public sealed class SupervisorControl : ISupervisorControl
     public bool ArithmeticStopBlocked { get; private set; } = true;
     private bool _internalInterruptGuard; // reference iintr: 1 until one instruction completes
     public bool AcceptsExternalInterrupt => !_internalInterruptGuard;
+    internal bool FastInstructionWatchActive => _instructionWatchActive;
+    internal bool FastOperandWatchActive => _operandWatchActive;
+    internal int FastInstructionWatchDelay => _instructionWatchDelay;
+    internal uint JitSavedFlags { get => _special[23]; set => _special[23] = value & SavedFlagsMask; }
+    internal uint JitSpecial26 { get => _special[26]; set => _special[26] = value & 0x7FFF; }
+    internal uint JitSpecial27 { get => _special[27]; set => _special[27] = value & 0x7FFF; }
     /// <summary>Host panel configuration, not a guest M17 flag (TO-8 §3.61).</summary>
     public bool PanelStopEnabled { get; set; } = true;
 

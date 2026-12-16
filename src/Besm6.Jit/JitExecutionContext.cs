@@ -1,6 +1,8 @@
 using Besm6.Architecture.Memory;
 using Besm6.Jit.Integration;
 using Besm6.Processor.Memory;
+using Besm6.Jit.Contracts;
+using Besm6.Jit.Memory;
 
 namespace Besm6.Jit;
 
@@ -33,6 +35,12 @@ public sealed class JitExecutionContext
     public uint C;
     public bool CActive;
     public bool IsRightHalf;
+    /// <summary>Supervisor-mode privileged index semantics (Ati/Ita/Mtj/JPlusM target registers).</summary>
+    public bool SupervisorPrivileged;
+    /// <summary>Set by a helper that requires a clean rollback to the reference instruction.</summary>
+    public bool AbortBlock;
+    /// <summary>Set when a supervisor address-control change must end the block at the next fetch.</summary>
+    public bool BlockEnded;
     public uint EffectiveAddress;
     public uint RawInstruction;
     public int StackCorrection;
@@ -83,6 +91,8 @@ public sealed class JitExecutionContext
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal void PrepareHookBlock(JitBlockPlan plan)
     {
+        AbortBlock = false;
+        BlockEnded = false;
         InstructionStarted = true;
         if (plan.HasStores)
         {
@@ -97,6 +107,8 @@ public sealed class JitExecutionContext
     internal void PrepareHookFallback(JitBlockPlan plan)
     {
         CompletedInstructionsInBlock = 0;
+        AbortBlock = false;
+        BlockEnded = false;
         InstructionStarted = true;
         if (plan.HasStores)
         {
@@ -112,6 +124,8 @@ public sealed class JitExecutionContext
         BlockRangeStart = plan.WordStart;
         BlockRangeEndExclusive = plan.WordEndExclusive;
         CompletedInstructionsInBlock = 0;
+        AbortBlock = false;
+        BlockEnded = false;
         Stopped = false;
         CodeModified = false;
     }

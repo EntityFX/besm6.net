@@ -1,9 +1,11 @@
+using Besm6.Jit.Contracts;
+using Besm6.Jit;
 using System.Reflection;
 using System.Reflection.Emit;
 using Besm6.Architecture.Isa;
 using Besm6.Jit.Emit;
 
-namespace Besm6.Jit;
+namespace Besm6.Jit.Emit;
 
 /// <summary>
 /// Backend-neutral lowering of JitBlockPlan to IL. The completed-instruction count
@@ -23,6 +25,8 @@ internal static class JitIlEmitter
     private static readonly FieldInfo FieldCompleted = GetField(nameof(JitExecutionContext.CompletedInstructionsInBlock));
     private static readonly FieldInfo FieldRawInstruction = GetField(nameof(JitExecutionContext.RawInstruction));
     private static readonly FieldInfo FieldCodeModified = GetField(nameof(JitExecutionContext.CodeModified));
+    private static readonly FieldInfo FieldAbortBlock = GetField(nameof(JitExecutionContext.AbortBlock));
+    private static readonly FieldInfo FieldBlockEnded = GetField(nameof(JitExecutionContext.BlockEnded));
 
     private static readonly Dictionary<Opcode, MethodInfo> Helpers = BuildHelpers();
 
@@ -190,10 +194,36 @@ internal static class JitIlEmitter
         emitter.Emit(OpCodes.Ldc_I4, instruction.Register);
         emitter.Emit(OpCodes.Call, helper);
 
+        if (instruction.Opcode is Opcode.Ati or Opcode.Ita or Opcode.Mtj or Opcode.JPlusM or
+            Opcode.Sti or Opcode.Its or Opcode.Vtm or Opcode.Utm)
+        {
+            JitLabel notAborted = emitter.DefineLabel();
+            emitter.Emit(OpCodes.Ldarg_0);
+            emitter.Emit(OpCodes.Ldfld, FieldAbortBlock);
+            emitter.Emit(OpCodes.Brfalse, notAborted);
+            emitter.Emit(OpCodes.Ldc_I4, instructionIndex);
+            emitter.Emit(OpCodes.Stloc, locals.Completed);
+            EmitExit(emitter, locals, exitLabel, JitBlockExit.Aborted);
+            emitter.MarkLabel(notAborted);
+        }
+
         if (plan.NotifyInstructionCompletion)
         {
             emitter.Emit(OpCodes.Ldarg_0);
             emitter.Emit(OpCodes.Call, NotifyCompletedHelper);
+        }
+
+        if (instruction.Opcode is Opcode.Vtm or Opcode.Utm or
+            Opcode.Ati or Opcode.Ita or Opcode.Mtj or Opcode.JPlusM or Opcode.Sti or Opcode.Its)
+        {
+            JitLabel notEnded = emitter.DefineLabel();
+            emitter.Emit(OpCodes.Ldarg_0);
+            emitter.Emit(OpCodes.Ldfld, FieldBlockEnded);
+            emitter.Emit(OpCodes.Brfalse, notEnded);
+            emitter.Emit(OpCodes.Ldc_I4, instructionIndex + 1);
+            emitter.Emit(OpCodes.Stloc, locals.Completed);
+            EmitExit(emitter, locals, exitLabel, JitBlockExit.Exited);
+            emitter.MarkLabel(notEnded);
         }
 
         if (instruction.Opcode == Opcode.Stop)

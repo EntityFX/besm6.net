@@ -1,7 +1,7 @@
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 
-namespace Besm6.Jit;
+namespace Besm6.Jit.Contracts;
 
 /// <summary>
 /// Memory view used by JIT blocks, fingerprint validation and self-modification checks.
@@ -33,13 +33,4 @@ public interface IJitMemory : IMemory
 
     /// <summary>True when zero-address operands still carry backend timing side effects.</summary>
     bool TracksZeroOperandAddress => false;
-}
-
-/// <summary>
-/// Optional hook-side callback for hardware timing adapters. The generated
-/// block invokes it after each successfully completed instruction.
-/// </summary>
-public interface IHardwareJitMemory : IJitMemory
-{
-    Action HardwareInstructionCompleted { get; }
 }

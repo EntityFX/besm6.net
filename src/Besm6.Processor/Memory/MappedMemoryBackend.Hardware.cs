@@ -42,17 +42,21 @@ public sealed partial class MappedMemoryBackend
 
     internal bool PersistentOperandCache => _operands.Persistent;
 
-    internal HardwareBufferSnapshot CaptureHardwareBufferSnapshot() => new()
+    internal HardwareBufferSnapshot CaptureHardwareBufferSnapshot(HardwareBufferSnapshot? target = null)
     {
-        Operands = _operands.CaptureHardwareState(),
-        Instructions = _instructions.CaptureHardwareState(),
-        PanelStores = _panelStores,
-        ReserveOperandSlot = _reserveOperandSlot,
-        LastFault = LastFault,
-        HardwareReadEpoch = _hardwareReadEpoch,
-        HardwareStoreEpoch = _hardwareStoreEpoch,
-        HardwarePublicationSlot = _hardwarePublicationSlot,
-    };
+        target ??= new();
+        target.Operands ??= new();
+        target.Instructions ??= new();
+        _operands.CaptureHardwareState(target.Operands);
+        _instructions.CaptureHardwareState(target.Instructions);
+        target.PanelStores = _panelStores;
+        target.ReserveOperandSlot = _reserveOperandSlot;
+        target.LastFault = LastFault;
+        target.HardwareReadEpoch = _hardwareReadEpoch;
+        target.HardwareStoreEpoch = _hardwareStoreEpoch;
+        target.HardwarePublicationSlot = _hardwarePublicationSlot;
+        return target;
+    }
 
     internal void RestoreHardwareBufferSnapshot(HardwareBufferSnapshot snapshot)
     {

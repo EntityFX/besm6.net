@@ -1,8 +1,9 @@
+using Besm6.Jit.Contracts;
 using Besm6.Architecture.Memory;
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Memory;
 
-namespace Besm6.Jit.Integration;
+namespace Besm6.Jit.Memory;
 
 /// <summary>
 /// JIT memory view over the mapped-memory backend (mathematical or supervisor).

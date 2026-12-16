@@ -70,35 +70,8 @@ public partial class MachineCore
 
     private const uint DispatcherIdleAddress = 0x920;
 
-    private bool IsHardwareDubnaIdleReturn(Opcode opcode, in HardwareInstructionHandle executed)
-    {
-        if (!_simulation.EnableDubnaIdleSkip || Cpu.Profile != ProcessorProfile.Supervisor)
-            return false;
-        if (Cpu.RightInstruction) return false;
-        if (opcode == Opcode.Vlm && !Cpu.CActive &&
-            Cpu.Supervisor is { Mode: SupervisorMode.Extracode, ArithmeticStopBlocked: true } &&
-            Cpu.K == DispatcherIdleAddress)
-            return true;
-        if (opcode != Opcode.U1a || executed.RightHalf) return false;
-        uint target = Cpu.K;
-        if (executed.Address != ((target + 2) & ArchitectureConstants.AddrMask)) return false;
-        ulong w0 = Memory.Read(target).Value;
-        ulong w1 = Memory.Read((target + 1) & ArchitectureConstants.AddrMask).Value;
-        ulong w2 = Memory.Read((target + 2) & ArchitectureConstants.AddrMask).Value;
-        var a = InstructionCodec.DecodeHalf((uint)(w0 >> 24));
-        var b = InstructionCodec.DecodeHalf((uint)w0);
-        var c = InstructionCodec.DecodeHalf((uint)(w1 >> 24));
-        var d = InstructionCodec.DecodeHalf((uint)w1);
-        var branch = InstructionCodec.DecodeHalf((uint)(w2 >> 24));
-        if (a.Opcode != Opcode.Xta || b.Opcode != Opcode.Arx ||
-            c.Opcode != Opcode.Atx || d.Opcode != Opcode.Aex ||
-            branch.Opcode != Opcode.U1a)
-            return false;
-        if (b.Address != 0x1EF || a.Address != c.Address ||
-            (a.Register | b.Register | c.Register | d.Register) != 0)
-            return false;
-        return ArchitectureConstants.NormalizeAddress(branch.Address + Cpu.M[branch.Register & 0xF]) == target;
-    }
+    private bool IsHardwareDubnaIdleReturn(Opcode opcode, in HardwareInstructionHandle executed) =>
+        HardwareModel.IsDubnaIdleReturn(opcode, executed.Address, executed.RightHalf);
 
     private HardwareRunOutcome HardwareStep()
     {
@@ -124,6 +97,7 @@ public partial class MachineCore
         if (ExecutionModel != MachineExecutionModel.Hardware) throw new InvalidOperationException("Select hardware execution first.");
         if (!Enum.IsDefined(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
         var model = HardwareModel; ulong started = model.Timeline.Now.Nanoseconds;
+        model.DubnaIdleSkipEnabled = _simulation.EnableDubnaIdleSkip;
         bool hardwareJit = Cpu.GuestJitHook is JitProcessorHook;
         bool allowJitObservers = StepTrace is null && RegisterTrace is null;
         bool timed = collectStatistics || speed == ExecutionSpeed.Original;

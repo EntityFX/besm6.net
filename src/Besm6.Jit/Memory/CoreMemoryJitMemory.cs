@@ -1,7 +1,8 @@
+using Besm6.Jit.Contracts;
 using Besm6.Architecture.Numerics;
 using Besm6.Processor.Memory;
 
-namespace Besm6.Jit.Integration;
+namespace Besm6.Jit.Memory;
 
 /// <summary>
 /// Adapter from the existing CoreMemory to the side JIT memory contract. The

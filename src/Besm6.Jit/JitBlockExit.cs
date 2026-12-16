@@ -11,10 +11,6 @@ public enum JitBlockExit
     CodeModified = 2,
     /// <summary>The caller-supplied instruction budget was smaller than the block size.</summary>
     BudgetExhausted = 3,
+    /// <summary>A runtime helper requested a clean fallback before completing the current instruction.</summary>
+    Aborted = 4,
 }
-
-/// <summary>
-/// Generated block delegate. Returns an integer value matching <see cref="JitBlockExit"/>.
-/// The generated code mutates the context fields directly and never bypasses interpreter semantics.
-/// </summary>
-public delegate int JitBlockDelegate(JitExecutionContext context, int maxInstructions);

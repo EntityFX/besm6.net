@@ -10,6 +10,7 @@ using Besm6.Processor.Execution;
 using Besm6.Processor.Supervisor;
 using System;
 using Besm6.Processor.Memory;
+using Besm6.Processor.Contracts;
 
 namespace Besm6.Processor.Cpu
 {
@@ -31,7 +32,7 @@ namespace Besm6.Processor.Cpu
         public IProcessorInstructionAccounting? InstructionAccounting { get; private set; }
 
         /// <summary>Opt-in side guest-JIT hook for the unobserved fast path. Null by default.</summary>
-        public Execution.IGuestJitHook? GuestJitHook { get; set; }
+        public IGuestJitHook? GuestJitHook { get; set; }
         private long _failedStepAttempts;
         /// <summary>Hosted supervisor contract: publish a pending BRZ command before instruction fetch.</summary>
         internal bool HostedSupervisorCommandPublication { get; set; }
@@ -46,7 +47,7 @@ namespace Besm6.Processor.Cpu
         int IInstructionHost.TryExecuteGuestJit(IGuestJitHook hook, int maxInstructions,
             ref long completed, ref ulong tick, out bool stopped, out bool stopRequested) =>
             hook.TryExecute(this, maxInstructions, ref completed, ref tick, out stopped, out stopRequested);
-        Execution.IGuestJitHook? IInstructionHost.GuestJitHook => GuestJitHook;
+        IGuestJitHook? IInstructionHost.GuestJitHook => GuestJitHook;
 
         public void PublishPreparedResult(NormalizedArithmeticResult result) => _alu.PublishPreparedResult(result);
 

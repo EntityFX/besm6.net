@@ -1,4 +1,4 @@
-namespace Besm6.Jit;
+namespace Besm6.Jit.Contracts;
 
 /// <summary>Compilation backend contract: live Reflection.Emit today, persistable/AOT later.</summary>
 public interface IJitBackend

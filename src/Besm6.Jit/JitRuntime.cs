@@ -5,6 +5,7 @@ using Besm6.Architecture.Numerics;
 using Besm6.Architecture.State;
 using Besm6.Processor.Arithmetic;
 using Besm6.Processor.Cpu;
+using Besm6.Jit.Contracts;
 
 namespace Besm6.Jit;
 
@@ -255,6 +256,30 @@ public static class JitRuntime
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Its(JitExecutionContext context, uint baseAddress, int register)
     {
+        if (context.SupervisorPrivileged)
+        {
+            int privilegedTarget = (int)((baseAddress + context.M[register]) & 31);
+            if (privilegedTarget >= 16)
+            {
+                if (!CanReadSupervisorSpecial(context, privilegedTarget)) { context.AbortBlock = true; return; }
+                StoreWord(context, context.M[15], context.A);
+                context.M[15] = Addr(context.M[15] + 1);
+                if (!TryReadSupervisorSpecial(context, privilegedTarget, out uint value))
+                { context.AbortBlock = true; return; }
+                context.EffectiveAddress = (uint)privilegedTarget;
+                context.A = value;
+                SetLogical(context);
+                ClearCActive(context);
+                return;
+            }
+            StoreWord(context, context.M[15], context.A);
+            context.M[15] = Addr(context.M[15] + 1);
+            context.EffectiveAddress = (uint)privilegedTarget;
+            context.A = privilegedTarget == 0 ? 0 : Addr(context.M[privilegedTarget]);
+            SetLogical(context);
+            ClearCActive(context);
+            return;
+        }
         StoreWord(context, context.M[15], context.A);
         context.M[15] = Addr(context.M[15] + 1);
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
@@ -266,8 +291,33 @@ public static class JitRuntime
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Sti(JitExecutionContext context, uint baseAddress, int register)
     {
-        uint targetAddress = EffectiveAddress(context, baseAddress, register, prepareStack: false);
-        uint target = targetAddress & 0xF;
+        uint target;
+        if (context.SupervisorPrivileged)
+        {
+            uint privilegedAddress = Addr(baseAddress + context.M[register]);
+            target = privilegedAddress & 31u;
+            if (target >= 16)
+            {
+                if (!CanWriteSupervisorSpecial(context, (int)target)) { context.AbortBlock = true; return; }
+                context.M[15] = Addr(context.M[15] - 1);
+                context.StackCorrection = 1;
+                ulong privilegedOldA = context.A;
+                ulong privilegedWord = LoadWord(context, context.M[15]);
+                if (!TryWriteSupervisorSpecial(context, (int)target, Addr((uint)privilegedOldA)))
+                { context.AbortBlock = true; return; }
+                context.EffectiveAddress = target;
+                context.A = privilegedWord;
+                SetLogical(context);
+                ClearCActive(context);
+                return;
+            }
+            context.EffectiveAddress = target;
+        }
+        else
+        {
+            uint targetAddress = EffectiveAddress(context, baseAddress, register, prepareStack: false);
+            target = targetAddress & 15u;
+        }
         uint loadAddress;
         if (target != 15)
         {
@@ -283,9 +333,42 @@ public static class JitRuntime
         ulong word = LoadWord(context, loadAddress);
         context.A = word;
         SetLogical(context);
-        context.M[target] = Addr((uint)oldA);
+        if (target != 0 || !context.SupervisorPrivileged) context.M[target] = Addr((uint)oldA);
         context.M[0] = 0;
         ClearCActive(context);
+    }
+
+    private static bool CanReadSupervisorSpecial(JitExecutionContext context, int target) =>
+        target == 16 || ((target is 23 or 26 or 27) && context.Memory is IHardwareJitMemory);
+
+    private static bool CanWriteSupervisorSpecial(JitExecutionContext context, int target) =>
+        target == 16 || (target == 17 && context.Memory is IHardwareJitMemory) ||
+        ((target is 23 or 26 or 27) && context.Memory is IHardwareJitMemory);
+
+    private static bool TryReadSupervisorSpecial(JitExecutionContext context, int target, out uint value)
+    {
+        if (target == 16) { value = context.C; return true; }
+        if ((target is 23 or 26 or 27) && context.Memory is IHardwareJitMemory hardware &&
+            hardware.TryReadSupervisorModifier(target, out value))
+            return true;
+        value = 0;
+        return false;
+    }
+
+    private static bool TryWriteSupervisorSpecial(JitExecutionContext context, int target, uint value)
+    {
+        value &= 0x7FFF;
+        if (target == 16) { context.C = value; return true; }
+        if (target == 17)
+        {
+            if (context.Memory is not IHardwareJitMemory hardware) return false;
+            hardware.ApplySupervisorStatus(value);
+            context.BlockEnded = true;
+            return true;
+        }
+        if ((target is 23 or 26 or 27) && context.Memory is IHardwareJitMemory specialHardware)
+            return specialHardware.TryWriteSupervisorModifier(target, value);
+        return false;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -307,6 +390,23 @@ public static class JitRuntime
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Ati(JitExecutionContext context, uint baseAddress, int register)
     {
+        if (context.SupervisorPrivileged)
+        {
+            uint privilegedAddress = Addr(baseAddress + context.M[register]);
+            int target = (int)(privilegedAddress & 31);
+            if (target >= 16)
+            {
+                if (!TryWriteSupervisorSpecial(context, target, Addr((uint)context.A)))
+                { context.AbortBlock = true; return; }
+                context.EffectiveAddress = (uint)target;
+                ClearCActive(context);
+                return;
+            }
+            context.EffectiveAddress = (uint)target;
+            if (target != 0) context.M[target] = Addr((uint)context.A);
+            ClearCActive(context);
+            return;
+        }
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
         context.M[address & 0xF] = Addr((uint)context.A);
         context.M[0] = 0;
@@ -316,6 +416,26 @@ public static class JitRuntime
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Ita(JitExecutionContext context, uint baseAddress, int register)
     {
+        if (context.SupervisorPrivileged)
+        {
+            uint privilegedAddress = Addr(baseAddress + context.M[register]);
+            int target = (int)(privilegedAddress & 31);
+            if (target >= 16)
+            {
+                if (!TryReadSupervisorSpecial(context, target, out uint specialValue))
+                { context.AbortBlock = true; return; }
+                context.EffectiveAddress = (uint)target;
+                context.A = specialValue;
+                SetLogical(context);
+                ClearCActive(context);
+                return;
+            }
+            context.EffectiveAddress = (uint)target;
+            context.A = target == 0 ? 0 : Addr(context.M[target]);
+            SetLogical(context);
+            ClearCActive(context);
+            return;
+        }
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
         context.A = Addr(context.M[address & 0xF]);
         SetLogical(context);
@@ -325,6 +445,22 @@ public static class JitRuntime
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Mtj(JitExecutionContext context, uint baseAddress, int register)
     {
+        if (context.SupervisorPrivileged)
+        {
+            int target = (int)(baseAddress & 31);
+            if (target >= 16)
+            {
+                if (!TryWriteSupervisorSpecial(context, target, Addr(context.M[register])))
+                { context.AbortBlock = true; return; }
+                context.EffectiveAddress = (uint)target;
+                ClearCActive(context);
+                return;
+            }
+            context.EffectiveAddress = (uint)target;
+            if (target != 0) context.M[target] = Addr(context.M[register]);
+            ClearCActive(context);
+            return;
+        }
         context.EffectiveAddress = baseAddress;
         context.M[baseAddress & 0xF] = context.M[register];
         context.M[0] = 0;
@@ -334,6 +470,23 @@ public static class JitRuntime
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void JPlusM(JitExecutionContext context, uint baseAddress, int register)
     {
+        if (context.SupervisorPrivileged)
+        {
+            int privilegedTarget = (int)(baseAddress & 31);
+            if (privilegedTarget >= 16)
+            {
+                if (!TryWriteSupervisorSpecial(context, privilegedTarget, Addr(context.M[register])))
+                { context.AbortBlock = true; return; }
+                context.EffectiveAddress = (uint)privilegedTarget;
+                ClearCActive(context);
+                return;
+            }
+            context.EffectiveAddress = (uint)privilegedTarget;
+            if (privilegedTarget != 0)
+                context.M[privilegedTarget] = Addr(context.M[privilegedTarget] + context.M[register]);
+            ClearCActive(context);
+            return;
+        }
         context.EffectiveAddress = baseAddress;
         int target = (int)(baseAddress & 0xF);
         context.M[target] = Addr(context.M[target] + context.M[register]);
@@ -344,6 +497,15 @@ public static class JitRuntime
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Vtm(JitExecutionContext context, uint baseAddress, int register)
     {
+        if (context.SupervisorPrivileged && register == 0)
+        {
+            if (context.Memory is IHardwareJitMemory hardware)
+                hardware.ApplySupervisorAddressControls(baseAddress);
+            else context.AbortBlock = true;
+            context.BlockEnded = true;
+            ClearCActive(context);
+            return;
+        }
         context.EffectiveAddress = baseAddress;
         context.M[register] = baseAddress;
         context.M[0] = 0;
@@ -353,6 +515,15 @@ public static class JitRuntime
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Utm(JitExecutionContext context, uint baseAddress, int register)
     {
+        if (context.SupervisorPrivileged && register == 0)
+        {
+            if (context.Memory is IHardwareJitMemory hardware)
+                hardware.ApplySupervisorAddressControls(baseAddress);
+            else context.AbortBlock = true;
+            context.BlockEnded = true;
+            ClearCActive(context);
+            return;
+        }
         uint address = EffectiveAddress(context, baseAddress, register, prepareStack: false);
         context.M[register] = address;
         context.M[0] = 0;

@@ -179,7 +179,7 @@ namespace Besm6.Runtime.Configuration
     public sealed class JitConfig
     {
         [JsonPropertyName("compileThreshold")]
-        public int CompileThreshold { get; set; } = 8192;
+        public int CompileThreshold { get; set; } = 1024;
 
         [JsonPropertyName("maxBlockInstructions")]
         public int MaxBlockInstructions { get; set; } = 64;

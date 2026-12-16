@@ -1,12 +1,13 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using Besm6.Jit.Contracts;
 
 namespace Besm6.Jit;
 
 /// <summary>Hotness, block-shape and capacity settings for the side JIT cache.</summary>
 public sealed class JitCacheOptions
 {
-    public int CompileThreshold { get; init; } = 4096;
+    public int CompileThreshold { get; init; } = 1024;
     public int MaxBlockInstructions { get; init; } = JitBlockBuilder.DefaultMaxInstructions;
     public int MaxCachedBlocks { get; init; } = 8192;
     public string Profile { get; init; } = "dubna-core";
@@ -66,7 +67,8 @@ public sealed class JitBlockCache
     private readonly Dictionary<JitBlockKey, Entry> _otherProfileEntries = new();
     private readonly ulong[] _codeWordBits = new ulong[BitWordCount];
     private readonly List<JitBlockKey>?[] _wordBlocks = new List<JitBlockKey>?[GuestWordCount];
-    private readonly bool[] _volatileSlots = new bool[SlotCount];
+    private readonly byte[] _invalidationPenalty = new byte[SlotCount];
+    private const int MaxInvalidationPenalty = 3;
     private long _useSequence;
     private int _entryCount;
     private int _compiledCount;
@@ -209,7 +211,8 @@ public sealed class JitBlockCache
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     internal JitObserveOutcome ObserveWithFallbackPlan(
-        JitBlockKey key, IJitMemory memory, out JitBlockPlan? fallbackPlan)
+        JitBlockKey key, IJitMemory memory, out JitBlockPlan? fallbackPlan,
+        bool registerFallbackPlan = true)
     {
         ArgumentNullException.ThrowIfNull(memory);
         fallbackPlan = null;
@@ -240,7 +243,7 @@ public sealed class JitBlockCache
         }
 
         entry.Observations++;
-        if (entry.Observations < _options.CompileThreshold || _volatileSlots[slot])
+        if (entry.Observations < RequiredObservations(slot))
         {
             if (entry.FallbackPlan is { } plan)
             {
@@ -255,7 +258,7 @@ public sealed class JitBlockCache
             entry.RangeStart = built.WordStart;
             entry.RangeEndExclusive = built.WordEndExclusive;
             entry.FallbackPlan = built;
-            RegisterEntryWords(entry.Key, entry);
+            if (registerFallbackPlan) RegisterEntryWords(entry.Key, entry);
             fallbackPlan = built;
             return JitObserveOutcome.Warming;
         }
@@ -367,9 +370,7 @@ public sealed class JitBlockCache
         }
 
         entry.Observations++;
-        if (entry.Observations < _options.CompileThreshold)
-            return JitObserveOutcome.Warming;
-        if (IsDefaultProfile(key) && _volatileSlots[SlotOf(key)])
+        if (entry.Observations < RequiredObservations(IsDefaultProfile(key) ? SlotOf(key) : -1))
             return JitObserveOutcome.Warming;
 
         if (_compiledCount >= _options.MaxCachedBlocks)
@@ -474,7 +475,11 @@ public sealed class JitBlockCache
             if (RemoveEntry(key))
             {
                 if (wasCompiled && IsDefaultProfile(key))
-                    _volatileSlots[SlotOf(key)] = true;
+                {
+                    int slot = SlotOf(key);
+                    if (_invalidationPenalty[slot] < MaxInvalidationPenalty)
+                        _invalidationPenalty[slot]++;
+                }
                 Stats.Invalidations++;
                 count++;
             }
@@ -487,6 +492,7 @@ public sealed class JitBlockCache
     {
         int count = _entryCount;
         Array.Clear(_slotEntries);
+        Array.Clear(_invalidationPenalty);
         _otherProfileEntries.Clear();
         Array.Clear(_codeWordBits);
         Array.Clear(_wordBlocks);
@@ -494,6 +500,18 @@ public sealed class JitBlockCache
         _compiledCount = 0;
         Stats.Invalidations += count;
         return count;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private int RequiredObservations(int slot)
+    {
+        int threshold = _options.CompileThreshold;
+        if (slot < 0) return threshold;
+        int penalty = _invalidationPenalty[slot];
+        if (penalty == 0) return threshold;
+        int shift = Math.Min(penalty, MaxInvalidationPenalty);
+        long scaled = (long)threshold << shift;
+        return scaled >= int.MaxValue ? int.MaxValue : (int)scaled;
     }
 
     private bool IsDefaultProfile(JitBlockKey key) => key.Profile == _options.Profile;

@@ -1,5 +1,6 @@
 using Besm6.Architecture.Numerics;
 using CpuProcessor = Besm6.Processor.Cpu.Processor;
+using Besm6.Jit.Contracts;
 
 namespace Besm6.Jit.Integration;
 

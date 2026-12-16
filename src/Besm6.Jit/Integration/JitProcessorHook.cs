@@ -8,6 +8,10 @@ using Besm6.Processor.Diagnostics;
 using Besm6.Processor.Execution;
 using Besm6.Processor.Memory;
 using CpuProcessor = global::Besm6.Processor.Cpu.Processor;
+using Besm6.Jit.Contracts;
+using Besm6.Jit.Emit;
+using Besm6.Jit.Memory;
+using Besm6.Processor.Contracts;
 
 namespace Besm6.Jit.Integration;
 
@@ -25,6 +29,7 @@ public sealed class JitProcessorHookStats
     public long CodeModifiedExits { get; internal set; }
     public long StopExits { get; internal set; }
     public long WatchAborts { get; internal set; }
+    public long PrivilegedFallbacks { get; internal set; }
     public long Exceptions { get; internal set; }
 }
 
@@ -47,6 +52,7 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
     private readonly Action<uint, int> _writeObserver;
     private bool _contextAuthoritative;
     private bool _disposed;
+    private int _hardwareChainCooldown;
 
     private JitProcessorHook(CpuProcessor processor, IJitBackend backend, JitCacheOptions options)
     {
@@ -700,12 +706,19 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
     }
 
     /// <summary>
-    /// Hardware timing models keep their own staged calendar; this lookup only
-    /// prepares/validates the semantic block without executing interpreter fallback.
+    /// Hardware timing models keep their own staged calendar; this lookup resolves
+    /// either a validated compiled block or the decoded block plan used by the
+    /// non-exception transaction fallback before native compilation.
     /// </summary>
-    public bool TryGetHardwareBlock(CpuProcessor processor, out CompiledJitBlock? block)
+    public bool TryGetHardwareBlock(CpuProcessor processor, out CompiledJitBlock? block) =>
+        TryGetHardwareBlock(processor, out block, out _);
+
+    /// <summary>Resolves a compiled block or a validated decoded fallback plan.</summary>
+    public bool TryGetHardwareBlock(CpuProcessor processor, out CompiledJitBlock? block,
+        out JitBlockPlan? fallbackPlan)
     {
         block = null;
+        fallbackPlan = null;
         if (_disposed || !ReferenceEquals(processor, _processor))
             return false;
         SyncState(processor);
@@ -714,7 +727,16 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
         uint address = state.K & 0x7FFF;
         if (address == 0)
             return false;
-        bool rightHalf = state.IsRightHalf;
+        return TryResolveHardwareBlock(address, state.IsRightHalf, out block, out fallbackPlan);
+    }
+
+    private bool TryResolveHardwareBlock(uint address, bool rightHalf,
+        out CompiledJitBlock? block, out JitBlockPlan? fallbackPlan)
+    {
+        block = null;
+        fallbackPlan = null;
+        if (address == 0)
+            return false;
         int slot = (int)((address << 1) | (rightHalf ? 1u : 0u));
         CompiledJitBlock? existing = _cache.TryGetCompiledSilent(slot);
         if (existing is not null)
@@ -725,14 +747,187 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
             return true;
         }
         var key = new JitBlockKey(address, rightHalf, _profile);
-        JitObserveOutcome observed = _cache.Observe(key, _memory);
-        if (observed != JitObserveOutcome.Compiled)
+        JitObserveOutcome observed = _cache.ObserveWithFallbackPlan(
+            key, _memory, out JitBlockPlan? plan, registerFallbackPlan: false);
+        if (observed == JitObserveOutcome.Compiled)
+        {
+            CompiledJitBlock? compiled = _cache.TryGetCompiledSilent(slot);
+            if (compiled is null || !ValidatePlan(compiled.Plan))
+                return false;
+            block = compiled;
+            return true;
+        }
+        if (plan is not null)
+        {
+            if (!_fingerprintValidation ||
+                JitCodeFingerprint.Compute(_memory, plan.WordStart, plan.WordEndExclusive) == plan.Fingerprint)
+            {
+                fallbackPlan = plan;
+                return true;
+            }
+            _cache.Invalidate(key);
             return false;
-        CompiledJitBlock? compiled = _cache.TryGetCompiledSilent(slot);
-        if (compiled is null || !ValidatePlan(compiled.Plan))
+        }
+        return false;
+    }
+
+    private const int MaxHardwareChainBlocks = 128;
+
+    /// <summary>
+    /// Executes a bounded chain of compiled or decoded blocks over one hardware
+    /// timing transaction. The context remains authoritative between blocks and
+    /// is applied to the Processor only when the whole chain succeeds.
+    /// </summary>
+    public bool TryExecuteHardwareChain(
+        CpuProcessor processor,
+        IJitMemory hardwareMemory,
+        int maxInstructions,
+        Func<JitBlockPlan, bool> approvePlan,
+        Func<JitExecutionContext, JitInstruction, bool> stopAfterBlock,
+        out int executedInstructions,
+        out JitInstruction lastInstruction,
+        out bool stopped)
+    {
+        executedInstructions = 0;
+        lastInstruction = default;
+        stopped = false;
+        ArgumentNullException.ThrowIfNull(hardwareMemory);
+        ArgumentNullException.ThrowIfNull(approvePlan);
+        ArgumentNullException.ThrowIfNull(stopAfterBlock);
+        if (maxInstructions <= 0 || _disposed || !ReferenceEquals(processor, _processor))
             return false;
-        block = compiled;
-        return true;
+        SyncState(processor);
+        Capture(processor, _context);
+        IJitMemory previousMemory = _context.Memory;
+        Action? previousHardwareCallback = _context.HardwareInstructionCompleted;
+        Action? previousSupervisorCallback = _context.InstructionCompleted;
+        bool previousPrivileged = _context.SupervisorPrivileged;
+        _context.Memory = hardwareMemory;
+        _context.HardwareInstructionCompleted =
+            (hardwareMemory as IHardwareJitMemory)?.HardwareInstructionCompleted;
+        _context.SupervisorPrivileged = _supervisor is not null &&
+            _supervisor.Mode != SupervisorMode.Mathematical;
+        _context.InstructionCompleted = null;
+        int total = 0;
+        long blocksRun = 0, instructionsRun = 0, fallbackBlocksRun = 0, fallbackInstructionsRun = 0;
+        long stopExits = 0, codeModifiedExits = 0;
+        bool stoppedByStop = false;
+        int chainLimit = MaxHardwareChainBlocks;
+        if (_hardwareChainCooldown > 0)
+        {
+            _hardwareChainCooldown--;
+            chainLimit = 1;
+        }
+        try
+        {
+            for (int chainBlock = 0; chainBlock < chainLimit && total < maxInstructions; chainBlock++)
+            {
+                uint address = _context.K & 0x7FFF;
+                if (address == 0)
+                    break;
+                if (!TryResolveHardwareBlock(address, _context.IsRightHalf,
+                        out CompiledJitBlock? block, out JitBlockPlan? fallbackPlan))
+                    break;
+                JitBlockPlan plan = block?.Plan ?? fallbackPlan!;
+                if (plan.InstructionCount == 0 || plan.InstructionCount > maxInstructions - total)
+                    break;
+                if (!approvePlan(plan))
+                    break;
+                int exitCode;
+                int done;
+                try
+                {
+                    if (block is not null)
+                    {
+                        _context.PrepareHookBlock(plan);
+                        exitCode = block.Delegate(_context, plan.InstructionCount);
+                    }
+                    else
+                    {
+                        exitCode = ExecuteFallbackBlock(plan, plan.InstructionCount);
+                    }
+                    done = _context.CompletedInstructionsInBlock;
+                }
+                catch (JitInstructionMismatchException)
+                {
+                    _cache.InvalidateRange(plan.WordStart, (int)(plan.WordEndExclusive - plan.WordStart));
+                    Stats.Exceptions++;
+                    _hardwareChainCooldown = 256;
+                    return false;
+                }
+                catch (Exception)
+                {
+                    Stats.Exceptions++;
+                    _hardwareChainCooldown = 256;
+                    return false;
+                }
+                var outcome = (JitBlockExit)exitCode;
+                bool blockEnded = _context.BlockEnded;
+                if (outcome == JitBlockExit.Aborted)
+                {
+                    Stats.PrivilegedFallbacks++;
+                    _hardwareChainCooldown = 256;
+                    return false;
+                }
+                if (done <= 0)
+                    return false;
+                if (outcome == JitBlockExit.CodeModified)
+                    _cache.InvalidateRange(plan.WordStart, (int)(plan.WordEndExclusive - plan.WordStart));
+                total += done;
+                lastInstruction = plan.Instructions[done - 1];
+                if (block is not null)
+                {
+                    blocksRun++;
+                    instructionsRun += done;
+                }
+                else
+                {
+                    fallbackBlocksRun++;
+                    fallbackInstructionsRun += done;
+                }
+                if (outcome == JitBlockExit.Stopped)
+                {
+                    stoppedByStop = true;
+                    stopExits++;
+                    break;
+                }
+                if (outcome == JitBlockExit.CodeModified)
+                {
+                    codeModifiedExits++;
+                    break;
+                }
+                if (outcome != JitBlockExit.Exited)
+                    break;
+                if (blockEnded || stopAfterBlock(_context, lastInstruction))
+                    break;
+            }
+            if (total <= 0)
+                return false;
+            Apply(_context, processor);
+            processor.LastStepCompleted = true;
+            _contextAuthoritative = false;
+            if (previousSupervisorCallback is not null)
+            {
+                for (int index = 0; index < total; index++)
+                    previousSupervisorCallback();
+            }
+            Stats.JitBlocksExecuted += blocksRun;
+            Stats.JitInstructionsExecuted += instructionsRun;
+            Stats.FallbackBlocksExecuted += fallbackBlocksRun;
+            Stats.FallbackInstructionsExecuted += fallbackInstructionsRun;
+            Stats.StopExits += stopExits;
+            Stats.CodeModifiedExits += codeModifiedExits;
+            executedInstructions = total;
+            stopped = stoppedByStop;
+            return true;
+        }
+        finally
+        {
+            _context.Memory = previousMemory;
+            _context.HardwareInstructionCompleted = previousHardwareCallback;
+            _context.InstructionCompleted = previousSupervisorCallback;
+            _context.SupervisorPrivileged = previousPrivileged;
+        }
     }
 
     /// <summary>
@@ -761,9 +956,12 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
         IJitMemory previousMemory = _context.Memory;
         Action? previousHardwareCallback = _context.HardwareInstructionCompleted;
         Action? previousSupervisorCallback = _context.InstructionCompleted;
+        bool previousPrivileged = _context.SupervisorPrivileged;
         _context.Memory = hardwareMemory;
         _context.HardwareInstructionCompleted =
             (hardwareMemory as IHardwareJitMemory)?.HardwareInstructionCompleted;
+        _context.SupervisorPrivileged = _supervisor is not null &&
+            _supervisor.Mode != SupervisorMode.Mathematical;
         // Keep the real supervisor untouched until the shadow block commits.
         _context.InstructionCompleted = null;
         try
@@ -785,10 +983,15 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
                 Stats.Exceptions++;
                 return false;
             }
+            var outcome = (JitBlockExit)exitCode;
+            if (outcome == JitBlockExit.Aborted)
+            {
+                Stats.PrivilegedFallbacks++;
+                return false;
+            }
             int done = _context.CompletedInstructionsInBlock;
             if (done <= 0)
                 return false;
-            var outcome = (JitBlockExit)exitCode;
             if (outcome == JitBlockExit.CodeModified)
                 _cache.InvalidateRange(plan.WordStart, (int)(plan.WordEndExclusive - plan.WordStart));
             Apply(_context, processor);
@@ -813,10 +1016,97 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
             _context.Memory = previousMemory;
             _context.HardwareInstructionCompleted = previousHardwareCallback;
             _context.InstructionCompleted = previousSupervisorCallback;
+            _context.SupervisorPrivileged = previousPrivileged;
         }
     }
 
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    /// <summary>
+    /// Runs a decoded (not yet natively compiled) block over the hardware timing
+    /// adapter with the same transactional semantics as a compiled block.
+    /// </summary>
+    public bool TryExecuteHardwareFallbackBlock(
+        CpuProcessor processor,
+        JitBlockPlan plan,
+        IJitMemory hardwareMemory,
+        out int executedInstructions,
+        out JitInstruction lastInstruction,
+        out bool stopped)
+    {
+        executedInstructions = 0;
+        lastInstruction = default;
+        stopped = false;
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(hardwareMemory);
+        if (_disposed || !ReferenceEquals(processor, _processor))
+            return false;
+        SyncState(processor);
+        Capture(processor, _context);
+        IJitMemory previousMemory = _context.Memory;
+        Action? previousHardwareCallback = _context.HardwareInstructionCompleted;
+        Action? previousSupervisorCallback = _context.InstructionCompleted;
+        bool previousPrivileged = _context.SupervisorPrivileged;
+        _context.Memory = hardwareMemory;
+        _context.HardwareInstructionCompleted =
+            (hardwareMemory as IHardwareJitMemory)?.HardwareInstructionCompleted;
+        _context.SupervisorPrivileged = _supervisor is not null &&
+            _supervisor.Mode != SupervisorMode.Mathematical;
+        _context.InstructionCompleted = null;
+        try
+        {
+            int exitCode;
+            try
+            {
+                exitCode = ExecuteFallbackBlock(plan, plan.InstructionCount);
+            }
+            catch (JitInstructionMismatchException)
+            {
+                _cache.InvalidateRange(plan.WordStart, (int)(plan.WordEndExclusive - plan.WordStart));
+                Stats.Exceptions++;
+                return false;
+            }
+            catch (Exception)
+            {
+                Stats.Exceptions++;
+                return false;
+            }
+            var outcome = (JitBlockExit)exitCode;
+            if (outcome == JitBlockExit.Aborted)
+            {
+                Stats.PrivilegedFallbacks++;
+                return false;
+            }
+            int done = _context.CompletedInstructionsInBlock;
+            if (done <= 0)
+                return false;
+            if (outcome == JitBlockExit.CodeModified)
+                _cache.InvalidateRange(plan.WordStart, (int)(plan.WordEndExclusive - plan.WordStart));
+            Apply(_context, processor);
+            processor.LastStepCompleted = true;
+            _contextAuthoritative = false;
+            if (previousSupervisorCallback is not null)
+            {
+                for (int index = 0; index < done; index++)
+                    previousSupervisorCallback();
+            }
+            executedInstructions = done;
+            lastInstruction = plan.Instructions[done - 1];
+            stopped = outcome == JitBlockExit.Stopped;
+            Stats.FallbackBlocksExecuted++;
+            Stats.FallbackInstructionsExecuted += done;
+            if (outcome == JitBlockExit.Stopped) Stats.StopExits++;
+            else if (outcome == JitBlockExit.CodeModified) Stats.CodeModifiedExits++;
+            return true;
+        }
+        finally
+        {
+            _context.Memory = previousMemory;
+            _context.HardwareInstructionCompleted = previousHardwareCallback;
+            _context.InstructionCompleted = previousSupervisorCallback;
+            _context.SupervisorPrivileged = previousPrivileged;
+        }
+    }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private int ExecuteFallbackBlock(JitBlockPlan plan, int maxInstructions)
     {
         JitExecutionContext context = _context;
@@ -847,9 +1137,13 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
             uint c = context.CActive ? context.C : 0u;
             uint baseAddress = ((uint)instruction.OperandAddress + c) & 0x7FFF;
             Invoke(context, instruction.Opcode, baseAddress, instruction.Register);
+            if (context.AbortBlock)
+                return (int)JitBlockExit.Aborted;
             if (plan.NotifyInstructionCompletion)
                 JitRuntime.NotifyInstructionCompleted(context);
             context.CompletedInstructionsInBlock = index + 1;
+            if (context.BlockEnded)
+                return (int)JitBlockExit.Exited;
             if (instruction.Opcode == Opcode.Stop)
                 return (int)JitBlockExit.Stopped;
             if ((instruction.Opcode is Opcode.Atx or Opcode.Stx or Opcode.Xts or Opcode.Its or Opcode.Sti) &&
@@ -967,8 +1261,7 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
         context.K = state.K;
         context.A = state.A.Value;
         context.Y = state.Y.Value;
-        for (int index = 0; index < 16; index++)
-            context.M[index] = state.M[index];
+        state.M.AsSpan(0, context.M.Length).CopyTo(context.M);
         context.R = state.R;
         context.C = state.C;
         context.CActive = state.CActive;
@@ -996,8 +1289,7 @@ public sealed class JitProcessorHook : IGuestJitHook, IDisposable
         state.K = context.K;
         state.A = Word48.FromInt48(context.A);
         state.Y = Word48.FromInt48(context.Y);
-        for (int index = 0; index < 16; index++)
-            state.M[index] = context.M[index];
+        context.M.AsSpan().CopyTo(state.M);
         state.R = context.R;
         state.C = context.C;
         state.CActive = context.CActive;

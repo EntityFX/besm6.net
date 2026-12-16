@@ -97,6 +97,7 @@ public sealed class MramMemoryPort
     public HardwareInstant AvailableAt(uint address) => _banks.AvailableAt(address);
 
     internal HardwareInstant[] SnapshotBankAvailability() => _banks.SnapshotAvailability();
+    internal void SnapshotBankAvailability(HardwareInstant[] target) => _banks.SnapshotAvailability(target);
     internal void RestoreBankAvailability(HardwareInstant[] snapshot) => _banks.RestoreAvailability(snapshot);
 
     /// <summary>

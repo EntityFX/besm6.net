@@ -402,30 +402,67 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         public bool IsFull => Count == capacity;
         public AddressedMemoryBufferEntry At(int index) => _entries[index];
 
-        internal HardwareBufferSnapshot.BufferState CaptureHardwareState() => new()
+        internal void CaptureHardwareState(HardwareBufferSnapshot.BufferState target)
         {
-            Count = Count,
-            Entries = (AddressedMemoryBufferEntry[])_entries.Clone(),
-            Slots = (int[])_slots.Clone(),
-            Registers = (MemoryWord50[])_registers.Clone(),
-            Versions = (ulong[])_versions.Clone(),
-            Valid = (bool[])_valid.Clone(),
-            Dirty = (bool[])_dirty.Clone(),
-            Tabst = _tabst,
-            Oldest = _oldest,
-        };
+            if (target.Entries is null || target.Entries.Length != _entries.Length)
+            {
+                target.Entries = new AddressedMemoryBufferEntry[_entries.Length];
+                target.Slots = new int[_slots.Length];
+                target.Registers = new MemoryWord50[_registers.Length];
+                target.Versions = new ulong[_versions.Length];
+                target.Valid = new bool[_valid.Length];
+                target.Dirty = new bool[_dirty.Length];
+            }
+            target.Count = Count;
+            CopyFixed(_entries, target.Entries);
+            CopyFixed(_slots, target.Slots);
+            CopyFixed(_registers, target.Registers);
+            CopyFixed(_versions, target.Versions);
+            CopyFixed(_valid, target.Valid);
+            CopyFixed(_dirty, target.Dirty);
+            target.Tabst = _tabst;
+            target.Oldest = _oldest;
+        }
 
         internal void RestoreHardwareState(HardwareBufferSnapshot.BufferState state)
         {
             Count = state.Count;
-            Array.Copy(state.Entries, _entries, _entries.Length);
-            Array.Copy(state.Slots, _slots, _slots.Length);
-            Array.Copy(state.Registers, _registers, _registers.Length);
-            Array.Copy(state.Versions, _versions, _versions.Length);
-            Array.Copy(state.Valid, _valid, _valid.Length);
-            Array.Copy(state.Dirty, _dirty, _dirty.Length);
+            CopyFixed(state.Entries, _entries);
+            CopyFixed(state.Slots, _slots);
+            CopyFixed(state.Registers, _registers);
+            CopyFixed(state.Versions, _versions);
+            CopyFixed(state.Valid, _valid);
+            CopyFixed(state.Dirty, _dirty);
             _tabst = state.Tabst;
             _oldest = state.Oldest;
+        }
+
+        private static void CopyFixed<T>(T[] source, T[] target)
+        {
+            source.AsSpan().CopyTo(target);
+        }
+
+        private static void CopyFixed(bool[] source, bool[] target)
+        {
+            for (int i = 0; i < source.Length; i++) target[i] = source[i];
+        }
+
+        private void ShiftRight(int count)
+        {
+            for (int i = count - 1; i >= 0; i--)
+            {
+                _entries[i + 1] = _entries[i];
+                _slots[i + 1] = _slots[i];
+            }
+        }
+
+        private void ShiftLeft(int index, int last)
+        {
+            for (int i = index; i < last; i++)
+            {
+                _entries[i] = _entries[i + 1];
+                _slots[i] = _slots[i + 1];
+            }
         }
 
         public int PendingWriteCount
@@ -479,8 +516,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         {
             int slot = index < 0 ? FreeSlot() : _slots[index];
             int shifted = index < 0 ? Math.Min(Count, capacity - 1) : index;
-            Array.Copy(_entries, 0, _entries, 1, shifted);
-            Array.Copy(_slots, 0, _slots, 1, shifted);
+            ShiftRight(shifted);
             _entries[0] = entry;
             _slots[0] = slot;
             _registers[slot] = entry.Word;
@@ -496,8 +532,8 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         public void RemoveAt(int index)
         {
             int slot = _slots[index];
-            Array.Copy(_entries, index + 1, _entries, index, Count - index - 1);
-            Array.Copy(_slots, index + 1, _slots, index, Count - index - 1);
+            int last = Count - 1;
+            ShiftLeft(index, last);
             _entries[--Count] = default;
             _valid[slot] = false;
             _dirty[slot] = false;
@@ -647,8 +683,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         private void InsertFront(int slot, AddressedMemoryBufferEntry entry)
         {
             int shifted = Math.Min(Count, capacity - 1);
-            Array.Copy(_entries, 0, _entries, 1, shifted);
-            Array.Copy(_slots, 0, _slots, 1, shifted);
+            ShiftRight(shifted);
             _entries[0] = entry;
             _slots[0] = slot;
             _registers[slot] = entry.Word;
@@ -676,8 +711,7 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
             int last = Count - 1;
             if (index == last) return;
             var entry = _entries[index];
-            Array.Copy(_entries, index + 1, _entries, index, last - index);
-            Array.Copy(_slots, index + 1, _slots, index, last - index);
+            ShiftLeft(index, last);
             _entries[last] = entry;
             _slots[last] = slot;
         }

@@ -9,13 +9,15 @@ using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Execution;
 using Besm6.Runtime.Loading;
 using Besm6.Runtime.Machine;
+using Besm6.Jit.Contracts;
+using Besm6.Jit.Emit;
 
 Console.OutputEncoding = new UTF8Encoding(false);
 
 string deck = Path.GetFullPath(Path.Combine("examples", "whetstone-longbottom-forex.dub"));
 string? outputPath = null;
 bool jit = false;
-int threshold = 8192;
+int threshold = 1024;
 int maxBlockInstructions = 64;
 long limit = 0;
 string speedName = "max";
@@ -255,6 +257,7 @@ static object JitReport(JitProcessorHook hook, long instructions) => new
     codeModifiedExits = hook.Stats.CodeModifiedExits,
     stopExits = hook.Stats.StopExits,
     watchAborts = hook.Stats.WatchAborts,
+    privilegedFallbacks = hook.Stats.PrivilegedFallbacks,
     exceptions = hook.Stats.Exceptions,
     cacheEntries = hook.CacheEntryCount,
     lookups = hook.CacheStats.Lookups,

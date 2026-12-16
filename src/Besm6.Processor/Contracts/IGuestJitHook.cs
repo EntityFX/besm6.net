@@ -1,6 +1,6 @@
 using CpuProcessor = Besm6.Processor.Cpu.Processor;
 
-namespace Besm6.Processor.Execution;
+namespace Besm6.Processor.Contracts;
 
 /// <summary>
 /// Opt-in external guest-JIT hook for the unobserved functional execution fast path.
