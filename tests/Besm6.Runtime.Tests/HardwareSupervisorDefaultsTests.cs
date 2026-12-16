@@ -1,7 +1,12 @@
 using System.Globalization;
 using Besm6.Architecture.Isa;
+using Besm6.Architecture.Memory;
+using Besm6.Architecture.Numerics;
+using Besm6.Architecture.State;
+using Besm6.Processor.Memory;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
+using Besm6.Runtime.Machine;
 using Besm6.Runtime.Profiling;
 using Besm6.Runtime.Timing.Specifications;
 
@@ -84,5 +89,31 @@ public sealed class HardwareSupervisorDefaultsTests
         Assert.AreEqual(5830UL, hardware.Execution.ArithmeticDuration(Opcode.Aux).Nanoseconds);
         Assert.AreEqual(275UL, hardware.Execution.ArithmeticDuration(Opcode.Aex).Nanoseconds);
         Assert.AreEqual(770UL, hardware.Execution.ControlDuration((Opcode)0x38).Nanoseconds);
+    }
+
+    [TestMethod]
+    public void PassportTightLoopMatchesHistoricalOneMillionShortCommandsPerSecond()
+    {
+        // Historical passport: ~1 million one-address commands per second
+        // (1976 book §1; TO-I §2.6). The loop is the same xta/uj loop as
+        // tools/ModeBenchmark: 20,000 commands consume 20,000,000 ns plus
+        // 1,770 ns of cold-start edge = 0.9999115 M instructions/s.
+        var job = HardwareSupervisorDefaults.Create(ExecutionSpeed.Max, 20_000, "dubna128k");
+        var machine = job.CreateMachine(MachineExecutionModel.Hardware);
+        machine.Cpu.Supervisor!.Status = new ControlUnitStatus(
+            ControlUnitFlags.AssignmentBlocked | ControlUnitFlags.ProtectionBlocked |
+            ControlUnitFlags.ExternalInterruptsBlocked);
+        static Word48 Asm(string text) => new((ulong)new Besm6.Assembler.Detection.AutoDetectingAssembler().AssembleWord(text));
+        void Write(uint address, Word48 word) =>
+            machine.MappedMemory!.PhysicalMemory.WriteRaw(address, MemoryWord50.Form(word, false, false));
+        Write(512, Asm("xta 1010, uj 1000"));
+        Write(513, Asm("uj 1000, uj 1000"));
+        machine.MappedMemory!.PhysicalMemory.WriteRaw(520, MemoryWord50.Form(Word48.FromDouble(1), true, true));
+        machine.Cpu.StartAt(512);
+        _ = machine.RunInstructions(20_000, ExecutionSpeed.Max, true);
+        ulong nanoseconds = machine.HardwareTimeline.Now.Nanoseconds;
+        Assert.AreEqual(20_001_770UL, nanoseconds);
+        double mips = 20_000.0 / (nanoseconds / 1e9) / 1e6;
+        Assert.AreEqual(0.9999115, mips, 0.000001);
     }
 }

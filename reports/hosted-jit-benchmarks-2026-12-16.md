@@ -1,0 +1,93 @@
+# Бенчмарки с учётом JIT (2026-12-16)
+
+Дата: 2026-12-16  
+Репозиторий: `C:\projects\besm6.net` (после исправления таймингов `6f4be71`).  
+Инструмент: `tools/WhetstoneJitProbe`, `threshold=1024`, `max-block=64`,
+`--machine-model dubna` для hosted-режимов, `--machine-model hardware` для
+native OS Dubna Hardware. Колоды — штатные `examples/*-forex.dub` (для частей
+2/3 заменено `data kpart/1/` на нужную часть). JIT включается только флагом
+`--jit`; при отсутствии флага `Processor.GuestJitHook == null`.
+
+## 1. Hosted Dubna, `max`: один и тот же гостевой результат, разное время хоста
+
+Для `max` JIT не меняет гостевые секунды/рейтинги (в таблице один общий
+результат), но меняет время хоста:
+
+| Бенчмарк | Гостевой результат | Wall ref / JIT, с | CPU ref / JIT, с | Ускорение CPU | JIT share |
+|---|---:|---:|---:|---:|---:|
+| Whetstone | 17.9660 с; 4.452855 MWIPS; 1.254043 MFLOPS | 9.625 / 3.072 | 9.688 / 3.359 | 2.88× | 89.2% |
+| Dhrystone 2.1 (5000) | 1.0600 с; 2.684679 DMIPS | 2.265 / 2.063 | 2.359 / 2.141 | 1.10× | 44.2% |
+| MemSpeed copy (1) | 3.2800 с; 14.985366 MB/s | 2.025 / 0.960 | 2.125 / 1.078 | 1.97× | 88.0% |
+| MemSpeed add (2) | 4.1000 с; 17.982439 MB/s | 3.252 / 1.057 | 3.297 / 1.219 | 2.71× | 89.4% |
+| MemSpeed multiply-add (3) | 6.9800 с; 10.562751 MB/s | 2.802 / 1.039 | 2.875 / 1.172 | 2.45× | 90.4% |
+| MP-MFLOPS 2 ops (1) | 0.4400 с; 1.227273 MFLOPS | 0.921 / 0.727 | 1.000 / 0.750 | 1.33× | 55.1% |
+| MP-MFLOPS 8 ops (2) | 1.1400 с; 1.894737 MFLOPS | 1.118 / 0.928 | 1.219 / 0.953 | 1.28× | 64.4% |
+| MP-MFLOPS 32 ops (3) | 3.9400 с; 2.192893 MFLOPS | 2.219 / 1.193 | 2.313 / 1.375 | 1.68× | 73.5% |
+
+Инструкций во всех запусках `max` ref/JIT одинаково от 6 893 149 до
+105 244 042 (различаются только несколько счётчиков из-за отладочного
+FOREX-окружения, не влияя на результат); `memorySha256` и листинг совпадают.
+
+## 2. Hosted Dubna, `virtual`: гостевой рейтинг считается по часам хоста
+
+В `virtual` гостевой `CTIME` намеренно читает host elapsed, поэтому JIT
+ускоряет и рейтинг. Абсолютные значения зависят от хоста и кванта 20 мс
+(особенно MP-MFLOPS 2 ops: 40 мс — два кванта).
+
+| Бенчмарк | Ref: время, с / рейтинг | JIT: время, с / рейтинг | Wall ref / JIT, с | JIT share |
+|---|---:|---:|---:|---:|
+| Whetstone | 7.9200 / 10.101010 MWIPS | 2.2480 / 35.587189 MWIPS | 9.494 / 4.074 | 89.2% |
+| Dhrystone 2.1 | 0.5800 / 4.906482 DMIPS | 0.4800 / 5.928666 DMIPS | 2.525 / 2.069 | 44.2% |
+| MemSpeed copy (1) | 1.5600 / 31.507692 MB/s | 0.2800 / 175.542857 MB/s | 2.399 / 0.961 | 88.0% |
+| MemSpeed add (2) | 1.6800 / 43.885714 MB/s | 0.3200 / 230.400000 MB/s | 2.523 / 0.965 | 89.4% |
+| MemSpeed multiply-add (3) | 2.1000 / 35.108571 MB/s | 0.5600 / 131.657143 MB/s | 3.016 / 1.325 | 90.4% |
+| MP-MFLOPS 2 ops (1) | 0.1200 / 4.500000 MFLOPS | 0.0400 / 13.500000 MFLOPS | 1.010 / 0.751 | 55.1% |
+| MP-MFLOPS 8 ops (2) | 0.3600 / 6.000000 MFLOPS | 0.1800 / 12.000000 MFLOPS | 1.295 / 1.212 | 64.4% |
+| MP-MFLOPS 32 ops (3) | 1.1600 / 7.448276 MFLOPS | 0.5200 / 16.615385 MFLOPS | 1.970 / 1.211 | 73.5% |
+
+MFLOPS Whetstone `virtual`: ref 3.311550, JIT 9.621966.
+
+## 3. Hosted Dubna, `original`: JIT сейчас не исполняет блоки
+
+При `--speed original` `HostedOriginalTiming` подписывается на
+`TraceInstruction`/`InstructionExecuted`, поэтому hook не получает быстрый
+путь: `jitInstructionsExecuted = 0`, `jitInstructionShare = 0`, время хоста и
+гостевые результаты совпадают с интерпретатором (плюс pacing):
+
+| Бенчмарк | Guest CPU seconds | Рейтинг original |
+|---|---:|---:|
+| Whetstone | 98.8500 | 0.809307 MWIPS (0.389304 MFLOPS) |
+| Dhrystone 2.1 | 4.3600 | 0.652697 DMIPS |
+| MemSpeed copy (1) | 8.6800 | 5.662673 MB/s |
+| MemSpeed add (2) | 16.7400 | 4.404301 MB/s |
+| MemSpeed multiply-add (3) | 17.6400 | 4.179592 MB/s |
+| MP-MFLOPS 2 ops (1) | 1.1000 | 0.490909 MFLOPS |
+| MP-MFLOPS 8 ops (2) | 3.3400 | 0.646707 MFLOPS |
+| MP-MFLOPS 32 ops (3) | 13.5400 | 0.638109 MFLOPS |
+
+Wall ref/JIT для `original` практически одинаков (например, Whetstone
+106.66/106.67 с, MemSpeed copy 11.47/11.47 с); JIT-хук в этом режиме является
+no-op/fallback, а не ускорением.
+
+## 4. Native OS Dubna Hardware: JIT даёт точное совпадение с эталоном
+
+Для native Hardware уже измерены JIT/ref пары (полные данные —
+`reports/whetstone-hardware-os-evidence-2026-12-16.md` §2.4 и
+`reports/hardware-os-benchmarks-2026-12-16.md`): Whetstone, Dhrystone,
+MP-MFLOPS part 1, MemSpeed part 1. Во всех парах совпадают `instructions`,
+`hardwareNanoseconds`, `memorySha256`, листинг, контрольные значения и
+финальное состояние; JIT меняет только wall/CPU хоста (ускорение CPU
+3.7–6.1× при JIT share 76–89%, JIT share Whetstone 82.25%). Части 2/3
+MP-MFLOPS/MemSpeed в native Hardware не запускались.
+
+## 5. Ограничения
+
+- Hosted `max` использует legacy-модель тактов (`Besm6Timing`), hosted
+  `original` — статистическую книжную модель, native Hardware — независимую
+  аппаратную шкалу 110 нс; это разные временные базы, их рейтинги нельзя
+  смешивать как одну «скорость БЭСМ-6».
+- `virtual` зависит от хоста и кванта таймера; сравнение ref/JIT в этой таблице
+  сделано на одном хосте и одном запуске, а не как медиана.
+- JIT share 44–55% на Dhrystone/MP-MFLOPS 2 ops означает, что заметная часть
+  коротких вычислений приходится на fallback/неподдерживаемые участки и
+  накладные расходы компиляции/вызовов hook, поэтому ускорение там меньше.
