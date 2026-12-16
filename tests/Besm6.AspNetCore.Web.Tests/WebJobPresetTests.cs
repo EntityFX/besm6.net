@@ -124,6 +124,115 @@ public sealed class WebJobPresetTests
     }
 
     [TestMethod]
+    public async Task NativeOsCardDeckReplacesBundledCardMediaAndResolvesColdBootModel()
+    {
+        var catalog = new ExampleCatalog();
+        Assert.IsTrue(catalog.TryGetPath("machines/native-dubna-card.json", out string example));
+        string session = Path.Combine(Path.GetTempPath(), "besm6-web-deck", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(session);
+        try
+        {
+            byte[] staged = await WebExampleAssets.StageAsync(
+                await File.ReadAllBytesAsync(example), example, catalog.Root, session);
+            byte[] deck = Encoding.UTF8.GetBytes("*NAME USER\n*FORTRAN\n      STOP\n      END\n*EXECUTE\n*END FILE\n");
+            byte[] merged = await WebExampleAssets.AttachCardDeckAsync(staged, deck, session);
+            using var document = JsonDocument.Parse(merged);
+            Assert.AreEqual("dubna", document.RootElement.GetProperty("nativeOs").GetString());
+            var media = document.RootElement.GetProperty("devices").GetProperty("media")
+                .EnumerateArray().Select(entry => entry.Clone()).ToArray();
+            var cards = media.Where(entry => entry.GetProperty("kind").GetString() == "card").ToArray();
+            Assert.AreEqual(1, cards.Length);
+            Assert.AreEqual("card-deck-hello", cards[0].GetProperty("role").GetString());
+            string stagedDeck = cards[0].GetProperty("file").GetString()!;
+            StringAssert.StartsWith(stagedDeck, "media-");
+            CollectionAssert.AreEqual(deck, await File.ReadAllBytesAsync(Path.Combine(session, stagedDeck)));
+            Assert.AreEqual("", cards[0].GetProperty("sha256").GetString());
+            Assert.AreEqual(1, media.Count(entry => entry.GetProperty("role").GetString() == "dd-drum0"));
+
+            byte[] secondDeck = Encoding.UTF8.GetBytes("*NAME SECOND\n*FORTRAN\n      STOP\n      END\n*EXECUTE\n*END FILE\n");
+            byte[] mergedTwice = await WebExampleAssets.AttachCardDeckAsync(merged, secondDeck, session);
+            using var second = JsonDocument.Parse(mergedTwice);
+            var secondCards = second.RootElement.GetProperty("devices").GetProperty("media").EnumerateArray()
+                .Where(entry => entry.GetProperty("kind").GetString() == "card").ToArray();
+            Assert.AreEqual(1, secondCards.Length);
+            CollectionAssert.AreEqual(secondDeck, await File.ReadAllBytesAsync(
+                Path.Combine(session, secondCards[0].GetProperty("file").GetString()!)));
+
+            var job = WebJobPreset.Resolve(mergedTwice, true, catalog);
+            Assert.AreEqual("json", job.Options.Format);
+            Assert.AreEqual("os-boot", job.Options.MachineModel);
+            CollectionAssert.AreEqual(mergedTwice, job.Content);
+        }
+        finally { Directory.Delete(session, recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task NativeOsCardDeckCanBeAttachedToMediaOnlyDubnaConfiguration()
+    {
+        var catalog = new ExampleCatalog();
+        Assert.IsTrue(catalog.TryGetPath("machines/native-dubna-media.json", out string example));
+        string session = Path.Combine(Path.GetTempPath(), "besm6-web-deck2", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(session);
+        try
+        {
+            byte[] staged = await WebExampleAssets.StageAsync(
+                await File.ReadAllBytesAsync(example), example, catalog.Root, session);
+            byte[] deck = Encoding.UTF8.GetBytes("*NAME USER\n*FORTRAN\n      STOP\n      END\n*EXECUTE\n*END FILE\n");
+            byte[] merged = await WebExampleAssets.AttachCardDeckAsync(staged, deck, session);
+            using var document = JsonDocument.Parse(merged);
+            var card = document.RootElement.GetProperty("devices").GetProperty("media").EnumerateArray()
+                .Single(entry => entry.GetProperty("kind").GetString() == "card");
+            Assert.AreEqual("job-card", card.GetProperty("role").GetString());
+            Assert.AreEqual(0, card.GetProperty("unit").GetInt32());
+            Assert.AreEqual(true, card.GetProperty("readOnly").GetBoolean());
+            CollectionAssert.AreEqual(deck, await File.ReadAllBytesAsync(
+                Path.Combine(session, card.GetProperty("file").GetString()!)));
+        }
+        finally { Directory.Delete(session, recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task DispakExampleStagesBootImageAndConfiguredMediaAndRejectsCardDeck()
+    {
+        var catalog = new ExampleCatalog();
+        Assert.IsTrue(catalog.TryGetPath("machines/native-dispak.json", out string example));
+        string root = Path.Combine(Path.GetTempPath(), "besm6-web-dispak-" + Guid.NewGuid().ToString("N"));
+        string session = Path.Combine(root, "session");
+        string mediaRoot = Path.Combine(root, "images");
+        Directory.CreateDirectory(session);
+        Directory.CreateDirectory(mediaRoot);
+        try
+        {
+            byte[] original = await File.ReadAllBytesAsync(example);
+            using var originalDoc = JsonDocument.Parse(original);
+            foreach (var entry in originalDoc.RootElement.GetProperty("devices").GetProperty("media").EnumerateArray())
+            {
+                string basename = Path.GetFileName(entry.GetProperty("file").GetString()!);
+                await File.WriteAllBytesAsync(Path.Combine(mediaRoot, basename),
+                    Encoding.UTF8.GetBytes("image:" + basename));
+            }
+            byte[] staged = await WebExampleAssets.StageAsync(original, example, catalog.Root, session, mediaRoot);
+            using var document = JsonDocument.Parse(staged);
+            string bootFile = document.RootElement.GetProperty("bootImage").GetProperty("file").GetString()!;
+            StringAssert.StartsWith(bootFile, "media-");
+            Assert.AreEqual(await File.ReadAllTextAsync(Path.Combine(catalog.Root, "boot", "boot_dispak.b6")),
+                await File.ReadAllTextAsync(Path.Combine(session, bootFile)));
+            foreach (var entry in document.RootElement.GetProperty("devices").GetProperty("media").EnumerateArray())
+            {
+                string stagedFile = entry.GetProperty("file").GetString()!;
+                StringAssert.StartsWith(stagedFile, "media-");
+                Assert.IsTrue(File.Exists(Path.Combine(session, stagedFile)));
+            }
+            byte[] media = File.ReadAllBytes(Path.Combine(session,
+                document.RootElement.GetProperty("devices").GetProperty("media")[0].GetProperty("file").GetString()!));
+            Assert.AreEqual("image:sbor2048.bin", Encoding.UTF8.GetString(media));
+            Assert.Throws<ArgumentException>(() =>
+                WebExampleAssets.AttachCardDeckAsync(staged, Encoding.UTF8.GetBytes("deck"), session).GetAwaiter().GetResult());
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [TestMethod]
     public async Task BundledExampleMediaInsideExamplesRootIsStagedForSession()
     {
         var catalog = new ExampleCatalog();

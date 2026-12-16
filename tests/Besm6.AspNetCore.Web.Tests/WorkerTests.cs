@@ -91,6 +91,31 @@ public sealed class WorkerTests
     }
 
     [TestMethod]
+    public async Task NativeOsColdBootAcceptsUploadedDubAsCardDeck()
+    {
+        string machine = "{\"executionModel\":\"functional\",\"nativeOs\":\"dubna\"," +
+            "\"drum25\":false,\"memoryConfiguration\":\"dubna128k\",\"entryAddress\":512," +
+            "\"controlFlags\":1027,\"instructionLimit\":0,\"memoryWords\":[],\"devices\":{\"media\":[]}}";
+        string deck = "*NAME TEST\n*FORTRAN\n      STOP\n      END\n*EXECUTE\n*END FILE\n";
+        await using var f = new Fixture();
+        await f.StartAsync(machine);
+        await File.WriteAllTextAsync(Path.Combine(f.DirectoryPath, "machine.json"), machine);
+        await File.WriteAllTextAsync(Path.Combine(f.DirectoryPath, "job.dub"), deck);
+        await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
+            "full", MachineModel: "os-boot", InstructionLimit: 1));
+        await f.UntilAsync("completed");
+        await f.Host.SendAsync(new WorkerCommand("snapshot"));
+        var state = Fixture.Data(await f.UntilAsync("machineRegisters"));
+        Assert.AreEqual("Functional", state.GetProperty("executionModel").GetString());
+        using var merged = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(f.DirectoryPath, "job.dub")));
+        var card = merged.RootElement.GetProperty("devices").GetProperty("media").EnumerateArray()
+            .Single(entry => entry.GetProperty("kind").GetString() == "card");
+        string staged = card.GetProperty("file").GetString()!;
+        StringAssert.StartsWith(staged, "media-");
+        Assert.AreEqual(deck, await File.ReadAllTextAsync(Path.Combine(f.DirectoryPath, staged)));
+    }
+
+    [TestMethod]
     [DataRow("buffered")]
     [DataRow("supervisor-functional")]
     public async Task JitFullRunIsAcceptedForBufferedAndSupervisorFunctional(string model)

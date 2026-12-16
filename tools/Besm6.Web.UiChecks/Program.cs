@@ -1476,23 +1476,16 @@ await Check("json-machine-examples", async (page, _) =>
 });
 await Check("supervisor-hardware-dub-selection", async (page, _) =>
 {
-    await Upload(page);
-    await page.SelectOptionAsync("#machineModel", "supervisor-hardware");
-    if (await page.Locator("#fileName").InnerTextAsync() != "smoke.dub") throw new Exception("Changing model replaced the uploaded .dub");
     await page.ClickAsync("#examplesTab");
     await page.WaitForFunctionAsync("document.querySelector('#exampleSelect option[value=\"fortran.dub\"]')");
     await page.SelectOptionAsync("#exampleSelect", "fortran.dub");
     await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='fortran.dub' && !document.getElementById('run').disabled");
+    await page.SelectOptionAsync("#machineModel", "supervisor-hardware");
+    if (await page.Locator("#fileName").InnerTextAsync() != "fortran.dub") throw new Exception("Changing model replaced the selected .dub");
     if (await page.Locator("#machineModel").InputValueAsync() != "supervisor-hardware") throw new Exception("Selecting .dub silently changed the model");
-    await page.ClickAsync("#exampleRun");
-    await page.WaitForFunctionAsync("document.getElementById('error').textContent.includes('Supervisor — functional')");
-    if (await page.Locator("#machineModel").InputValueAsync() != "supervisor-hardware" || await page.Locator("#status").InnerTextAsync() != "Idle")
-        throw new Exception("Unsupported hardware .dub started or changed the model");
-    await page.ClickAsync("#editorTab");
-    if (!(await page.Locator("#sourceText").InputValueAsync()).Contains("Hello, World!")) throw new Exception("Selected .dub is not available in the editor");
     await page.SelectOptionAsync("#machineModel", "supervisor-functional");
     await page.ClickAsync("#run"); await Status(page, "Completed");
-    if (!(await GuestOutput(page)).Contains("HELLO, WORLD!", StringComparison.OrdinalIgnoreCase)) throw new Exception("The same selected .dub did not run after explicit model selection");
+    if (!(await GuestOutput(page)).Contains("HELLO, WORLD!", StringComparison.OrdinalIgnoreCase)) throw new Exception("The same selected .dub did not run in Supervisor functional");
 });
 await Check("supervisor-hosted-simple", async (page, _) =>
 {
@@ -1552,6 +1545,80 @@ await Check("examples-browser", async (page, _) =>
     var invalid=await page.APIRequest.GetAsync(root+"/api/examples/source?id="+Uri.EscapeDataString("../besm6.json"));
     if (invalid.Status!=404) throw new Exception("Example endpoint accepts a path outside the catalog");
 });
+await Check("profiles-modes-and-example-dub", async (page, _) =>
+{
+    await page.SelectOptionAsync("#machineModel", "supervisor-functional");
+    if (await page.Locator("#machineModel").InputValueAsync() != "supervisor-functional") throw new Exception("Supervisor functional mode was not selected");
+    await page.ClickAsync("#examplesTab");
+    await page.WaitForFunctionAsync("document.querySelector('#exampleSelect option[value=\"fortran.dub\"]')");
+    await page.SelectOptionAsync("#exampleSelect", "fortran.dub");
+    await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='fortran.dub'");
+    int completed = await page.EvaluateAsync<int>("window.__events.filter(e=>e.type==='completed').length");
+    await page.ClickAsync("#exampleRun");
+    await page.WaitForFunctionAsync("n=>window.__events.filter(e=>e.type==='completed').length>n", completed);
+    await Status(page, "Completed");
+    if (await page.Locator("#machineModel").InputValueAsync() != "supervisor-functional") throw new Exception("Example changed Supervisor functional mode");
+    if (!(await GuestOutput(page)).Contains("HELLO, WORLD!", StringComparison.OrdinalIgnoreCase)) throw new Exception("Supervisor functional example did not run");
+
+    await page.SelectOptionAsync("#machineModel", "supervisor-hardware");
+    if (await page.Locator("#machineModel").InputValueAsync() != "supervisor-hardware") throw new Exception("Supervisor hardware mode was not selected");
+
+    await page.SelectOptionAsync("#machineModel", "os-dubna-card");
+    await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='os-dubna-card' && document.getElementById('fileName').textContent==='machines/native-dubna-card.json'");
+    await page.SelectOptionAsync("#exampleSelect", "decks/hello.dub");
+    await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='decks/hello.dub' && document.getElementById('machineModel').value==='os-dubna-card'");
+    string id = await page.EvaluateAsync<string>("window.__sessionId");
+    string session = Path.Combine(Path.GetTempPath(), "besm6-web", id);
+    using (var merged = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(session, "job.dub"))))
+    {
+        if (merged.RootElement.GetProperty("nativeOs").GetString() != "dubna") throw new Exception("Native OS .dub did not merge into a Dubna machine config");
+        var card = merged.RootElement.GetProperty("devices").GetProperty("media").EnumerateArray()
+            .Single(entry => entry.GetProperty("kind").GetString() == "card");
+        string staged = card.GetProperty("file").GetString()!;
+        if (!File.Exists(Path.Combine(session, staged))) throw new Exception("Native OS card deck was not staged");
+        if (!(await File.ReadAllTextAsync(Path.Combine(session, staged))).Contains("*NAME HELLO", StringComparison.Ordinal)) throw new Exception("Native OS card deck content differs");
+    }
+    if (!string.IsNullOrWhiteSpace(await page.Locator("#error").TextContentAsync())) throw new Exception("Native OS .dub example load reported an error");
+
+    await page.SelectOptionAsync("#machineModel", "dispak");
+    await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='dispak' && document.getElementById('fileName').textContent==='machines/native-dispak.json'");
+    if (!string.IsNullOrWhiteSpace(await page.Locator("#error").TextContentAsync())) throw new Exception("DISPAK profile load reported an error");
+});
+
+await Check("os-profiles-live", async (page, _) =>
+{
+    if (Environment.GetEnvironmentVariable("BESM6_TEST_OS_PROFILES") != "1") return;
+    page.SetDefaultTimeout(180000);
+    async Task<int> CompletedCount() => await page.EvaluateAsync<int>("window.__events.filter(e=>e.type==='completed').length");
+    await page.SelectOptionAsync("#machineModel", "os-dubna");
+    await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='os-dubna' && document.getElementById('fileName').textContent==='machines/native-dubna-media.json'");
+    int completed = await CompletedCount();
+    await page.ClickAsync("#run");
+    await page.WaitForFunctionAsync("n=>window.__events.filter(e=>e.type==='completed').length>n", completed);
+    await Status(page, "Completed");
+    if (!(await page.Locator("#terminalOutput").TextContentAsync() ?? "").Contains("ПЛАНИРОВЩИК")) throw new Exception("OS Dubna profile did not reach planner");
+
+    await page.SelectOptionAsync("#machineModel", "os-dubna-card");
+    await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='os-dubna-card' && document.getElementById('fileName').textContent==='machines/native-dubna-card.json'");
+    await page.ClickAsync("#examplesTab");
+    await page.WaitForFunctionAsync("document.querySelector('#exampleSelect option[value=\"decks/hello.dub\"]')");
+    await page.SelectOptionAsync("#exampleSelect", "decks/hello.dub");
+    await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='decks/hello.dub' && document.getElementById('machineModel').value==='os-dubna-card'");
+    completed = await CompletedCount();
+    await page.ClickAsync("#exampleRun");
+    await page.WaitForFunctionAsync("n=>window.__events.filter(e=>e.type==='completed').length>n", completed);
+    await Status(page, "Completed");
+    if (!(await GuestOutput(page)).Contains("HELLO", StringComparison.OrdinalIgnoreCase)) throw new Exception("OS Dubna card-job profile produced no hello listing");
+
+    await page.SelectOptionAsync("#machineModel", "dispak");
+    await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='dispak' && document.getElementById('fileName').textContent==='machines/native-dispak.json'");
+    completed = await CompletedCount();
+    await page.ClickAsync("#run");
+    await page.WaitForFunctionAsync("n=>window.__events.filter(e=>e.type==='completed').length>n", completed);
+    await Status(page, "Completed");
+    if (!(await page.Locator("#terminalOutput").TextContentAsync() ?? "").Contains("CM1")) throw new Exception("DISPAK profile did not reach ready marker");
+});
+
 await Check("source-editor", async (page, _) =>
 {
     await page.ClickAsync("#examplesTab");
@@ -1698,7 +1765,7 @@ await Check("machine-models-and-registers", async (page, _) =>
     await page.ClickAsync("#sourceLoad");
     await page.SelectOptionAsync("#machineModel","supervisor-hardware"); await page.CheckAsync("input[value=full]");
     await page.ClickAsync("#run"); await Status(page,"Completed");
-    await page.WaitForFunctionAsync("document.getElementById('machineStateInfo').textContent.includes('Hardware') && document.getElementById('machineRegisters').textContent.includes('БРЧ[3]') && document.getElementById('machineRegisters').textContent.includes('M20 ') && document.getElementById('machineRegisters').textContent.includes('M37 ')");
+    await page.WaitForFunctionAsync("document.getElementById('machineStateInfo').textContent.includes('Hardware') && document.getElementById('machineRegisters').textContent.includes('БРЧ[3]') && document.getElementById('machineRegisters').textContent.includes('M17 ') && document.getElementById('machineRegisters').textContent.includes('M23 ')");
     await page.Locator("#extendedState").ScrollIntoViewIfNeededAsync();
     await page.ScreenshotAsync(new(){Path=Path.Combine(output,"machine-registers.png"),FullPage=true});
 });
@@ -1706,15 +1773,15 @@ await Check("machine-format-selection", async (page, _) =>
 {
     await page.SelectOptionAsync("#machineModel", "supervisor-hardware");
     await Upload(page);
-    if (await page.Locator("#machineModel").InputValueAsync() != "dubna") throw new Exception("DUB upload retained supervisor");
+    if (await page.Locator("#machineModel").InputValueAsync() != "supervisor-hardware") throw new Exception("DUB upload changed the selected mode");
     await page.SelectOptionAsync("#machineModel", "supervisor-functional");
-    await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='machines/supervisor-functional.json' && !document.getElementById('run').disabled");
+    if (await page.Locator("#machineModel").InputValueAsync() != "supervisor-functional") throw new Exception("Mode selection failed");
     await page.ClickAsync("#run");
     await Status(page,"Completed");
     await page.ClickAsync("#editorTab");
     await page.FillAsync("#sourceText", tiny);
     await page.CheckAsync("input[value=full]"); await page.ClickAsync("#sourceRun"); await Status(page,"Completed");
-    if (await page.Locator("#machineModel").InputValueAsync() != "dubna") throw new Exception("DUB text retained supervisor");
+    if (await page.Locator("#machineModel").InputValueAsync() != "supervisor-functional") throw new Exception("DUB text changed the selected mode");
     await page.ClickAsync("#machineTemplate");
     await page.WaitForFunctionAsync("document.getElementById('sourceText').value.includes('memoryWords')");
     await page.SelectOptionAsync("#machineModel", "dubna");
@@ -1725,6 +1792,11 @@ await Check("machine-format-selection", async (page, _) =>
 await Check("supervisor-default-template", async (page, _) =>
 {
     await page.SelectOptionAsync("#machineModel","supervisor-hardware");
+    if (!await page.Locator("#run").IsDisabledAsync()) throw new Exception("Mode selection should not inject a machine JSON job");
+    if (!(await page.Locator("#fileName").InnerTextAsync()).Contains("No file selected")) throw new Exception("Mode selection replaced the empty job slot");
+    await page.ClickAsync("#examplesTab");
+    await page.WaitForFunctionAsync("document.querySelector('#exampleSelect option[value=\"machines/supervisor-hardware.json\"]')");
+    await page.SelectOptionAsync("#exampleSelect","machines/supervisor-hardware.json");
     await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='machines/supervisor-hardware.json' && !document.getElementById('run').disabled");
     if(!await page.Locator("input[value=full]").IsCheckedAsync()) throw new Exception("Default supervisor should be ready for full execution");
     await page.ClickAsync("#run"); await Status(page,"Completed");

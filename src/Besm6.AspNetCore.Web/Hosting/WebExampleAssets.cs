@@ -1,17 +1,20 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Besm6.Runtime.Loading;
 
 namespace Besm6.AspNetCore.Web.Hosting;
 
 /// <summary>
-/// Stage media files that live inside the bundled examples tree into the
-/// session directory as ordinary uploaded media. Files outside that tree
-/// (such as OS images) keep their existing basename discovery behavior.
+/// Stage media files referenced by bundled example configurations into the
+/// session directory as ordinary uploaded media. Files inside the examples tree
+/// and trusted DISPAK example media are copied; OS Dubna images outside that
+/// tree keep their existing basename discovery behavior.
 /// </summary>
 public static class WebExampleAssets
 {
-    public static async Task<byte[]> StageAsync(byte[] content, string examplePath, string examplesRoot, string sessionDirectory)
+    public static async Task<byte[]> StageAsync(byte[] content, string examplePath, string examplesRoot,
+        string sessionDirectory, string? dispakMediaDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(examplePath);
@@ -26,33 +29,163 @@ public static class WebExampleAssets
         JsonNode? rootNode;
         try { rootNode = JsonNode.Parse(text); }
         catch (JsonException) { return content; }
-        if (rootNode is not JsonObject document ||
-            document["devices"] is not JsonObject devices ||
-            devices["media"] is not JsonArray media)
-            return content;
+        if (rootNode is not JsonObject document) return content;
 
-        // Existing session media are already legal and must not be copied twice.
+        bool dispak = ReadString(document["nativeOs"])?.Trim().ToLowerInvariant() is "dispak" or "os-dispak";
         var staged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool changed = false;
-        foreach (JsonNode? node in media)
+
+        async Task<string> StageFileAsync(string fullPath)
         {
-            if (node is not JsonObject entry || entry["file"] is not JsonValue fileNode ||
-                !fileNode.TryGetValue(out string? file) || string.IsNullOrWhiteSpace(file))
-                continue;
-            // Allow relative paths such as ../decks/hello.dub, but only when
-            // the resolved file remains inside the bundled examples directory.
-            string full = Path.GetFullPath(file, exampleDirectory);
-            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) continue;
-            if (staged.TryGetValue(full, out string? name) is false)
-            {
-                name = "media-" + Guid.NewGuid().ToString("N") + ".bin";
-                await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, name), await File.ReadAllBytesAsync(full));
-                staged[full] = name;
-            }
-            entry["file"] = name;
-            changed = true;
+            if (staged.TryGetValue(fullPath, out string? existing)) return existing;
+            string name = "media-" + Guid.NewGuid().ToString("N") + ".bin";
+            await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, name), await File.ReadAllBytesAsync(fullPath));
+            staged[fullPath] = name;
+            return name;
         }
+
+        string? ResolveMediaFile(string file)
+        {
+            string resolved = Path.GetFullPath(file, exampleDirectory);
+            bool insideExamples = resolved.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+            if (File.Exists(resolved))
+                return insideExamples || dispak ? resolved : null;
+            if (!dispak) return null;
+            string? mediaRoot = NativeDubnaBoot.FindDispakMediaDirectory(dispakMediaDirectory);
+            if (mediaRoot is null) return null;
+            string candidate = Path.GetFullPath(Path.Combine(mediaRoot, Path.GetFileName(file)));
+            return File.Exists(candidate) ? candidate : null;
+        }
+
+        if (document["devices"] is JsonObject devices && devices["media"] is JsonArray media)
+            foreach (JsonNode? node in media)
+            {
+                if (node is not JsonObject entry) continue;
+                string? file = ReadString(entry["file"]);
+                if (string.IsNullOrWhiteSpace(file)) continue;
+                // Allow relative paths such as ../decks/hello.dub inside the bundled
+                // examples tree, and trusted DISPAK media resolved by discovery.
+                string? full = ResolveMediaFile(file);
+                if (full is null) continue;
+                entry["file"] = await StageFileAsync(full);
+                changed = true;
+            }
+
+        if (document["bootImage"] is JsonObject bootImage)
+        {
+            string? file = ReadString(bootImage["file"]);
+            if (!string.IsNullOrWhiteSpace(file))
+            {
+                string full = Path.GetFullPath(file, exampleDirectory);
+                if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+                {
+                    bootImage["file"] = await StageFileAsync(full);
+                    changed = true;
+                }
+            }
+        }
+
         if (!changed) return content;
         return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
+
+    /// <summary>
+    /// Attach a textual .dub card deck to a staged native OS Dubna machine
+    /// configuration. The deck becomes a session media file and replaces card
+    /// media entries so the cold boot card-job path reads the uploaded job.
+    /// </summary>
+    public static async Task<byte[]> AttachCardDeckAsync(byte[] machineContent, byte[] deckContent,
+        string sessionDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(machineContent);
+        ArgumentNullException.ThrowIfNull(deckContent);
+        ArgumentNullException.ThrowIfNull(sessionDirectory);
+        if (deckContent.Length is 0 or > 10_000_000)
+            throw new ArgumentException("Card deck must be between 1 byte and 10 MB.", nameof(deckContent));
+
+        string text = Encoding.UTF8.GetString(machineContent).TrimStart('\uFEFF');
+        JsonNode? rootNode;
+        try { rootNode = JsonNode.Parse(text); }
+        catch (JsonException ex)
+        {
+            throw new ArgumentException("Native OS machine configuration is invalid JSON: " + ex.Message,
+                nameof(machineContent), ex);
+        }
+        if (rootNode is not JsonObject document)
+            throw new ArgumentException("Native OS machine configuration must be a JSON object.",
+                nameof(machineContent));
+
+        string? nativeOs = ReadString(document["nativeOs"])?.Trim().ToLowerInvariant();
+        if (nativeOs is "dispak" or "os-dispak")
+            throw new ArgumentException(
+                "DISPAK cold boot does not support card deck jobs; select an OS Dubna profile or use a machine JSON.");
+        if (nativeOs is not ("dubna" or "os" or "os-dubna"))
+            throw new ArgumentException(
+                "Native OS card job requires a machine configuration with nativeOs: \"dubna\".");
+
+        string mediaName = "media-" + Guid.NewGuid().ToString("N") + ".bin";
+        await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, mediaName), deckContent);
+
+        if (document["devices"] is not JsonObject devices)
+        {
+            devices = new JsonObject();
+            document["devices"] = devices;
+        }
+        if (devices["media"] is not JsonArray media)
+        {
+            media = new JsonArray();
+            devices["media"] = media;
+        }
+
+        string role = "job-card";
+        int unit = 0;
+        long volumeId = 0;
+        bool captured = false;
+        for (int index = media.Count - 1; index >= 0; index--)
+        {
+            if (media[index] is not JsonObject entry || !IsCard(entry)) continue;
+            if (!captured)
+            {
+                if (ReadString(entry["role"]) is { Length: > 0 } existingRole) role = existingRole;
+                if (TryGetInteger(entry["unit"], out long existingUnit) && existingUnit is >= 0 and <= 1)
+                    unit = (int)existingUnit;
+                if (TryGetInteger(entry["volumeId"], out long existingVolume) ||
+                    TryGetInteger(entry["volume"], out existingVolume))
+                    volumeId = existingVolume;
+                captured = true;
+            }
+            media.RemoveAt(index);
+        }
+        media.Add(new JsonObject
+        {
+            ["role"] = role,
+            ["kind"] = "card",
+            ["unit"] = unit,
+            ["volumeId"] = volumeId,
+            ["file"] = mediaName,
+            ["sha256"] = "",
+            ["readOnly"] = true,
+            ["allowUnwritten"] = true,
+        });
+
+        return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static string? ReadString(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out string? text) ? text : null;
+
+    private static bool TryGetInteger(JsonNode? node, out long value)
+    {
+        if (node is JsonValue json && json.TryGetValue<long>(out value)) return true;
+        if (node is JsonValue jsonInt && jsonInt.TryGetValue<int>(out int intValue))
+        {
+            value = intValue;
+            return true;
+        }
+        value = 0;
+        return false;
+    }
+
+    private static bool IsCard(JsonObject entry) =>
+        ReadString(entry["kind"])?.Trim().ToLowerInvariant() is "card" or "vu";
 }

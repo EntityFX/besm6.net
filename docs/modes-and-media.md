@@ -84,8 +84,12 @@ Fields:
 
 Missing files, invalid images and out-of-range units do not silently fall back:
 `NativeDubnaBoot.MediaResolutions` reports each role with `Attached=false` and
-a reason. `NativeDubnaBoot.FindOsDubnaMediaDirectory()` is
-only an optional discovery helper; it contains no image filenames.
+a reason. `NativeDubnaBoot.FindOsDubnaMediaDirectory()` and
+`FindDispakMediaDirectory()` are only optional directory helpers; product code
+contains no hardcoded host paths. They read `besm6.json` keys `osDubnaImages` /
+`dispakImages` or environment variables `BESM6_OSDUBNA_IMAGES` /
+`BESM6_DISPAK_IMAGES`, and still assume no image filenames — role-to-file
+mapping comes only from `devices.media`.
 
 Example: [`examples/machines/native-dubna-media.json`](../examples/machines/native-dubna-media.json).
 
@@ -129,26 +133,37 @@ Options: `--speed original|max|virtual`, `--limit`, `--timer`, `--serial`,
 `--json`, `--quiet`. Exit codes: 0 planner reached, 1 boot error, 2 planner not
 reached, 3 card job requested but not completed.
 
-In the Web UI select **Native OS Dubna — full cold boot** as the machine model,
-upload a machine `.json` and attach the images through the media panel. The
-worker runs the same `NativeOsBootSession` and streams the decoded operator
-console and printer listings to the terminal and print panels.
+In the Web UI one dropdown **Profile / mode** combines ordinary modes and OS
+profiles:
 
-A machine JSON may also declare `"nativeOs": "dubna"` (or `"dispak"`); the Web
-then selects the cold-boot worker automatically. The faster path is the
-**Profile → Load & Run** control:
+* `OS Dubna — cold boot to planner` (`os-dubna`);
+* `OS Dubna — card job (selected .dub)` (`os-dubna-card`);
+* `DISPAK — cold boot` (`dispak`, requires the separately distributed images);
+* `Hosted / functional`, `Dubna`, `Dubna + buffers`, `Supervisor — functional`,
+  `Supervisor — hardware` and `Native / hardware`.
 
-* `OS Dubna — cold boot to planner`;
-* `OS Dubna — card job`;
-* `DISPAK — cold boot` (requires the DISPAK images/config);
-* `Hosted / functional (fast)` and `Native / hardware`.
+Choosing an OS profile loads its bundled machine description internally
+(`examples/machines/native-dubna-media.json`, `native-dubna-card.json`,
+`native-dispak.json`) and maps to worker model `os-boot`; no manual machine
+`.json` upload is needed. To run a card job, choose the profile, select a
+`.dub` in **Examples** (or upload your own) and click **Run example / Run**.
+Under `os-boot`/`native-boot` the hub merges the `.dub` as the `kind: "card"`
+media entry of the staged machine JSON (replacing an existing card entry) and
+writes the merged configuration to `job.dub`. If the worker starts a `.dub`
+for `os-boot` without the staged sidecar configuration, it stages the bundled
+`native-dubna-card.json` itself and attaches the deck. The worker runs the
+same `NativeOsBootSession` and streams the decoded operator console and printer
+listings to the terminal and print panels. A standalone machine `.json` with
+`"nativeOs": "dubna"` or `"dispak"` still selects the cold-boot worker when
+uploaded explicitly.
 
-Profiles preset `speed=max`, `full` mode and an instruction limit, and disable
-`decodeMemory`, `statistics` and `autoRefresh` (they add tracing work to the
-run). Built-in profiles resolve media by basename from
-`BESM6_OSDUBNA_IMAGES` or the discovered OS media directory; uploaded session
-media must still be `media-<id>.bin`. Enable the diagnostic switches only when
-inspecting state.
+OS profiles preset `speed=max`, `full` mode and an instruction limit, and
+disable `decodeMemory`, `statistics`, `jit` and `autoRefresh` (they add tracing
+work to the run). Media directories come from `osDubnaImages`/`dispakImages`
+in `besm6.json` or `BESM6_OSDUBNA_IMAGES`/`BESM6_DISPAK_IMAGES`; built-in
+profiles resolve `devices.media` entries by basename from those directories.
+Uploaded session media must still be `media-<id>.bin`. Enable diagnostic
+switches only when inspecting state.
 
 ## 4. Fidelity list (native / supervisor-hardware)
 

@@ -29,6 +29,14 @@ namespace Besm6.Runtime.Configuration
         [JsonPropertyName("drum")]
         public string? Drum { get; set; }
 
+        /// <summary>Optional directory containing pristine OS Dubna images.</summary>
+        [JsonPropertyName("osDubnaImages")]
+        public string? OsDubnaImages { get; set; }
+
+        /// <summary>Optional directory containing separately distributed DISPAK images.</summary>
+        [JsonPropertyName("dispakImages")]
+        public string? DispakImages { get; set; }
+
         /// <summary>
         /// Предел инструкций для команды `run`.
         /// </summary>

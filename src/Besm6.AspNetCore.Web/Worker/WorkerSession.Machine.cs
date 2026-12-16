@@ -52,12 +52,16 @@ public sealed partial class WorkerSession
         }
         bool osBoot = command.MachineModel is "os-boot" or "native-boot" ||
             (configuration.NativeOs is not null && command.MachineModel is "native" or "supervisor-hardware");
+        string? osMediaDirectory = null, dispakMediaDirectory = null;
         if (osBoot)
         {
             if (_debug)
                 throw new InvalidDataException("Native OS Dubna cold boot runs in full mode; step debugging is not available.");
+            var webConfig = Config.Load(Path.Combine(AppContext.BaseDirectory, "besm6.json"));
+            osMediaDirectory = ConfiguredMediaDirectory(webConfig, webConfig.OsDubnaImages);
+            dispakMediaDirectory = ConfiguredMediaDirectory(webConfig, webConfig.DispakImages);
             foreach (string file in configuration.Devices?.Media.Select(media => media.File) ?? [])
-                if (!IsAllowedNativeMedia(file))
+                if (!IsAllowedNativeMedia(file, osMediaDirectory, dispakMediaDirectory))
                     throw new InvalidDataException("Native OS boot media must be uploaded session media-<id>.bin files or images from the configured OS media directory.");
         }
         _standalone = true; _machineCommand = command; _standaloneStatistics = null; _loader = null;
@@ -70,6 +74,8 @@ public sealed partial class WorkerSession
             {
                 Speed = speed,
                 ExecutionModel = executionModel,
+                OsDubnaMediaDirectory = osMediaDirectory,
+                DispakMediaDirectory = dispakMediaDirectory,
                 InstructionBudget = command.InstructionLimit > 0
                     ? command.InstructionLimit
                     : NativeOsBootSession.DefaultInstructionBudget,
@@ -110,15 +116,25 @@ public sealed partial class WorkerSession
 
     /// <summary>Uploaded session media, or a basename that exists in the configured
     /// pristine OS media directory. Arbitrary host paths are rejected.</summary>
-    private static bool IsAllowedNativeMedia(string file)
+    private static string? ConfiguredMediaDirectory(Config config, string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : config.ResolvePath(value);
+
+    private static bool IsAllowedNativeMedia(string file, string? osMediaDirectory, string? dispakMediaDirectory)
     {
         if (IsSessionMedia(file)) return true;
-        string? root = NativeDubnaBoot.FindOsDubnaMediaDirectory();
-        if (root is null) return false;
-        string candidate = Path.GetFullPath(Path.Combine(root, Path.GetFileName(file)));
-        return string.Equals(Path.GetDirectoryName(candidate), Path.GetFullPath(root),
-                   StringComparison.OrdinalIgnoreCase)
-               && File.Exists(candidate);
+        foreach (string? root in new[]
+                 {
+                     NativeDubnaBoot.FindOsDubnaMediaDirectory(osMediaDirectory),
+                     NativeDubnaBoot.FindDispakMediaDirectory(dispakMediaDirectory),
+                 })
+        {
+            if (root is null) continue;
+            string candidate = Path.GetFullPath(Path.Combine(root, Path.GetFileName(file)));
+            if (string.Equals(Path.GetDirectoryName(candidate), Path.GetFullPath(root),
+                    StringComparison.OrdinalIgnoreCase) && File.Exists(candidate))
+                return true;
+        }
+        return false;
     }
 
     private void AttachOsBootSinks()

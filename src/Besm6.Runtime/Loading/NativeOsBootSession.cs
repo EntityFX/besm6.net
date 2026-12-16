@@ -57,6 +57,10 @@ public sealed class NativeOsBootOptions
     public HardwareClockBasis? ClockBasis { get; init; }
     /// <summary>Optional native OS device preset override; null uses configuration/default.</summary>
     public NativeOsDeviceTimingPreset? DeviceTimingPreset { get; init; }
+    /// <summary>Configured directory for pristine OS Dubna media (or environment fallback).</summary>
+    public string? OsDubnaMediaDirectory { get; init; }
+    /// <summary>Configured directory for DISPAK media (or environment fallback).</summary>
+    public string? DispakMediaDirectory { get; init; }
     /// <summary>Instruction budget for the operator phase; 0 uses <see cref="DefaultInstructionBudget"/>.</summary>
     public long InstructionBudget { get; init; }
     public long ChunkInstructions { get; init; } = 10_000;
@@ -168,7 +172,7 @@ public sealed class NativeOsBootSession
         {
             Speed = options?.Speed ?? configuration.ParseSpeed()
         };
-        ResolveDiscoveredMedia(configuration);
+        ResolveDiscoveredMedia(configuration, options);
         boot.AttachMedia(configuration);
         bool card = configuration.Devices?.Media.Any(entry =>
             string.Equals(entry.Kind, "card", StringComparison.OrdinalIgnoreCase) ||
@@ -518,11 +522,15 @@ public sealed class NativeOsBootSession
     /// <summary>Resolve a configuration's media relative to its directory first;
     /// if that path is absent, accept the same basename from the configured
     /// pristine OS media root. Filenames still come exclusively from the JSON.</summary>
-    private static void ResolveDiscoveredMedia(MachineJobConfiguration configuration)
+    private static void ResolveDiscoveredMedia(MachineJobConfiguration configuration,
+        NativeOsBootOptions? options = null)
     {
         var media = configuration.Devices?.Media;
         if (media is null) return;
-        string? root = NativeDubnaBoot.FindOsDubnaMediaDirectory();
+        bool dispak = string.Equals(configuration.NativeOs, "dispak", StringComparison.OrdinalIgnoreCase);
+        string? root = dispak
+            ? NativeDubnaBoot.FindDispakMediaDirectory(options?.DispakMediaDirectory)
+            : NativeDubnaBoot.FindOsDubnaMediaDirectory(options?.OsDubnaMediaDirectory);
         if (root is null) return;
         foreach (var entry in media)
         {

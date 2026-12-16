@@ -1,4 +1,5 @@
 using Besm6.Architecture.Isa;
+using Besm6.AspNetCore.Web.Hosting;
 using Besm6.AspNetCore.Web.Protocol;
 using Besm6.Assembler.Disassembly;
 using Besm6.Jit;
@@ -236,6 +237,31 @@ public sealed partial class WorkerSession : IDisposable
                 command.MachineModel is "os-boot" or "native-boot" or "native")
             {
                 bool json = (await File.ReadAllTextAsync(command.JobPath)).TrimStart('\uFEFF', ' ', '\r', '\n', '\t').StartsWith('{');
+                if (!json && command.MachineModel is "os-boot" or "native-boot")
+                {
+                    string machinePath = Path.Combine(_directory, "machine.json");
+                    if (!File.Exists(machinePath))
+                    {
+                        var catalog = new ExampleCatalog();
+                        if (!catalog.TryGetPath("machines/native-dubna-card.json", out string fallback))
+                            throw new InvalidDataException("Native OS Dubna profile is not available in the bundled examples.");
+                        var webConfig = Config.Load(Path.Combine(AppContext.BaseDirectory, "besm6.json"));
+                        string? dispak = ConfiguredMediaDirectory(webConfig, webConfig.DispakImages);
+                        byte[] fallbackContent = await WebExampleAssets.StageAsync(
+                            await File.ReadAllBytesAsync(fallback), fallback, catalog.Root, _directory, dispak);
+                        await File.WriteAllBytesAsync(machinePath, fallbackContent);
+                    }
+                    try
+                    {
+                        byte[] merged = await WebExampleAssets.AttachCardDeckAsync(
+                            await File.ReadAllBytesAsync(machinePath),
+                            await File.ReadAllBytesAsync(command.JobPath), _directory);
+                        await File.WriteAllBytesAsync(machinePath, merged);
+                        await File.WriteAllBytesAsync(command.JobPath, merged);
+                        json = true;
+                    }
+                    catch (ArgumentException ex) { throw new InvalidDataException(ex.Message, ex); }
+                }
                 if (json) { await StartStandaloneAsync(command); return; }
                 if (command.MachineModel is "os-boot" or "native-boot")
                     throw new InvalidDataException("Native OS Dubna cold boot requires a machine .json configuration with media.");

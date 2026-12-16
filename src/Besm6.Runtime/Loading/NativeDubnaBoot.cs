@@ -111,24 +111,30 @@ public sealed class NativeDubnaBoot
     }
 
     /// <summary>
-    /// Optional discovery helper. It only locates a directory; it does not
-    /// assume any image filename. Role-to-file mapping comes exclusively from
-    /// <see cref="MachineJobConfiguration.Devices"/> media entries.
+    /// Optional discovery helper. The directory comes from configuration or
+    /// <c>BESM6_OSDUBNA_IMAGES</c>; no host path is hardcoded here. It only
+    /// locates a directory and assumes no image filename. Role-to-file mapping
+    /// comes exclusively from <see cref="MachineJobConfiguration.Devices"/>.
     /// </summary>
-    public static string? FindOsDubnaMediaDirectory()
+    public static string? FindOsDubnaMediaDirectory(string? configuredDirectory = null)
     {
+        if (!string.IsNullOrWhiteSpace(configuredDirectory) && Directory.Exists(configuredDirectory))
+            return Path.GetFullPath(configuredDirectory);
         string? environment = Environment.GetEnvironmentVariable("BESM6_OSDUBNA_IMAGES");
-        if (!string.IsNullOrWhiteSpace(environment) && Directory.Exists(environment)) return environment;
-        foreach (string candidate in new[]
-                 {
-                     Path.Combine("C:\\", "projects", "os-dubna", "BUILD", "data", "base"),
-                     Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
-                         "os-dubna", "BUILD", "data", "base")),
-                 })
-        {
-            if (Directory.Exists(candidate)) return candidate;
-        }
-        return null;
+        return !string.IsNullOrWhiteSpace(environment) && Directory.Exists(environment) ? environment : null;
+    }
+
+    /// <summary>
+    /// Optional discovery helper for separately distributed DISPAK disk images.
+    /// The directory comes from configuration or <c>BESM6_DISPAK_IMAGES</c>.
+    /// Configuration still supplies every basename explicitly.
+    /// </summary>
+    public static string? FindDispakMediaDirectory(string? configuredDirectory = null)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredDirectory) && Directory.Exists(configuredDirectory))
+            return Path.GetFullPath(configuredDirectory);
+        string? environment = Environment.GetEnvironmentVariable("BESM6_DISPAK_IMAGES");
+        return !string.IsNullOrWhiteSpace(environment) && Directory.Exists(environment) ? environment : null;
     }
 
     /// <summary>

@@ -8,20 +8,19 @@
   let media;
   let ready = false, uploaded = false, uploading = false, hasSnapshot = false;
   let jobFormat = 'dub';
-  // One-click profiles: preset model/speed/limit, load the matching machine
-  // JSON, and keep diagnostics off so the OS boot is not slowed by tracing.
-  const profiles = {
+  // OS profiles load their bundled machine configuration internally; the user
+  // only has to choose a .dub job (or run a profile's default boot/job).
+  const osProfiles = {
     'os-dubna': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dubna-media.json' },
     'os-dubna-card': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dubna-card.json' },
-    'dispak': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dispak-media.json' },
-    'hosted': { model: 'hosted', speed: 'max', limit: '1000000000' },
-    'native-hw': { model: 'native', speed: 'max', limit: '1000000000' }
+    'dispak': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dispak.json' }
   };
-  let pendingProfileRun = false;
+  const currentMachineModel = () => osProfiles[$('machineModel').value]?.model || $('machineModel').value;
   const selectJobFormat = format => {
     jobFormat = format;
-    const supervisor = $('machineModel').value.startsWith('supervisor-');
-    if (format === 'json' && !supervisor && !['native', 'os-boot', 'native-boot'].includes($('machineModel').value)) $('machineModel').value = 'supervisor-functional';
+    const model = currentMachineModel();
+    const supervisor = model.startsWith('supervisor-');
+    if (format === 'json' && !supervisor && !['native', 'os-boot', 'native-boot'].includes(model)) $('machineModel').value = 'supervisor-functional';
   };
   let terminalPending = false;
   let activeMode = 'full', state = 'Idle';
@@ -114,8 +113,6 @@
     $('stepDelay').disabled = $('autoStep').disabled;
     $('stop').disabled = !ready || !['Running', 'WaitingInput', 'Paused', 'Stepping', 'Loading'].includes(state);
     $('file').disabled = !ready || uploading || active;
-    $('profile').disabled = !ready || uploading || active;
-    $('profileRun').disabled = !ready || uploading || active || !$('profile').value;
     $('dropzone').setAttribute('aria-disabled', String($('file').disabled));
     document.querySelectorAll('input[name=mode], #speed, #machineModel, #instructionLimit, #wallClockLimit, #guestClock, #jit, #statistics')
       .forEach(input => { input.disabled = active || uploading; });
@@ -129,10 +126,10 @@
     try { await connection.invoke('Command', { type, ...more }); return true; }
     catch (e) { showError(e); return false; }
   };
-  const applyProfile = async (id, run) => {
-    const profile = profiles[id];
+  const applyOsProfile = async id => {
+    const profile = osProfiles[id];
     if (!profile || !ready) return;
-    $('machineModel').value = profile.model;
+    $('machineModel').value = id;
     $('speed').value = profile.speed;
     $('instructionLimit').value = profile.limit;
     $('wallClockLimit').value = '0';
@@ -142,14 +139,12 @@
     $('autoRefresh').checked = false;
     $('decodeMemory').checked = false;
     ui('error', '');
-    if (!profile.example) { refreshButtons(); if (run) $('run').click(); return; }
-    pendingProfileRun = run;
     uploading = true; refreshButtons();
     try {
-      await connection.invoke('LoadExample', profile.example);
+      await connection.invoke('LoadExampleWithModel', profile.example, profile.model);
       $('file').value = ''; ui('error', '');
-      $('machineModel').value = profile.model;
-    } catch (error) { showError(error); pendingProfileRun = false; }
+      $('machineModel').value = id;
+    } catch (error) { showError(error); }
     finally { uploading = false; refreshButtons(); }
   };
   const appendOutput = (channel, text) => {
@@ -276,16 +271,18 @@
   connection.on('sessionReady', id => { ready = true; openPanelChannel(id); ui('connection', 'Connected'); refreshButtons(); });
   connection.on('uploaded', name => {
     uploaded = true; ui('fileName', name); refreshButtons();
-    if (pendingProfileRun) {
-      pendingProfileRun = false;
-      // jobOptions is sent before uploaded, so the profile model is already applied.
-      setTimeout(() => { if (!$('run').disabled) $('run').click(); }, 0);
-    }
   });
   connection.on('jobOptions', options => {
     selectJobFormat(options.format);
-    for (const [field, id] of [['machineModel','machineModel'], ['speed','speed'], ['instructionLimit','instructionLimit']])
+    for (const [field, id] of [['speed','speed'], ['instructionLimit','instructionLimit']])
       if (options[field] != null) $(id).value = String(options[field]);
+    if (options.machineModel != null) {
+      const incoming = String(options.machineModel);
+      const selected = $('machineModel').value;
+      if (incoming === 'os-boot') {
+        if (!osProfiles[selected]) $('machineModel').value = 'os-dubna-card';
+      } else $('machineModel').value = incoming;
+    }
     for (const id of ['guestClock','jit','statistics','autoRefresh','decodeMemory'])
       if (options[id] != null) $(id).checked = options[id];
     if (options.mode != null) document.querySelector(`input[name=mode][value="${options.mode}"]`).checked = true;
@@ -365,7 +362,7 @@
       let binary = '';
       for (let i = 0; i < bytes.length; i += 8192)
         binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      await connection.invoke('Upload', btoa(binary), file.name);
+      await connection.invoke('UploadWithModel', btoa(binary), file.name, currentMachineModel());
       ui('error', '');
     }
     catch (e) { showError(e); ui('fileName', 'Upload failed'); }
@@ -373,15 +370,10 @@
   }
   $('file').addEventListener('change', e => upload(e.target.files[0]));
   $('machineModel').addEventListener('change', async () => {
-    const model = $('machineModel').value;
-    if (!ready || uploading || activeStates.has(state) || model !== 'supervisor-hardware' || uploaded) return;
-    uploading = true; refreshButtons();
-    try {
-      await connection.invoke('LoadExample', `machines/${model}.json`);
-      document.querySelector('input[name=mode][value="full"]').checked = true;
-      $('file').value = ''; ui('error', '');
-    } catch (error) { showError(error); }
-    finally { uploading = false; refreshButtons(); }
+    if (!ready || uploading || activeStates.has(state)) return;
+    const selected = $('machineModel').value;
+    if (osProfiles[selected]) { await applyOsProfile(selected); return; }
+    window.dispatchEvent(new Event('exampleSelectionChanged'));
   });
   window.addEventListener('exampleSelectionChanged', refreshButtons);
   window.addEventListener('sourceChanged', refreshButtons);
@@ -390,7 +382,7 @@
     uploading = true; refreshButtons(); let loaded = false;
     try {
       const text = $('sourceText').value;
-      await connection.invoke('UploadText', text);
+      await connection.invoke('UploadTextWithModel', text, currentMachineModel());
       $('file').value = ''; ui('error', ''); loaded = true;
     }
     catch (error) { showError(error); }
@@ -413,7 +405,7 @@
     uploading = true; refreshButtons();
     let loaded = false;
     try {
-      await connection.invoke('LoadExample', example);
+      await connection.invoke('LoadExampleWithModel', example, currentMachineModel());
       $('file').value = ''; ui('error', ''); loaded = true;
     } catch (error) { showError(error); }
     finally { uploading = false; refreshButtons(); }
@@ -425,7 +417,7 @@
   drop.addEventListener('drop', e => upload(e.dataTransfer.files[0]));
   $('run').addEventListener('click', async () => {
     if ($('run').disabled) return;
-    if (jobFormat === 'json' && !['supervisor-functional', 'supervisor-hardware', 'native', 'os-boot', 'native-boot'].includes($('machineModel').value)) {
+    if (jobFormat === 'json' && !['supervisor-functional', 'supervisor-hardware', 'native', 'os-boot', 'native-boot'].includes(currentMachineModel())) {
       showError({message: 'Загружена конфигурация машины .json. Выберите Supervisor — functional, hardware, Native или Native OS Dubna.'});
       return;
     }
@@ -444,7 +436,7 @@
     const jit = $('jit').checked;
     clearMachine(); ui('error', '');
     setState('Loading');
-    if (!await command('start', { mode: activeMode, speed, guestClock, statistics, jit, instructionLimit, wallClockLimitMs, machineModel: $('machineModel').value, decodeMemory: $('decodeMemory').checked })) setState('Idle');
+    if (!await command('start', { mode: activeMode, speed, guestClock, statistics, jit, instructionLimit, wallClockLimitMs, machineModel: currentMachineModel(), decodeMemory: $('decodeMemory').checked })) setState('Idle');
   });
   for (const [id, nextState] of [['pause', 'Pausing'], ['resume', 'Running'], ['step', 'Stepping'], ['stop', 'Stopping'], ['reset', 'Resetting']])
     $(id).addEventListener('click', async () => {
@@ -520,25 +512,14 @@
     if (ready && !uploading && !activeStates.has(state)) {
       try {
         uploading = true; refreshButtons();
-        await connection.invoke('LoadExample', id);
+        await connection.invoke('LoadExampleWithModel', id, currentMachineModel());
         $('file').value = ''; $('error').textContent = '';
       } catch (error) { showError(error); }
       finally { uploading = false; refreshButtons(); }
     }
   });
 
-  // При смене профиля машины — перефильтровать примеры и сбросить несовместимое состояние
-  $('machineModel').addEventListener('change', () => {
-    window.dispatchEvent(new Event('exampleSelectionChanged'));
-  });
-  $('profile').addEventListener('change', () => {
-    const id = $('profile').value;
-    if (id) applyProfile(id, false); else refreshButtons();
-  });
-  $('profileRun').addEventListener('click', () => {
-    const id = $('profile').value;
-    if (id) applyProfile(id, true);
-  });
+  // При смене профиля/режима машины — перефильтровать примеры.
 
   const refreshTimer = setInterval(() => {
     if (ready && state === 'Running') {
