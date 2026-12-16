@@ -21,9 +21,24 @@ internal static class JitIlEmitter
     private static readonly FieldInfo FieldIsRightHalf = GetField(nameof(JitExecutionContext.IsRightHalf));
     private static readonly FieldInfo FieldStackCorrection = GetField(nameof(JitExecutionContext.StackCorrection));
     private static readonly FieldInfo FieldCompleted = GetField(nameof(JitExecutionContext.CompletedInstructionsInBlock));
+    private static readonly FieldInfo FieldRawInstruction = GetField(nameof(JitExecutionContext.RawInstruction));
     private static readonly FieldInfo FieldCodeModified = GetField(nameof(JitExecutionContext.CodeModified));
 
     private static readonly Dictionary<Opcode, MethodInfo> Helpers = BuildHelpers();
+
+    private static readonly MethodInfo FetchForBlockHelper = typeof(JitRuntime).GetMethod(
+        nameof(JitRuntime.FetchInstructionForBlock),
+        BindingFlags.Public | BindingFlags.Static,
+        binder: null,
+        new[] { typeof(JitExecutionContext), typeof(uint), typeof(bool), typeof(uint) },
+        modifiers: null) ?? throw new MissingMethodException(nameof(JitRuntime.FetchInstructionForBlock));
+
+    private static readonly MethodInfo NotifyCompletedHelper = typeof(JitRuntime).GetMethod(
+        nameof(JitRuntime.NotifyInstructionCompleted),
+        BindingFlags.Public | BindingFlags.Static,
+        binder: null,
+        new[] { typeof(JitExecutionContext) },
+        modifiers: null) ?? throw new MissingMethodException(nameof(JitRuntime.NotifyInstructionCompleted));
 
     private sealed class Locals
     {
@@ -53,12 +68,13 @@ internal static class JitIlEmitter
             JitInstruction instruction = plan.Instructions[instructionIndex];
             if (stackDirty)
                 EmitClearStackCorrection(emitter);
-            EmitInstruction(emitter, instruction, locals, exitLabel, instructionIndex);
+            EmitInstruction(emitter, plan, instruction, locals, exitLabel, instructionIndex);
             stackDirty = MaySetStackCorrection(instruction);
         }
         emitter.Emit(OpCodes.Ldc_I4, plan.InstructionCount);
         emitter.Emit(OpCodes.Stloc, locals.Completed);
-        if (!NeedsPcUpdate(plan.Instructions[plan.InstructionCount - 1].Opcode))
+        if (!plan.ExplicitInstructionFetches &&
+            !NeedsPcUpdate(plan.Instructions[plan.InstructionCount - 1].Opcode))
             EmitStaticPc(emitter, plan.FallthroughAddress, plan.FallthroughRightHalf);
         EmitExit(emitter, locals, exitLabel, JitBlockExit.Exited);
 
@@ -113,34 +129,50 @@ internal static class JitIlEmitter
     }
 
     private static void EmitInstruction(
-        IJitEmitter emitter, JitInstruction instruction, Locals locals, JitLabel exitLabel,
-        int instructionIndex)
+        IJitEmitter emitter, JitBlockPlan plan, JitInstruction instruction, Locals locals,
+        JitLabel exitLabel, int instructionIndex)
     {
+        emitter.Emit(OpCodes.Ldc_I4, instructionIndex);
+        emitter.Emit(OpCodes.Stloc, locals.ActiveOffset);
+
+        if (plan.ExplicitInstructionFetches)
+        {
+            emitter.Emit(OpCodes.Ldarg_0);
+            emitter.Emit(OpCodes.Ldc_I4, (int)(instruction.WordAddress & AddressMask));
+            emitter.Emit(OpCodes.Ldc_I4, instruction.RightHalf ? 1 : 0);
+            emitter.Emit(OpCodes.Ldc_I4, unchecked((int)instruction.RawHalf));
+            emitter.Emit(OpCodes.Call, FetchForBlockHelper);
+        }
+        else
+        {
+            emitter.Emit(OpCodes.Ldarg_0);
+            emitter.Emit(OpCodes.Ldc_I4, unchecked((int)instruction.RawHalf));
+            emitter.Emit(OpCodes.Stfld, FieldRawInstruction);
+        }
+
         // BeginFetchedInstruction advances the half deterministically for a straight
-        // block; right-half post-fetch K is a compile-time constant. Instructions
-        // that cannot observe/throw on PC still advance K on right halves so a
-        // following left-half instruction always has the correct word address.
+        // block; right-half post-fetch K is a compile-time constant. For explicit-fetch
+        // profiles every instruction maintains the exact pre/post-fetch PC state so
+        // fetch faults and supervisor failure return words see interpreter state.
+        bool updatePc = plan.ExplicitInstructionFetches || NeedsPcUpdate(instruction.Opcode);
         if (instruction.RightHalf)
         {
             emitter.Emit(OpCodes.Ldarg_0);
             emitter.Emit(OpCodes.Ldc_I4, (int)((instruction.WordAddress + 1) & AddressMask));
             emitter.Emit(OpCodes.Stfld, FieldK);
-            if (NeedsPcUpdate(instruction.Opcode))
+            if (updatePc)
             {
                 emitter.Emit(OpCodes.Ldarg_0);
                 emitter.Emit(OpCodes.Ldc_I4_0);
                 emitter.Emit(OpCodes.Stfld, FieldIsRightHalf);
             }
         }
-        else if (NeedsPcUpdate(instruction.Opcode))
+        else if (updatePc)
         {
             emitter.Emit(OpCodes.Ldarg_0);
             emitter.Emit(OpCodes.Ldc_I4_1);
             emitter.Emit(OpCodes.Stfld, FieldIsRightHalf);
         }
-
-        emitter.Emit(OpCodes.Ldc_I4, instructionIndex);
-        emitter.Emit(OpCodes.Stloc, locals.ActiveOffset);
 
         MethodInfo helper = Helpers[instruction.Opcode];
         emitter.Emit(OpCodes.Ldarg_0);
@@ -157,6 +189,12 @@ internal static class JitIlEmitter
         emitter.Emit(OpCodes.And);
         emitter.Emit(OpCodes.Ldc_I4, instruction.Register);
         emitter.Emit(OpCodes.Call, helper);
+
+        if (plan.NotifyInstructionCompletion)
+        {
+            emitter.Emit(OpCodes.Ldarg_0);
+            emitter.Emit(OpCodes.Call, NotifyCompletedHelper);
+        }
 
         if (instruction.Opcode == Opcode.Stop)
         {

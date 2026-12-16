@@ -34,12 +34,22 @@ public sealed class JitExecutionContext
     public bool CActive;
     public bool IsRightHalf;
     public uint EffectiveAddress;
+    public uint RawInstruction;
     public int StackCorrection;
     public int InterceptCount;
     public uint InterceptAddress = 16;
 
     /// <summary>Number of guest instructions completed during the last block invocation.</summary>
     public int CompletedInstructionsInBlock;
+
+    /// <summary>True once the current instruction fetch has succeeded and dispatch has started.</summary>
+    public bool InstructionStarted;
+
+    /// <summary>Supervisor instruction-completion callback; null for non-supervisor profiles.</summary>
+    public Action? InstructionCompleted;
+
+    /// <summary>Hardware timing adapter callback invoked after each completed instruction.</summary>
+    public Action? HardwareInstructionCompleted;
 
     /// <summary>True when the last block invocation executed STOP.</summary>
     public bool Stopped;
@@ -73,6 +83,7 @@ public sealed class JitExecutionContext
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal void PrepareHookBlock(JitBlockPlan plan)
     {
+        InstructionStarted = true;
         if (plan.HasStores)
         {
             CodeModified = false;
@@ -86,6 +97,7 @@ public sealed class JitExecutionContext
     internal void PrepareHookFallback(JitBlockPlan plan)
     {
         CompletedInstructionsInBlock = 0;
+        InstructionStarted = true;
         if (plan.HasStores)
         {
             CodeModified = false;

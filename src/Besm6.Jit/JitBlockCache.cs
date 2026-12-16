@@ -164,7 +164,10 @@ public sealed class JitBlockCache
         entry.RangeEndExclusive = key.NormalizedAddress + 1;
         entry.Fingerprint = TryComputeRange(memory, entry.RangeStart, entry.RangeEndExclusive);
         Stats.Unsupported++;
-        if (IsDefaultProfile(key))
+        // Memory profiles whose code can change without a CoreMemory write observer
+        // are revalidated by fingerprint on use; keep them unregistered so a negative
+        // entry is never trusted past a silent code change.
+        if (IsDefaultProfile(key) && !memory.RequiresFingerprintValidation)
             RegisterEntryWords(entry.Key, entry);
     }
 

@@ -24,7 +24,7 @@ public static class JitCodeFingerprint
         hash = (hash ^ wordEndExclusive) * Prime;
         for (uint address = wordStart; address < wordEndExclusive; address++)
         {
-            ulong value = memory.Read(address).Value & WordMask;
+            ulong value = memory.ReadInstruction(address).Value & WordMask;
             hash = (hash ^ value) * Prime;
         }
         return hash;

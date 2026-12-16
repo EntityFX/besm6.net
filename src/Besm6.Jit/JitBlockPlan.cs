@@ -15,7 +15,9 @@ public sealed class JitBlockPlan
         uint wordEndExclusive,
         ulong fingerprint,
         uint fallthroughAddress,
-        bool fallthroughRightHalf)
+        bool fallthroughRightHalf,
+        bool explicitInstructionFetches = false,
+        bool notifyInstructionCompletion = false)
     {
         ArgumentNullException.ThrowIfNull(instructions);
         if (instructions.Length == 0)
@@ -39,6 +41,8 @@ public sealed class JitBlockPlan
         Fingerprint = fingerprint;
         FallthroughAddress = fallthroughAddress;
         FallthroughRightHalf = fallthroughRightHalf;
+        ExplicitInstructionFetches = explicitInstructionFetches;
+        NotifyInstructionCompletion = notifyInstructionCompletion;
     }
 
     public JitBlockKey Key { get; }
@@ -53,6 +57,10 @@ public sealed class JitBlockPlan
     public ulong Fingerprint { get; }
     public uint FallthroughAddress { get; }
     public bool FallthroughRightHalf { get; }
+    /// <summary>Each instruction replays a backend fetch/prefetch before executing.</summary>
+    public bool ExplicitInstructionFetches { get; }
+    /// <summary>Each successful instruction notifies the supervisor completion hook.</summary>
+    public bool NotifyInstructionCompletion { get; }
     public int InstructionCount => Instructions.Count;
 
     // Per-hook accounting cache: the total cycle cost is fixed for an accounting

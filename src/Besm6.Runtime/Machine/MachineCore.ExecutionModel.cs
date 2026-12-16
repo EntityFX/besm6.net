@@ -9,6 +9,7 @@ using Besm6.Runtime.Modeling;
 using Besm6.Runtime.Timing;
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Supervisor;
+using Besm6.Jit.Integration;
 
 namespace Besm6.Runtime;
 
@@ -46,10 +47,14 @@ public partial class MachineCore
         HardwareModel.ConfigureAutomaticExecution(configuration.Execution);
         SupervisorIo.UseHardwareTiming(HardwareTimeline, HardwareModel.CreateMemoryPort(configuration.Memory), configuration.Devices);
         if (_hardwareConfiguration is null)
-            HardwareModel.InstructionCompleted += outcome =>
+        {
+            Action<HardwareInstructionOutcome> diagnostics = outcome =>
             {
                 if (outcome.Status == HardwareInstructionStatus.Completed) _simulation.EmitCompletedDiagnostics();
             };
+            HardwareModel.DiagnosticInstructionObserver = diagnostics;
+            HardwareModel.InstructionCompleted += diagnostics;
+        }
         _hardwareConfiguration = configuration;
         Cpu.PreparedExecutionOnly = true;
         ExecutionModel = MachineExecutionModel.Hardware;
@@ -119,6 +124,8 @@ public partial class MachineCore
         if (ExecutionModel != MachineExecutionModel.Hardware) throw new InvalidOperationException("Select hardware execution first.");
         if (!Enum.IsDefined(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
         var model = HardwareModel; ulong started = model.Timeline.Now.Nanoseconds;
+        bool hardwareJit = Cpu.GuestJitHook is JitProcessorHook;
+        bool allowJitObservers = StepTrace is null && RegisterTrace is null;
         bool timed = collectStatistics || speed == ExecutionSpeed.Original;
         var watch = timed && suppliedTime is null ? Stopwatch.StartNew() : null;
         IExecutionTimeSource? time = timed && suppliedTime is not null ?
@@ -133,7 +140,7 @@ public partial class MachineCore
         var wallLimit = wallClockLimitMs > 0 ? Stopwatch.StartNew() : null;
         try
         {
-            if (executionCheckpoint is null && wallLimit is null && pacer is null && !_simulation.EnableDubnaIdleSkip)
+            if (!hardwareJit && executionCheckpoint is null && wallLimit is null && pacer is null && !_simulation.EnableDubnaIdleSkip)
             {
                 long attempts = 0;
                 while (instructionLimit == 0 || attempts < instructionLimit)
@@ -160,40 +167,71 @@ public partial class MachineCore
             }
             else
             // Bound failed attempts independently, just as the functional supervisor runner does.
-            for (long attempt = 0; instructionLimit == 0 || attempt < instructionLimit; attempt++)
             {
-                executionCheckpoint?.Invoke(checked((long)completed));
-                if (wallLimit is not null && wallLimit.ElapsedMilliseconds >= wallClockLimitMs) break;
-                var step = model.AdvanceAutomaticTo(new(ulong.MaxValue), 1);
-                completed += step.Completed;
-                if (step.Completed > 0 && step.Instruction is { Instruction: { Instruction: { } decoded } handle } &&
-                    IsHardwareDubnaIdleReturn(decoded.Opcode, handle))
+                long attempt = 0;
+                while (instructionLimit == 0 || attempt < instructionLimit)
                 {
-                    // reference set cpu idle=2: at the exact Dubna dispatcher idle loop or
-                    // guarded pre-planner shape loop, wait directly for the next
-                    // hardware calendar event instead of spinning instruction by instruction.
-                    SupervisorIo?.CheckInitialSetup();
-                    // An event delivered while the idle-return instruction was retiring may
-                    // have raised an acceptable interrupt. Do not jump over it to the next
-                    // calendar event: that can coalesce two same-source interrupts and lose
-                    // a card column/timer edge. Let the next fetch accept the interrupt.
-                    if (!HardwarePendingInterruptBlocksIdleSkip() &&
-                        model.Timeline.NextEventTime is { } next && next.Nanoseconds > model.Timeline.Now.Nanoseconds)
-                        model.Timeline.AdvanceTo(next);
-                }
-                if (pacer is not null)
-                {
-                    ulong elapsed = model.Timeline.Now.Nanoseconds - started;
-                    if (elapsed >= checkpoint)
+                    executionCheckpoint?.Invoke(checked((long)completed));
+                    if (wallLimit is not null && wallLimit.ElapsedMilliseconds >= wallClockLimitMs) break;
+                    HardwareRunOutcome step;
+                    if (hardwareJit)
                     {
-                        pacer.SynchronizeSeconds(elapsed / 1_000_000_000.0);
-                        checkpoint = elapsed > ulong.MaxValue - 10_000_000 ? ulong.MaxValue : elapsed + 10_000_000;
+                        long remaining = instructionLimit == 0 ? long.MaxValue : instructionLimit - attempt;
+                        int maxBlockInstructions = executionCheckpoint is null && wallLimit is null
+                            ? (int)Math.Min(remaining, int.MaxValue) : 1;
+                        if (allowJitObservers &&
+                            model.TryExecuteJitBlock(maxBlockInstructions, allowJitObservers,
+                                out HardwareInstructionOutcome? jitOutcome, out int jitExecuted) &&
+                            jitOutcome is { } completedOutcome)
+                        {
+                            completed += (ulong)jitExecuted;
+                            attempt += jitExecuted;
+                            step = new HardwareRunOutcome(
+                                completedOutcome.Stopped ? HardwareRunBoundary.Stop : HardwareRunBoundary.InstructionLimit,
+                                (ulong)jitExecuted, model.Timeline.Now, completedOutcome);
+                        }
+                        else
+                        {
+                            step = model.AdvanceAutomaticTo(new(ulong.MaxValue), 1);
+                            completed += step.Completed;
+                            attempt++;
+                        }
                     }
+                    else
+                    {
+                        step = model.AdvanceAutomaticTo(new(ulong.MaxValue), 1);
+                        completed += step.Completed;
+                        attempt++;
+                    }
+                    if (step.Completed > 0 && step.Instruction is { Instruction: { Instruction: { } decoded } handle } &&
+                        IsHardwareDubnaIdleReturn(decoded.Opcode, handle))
+                    {
+                        // reference set cpu idle=2: at the exact Dubna dispatcher idle loop or
+                        // guarded pre-planner shape loop, wait directly for the next
+                        // hardware calendar event instead of spinning instruction by instruction.
+                        SupervisorIo?.CheckInitialSetup();
+                        // An event delivered while the idle-return instruction was retiring may
+                        // have raised an acceptable interrupt. Do not jump over it to the next
+                        // calendar event: that can coalesce two same-source interrupts and lose
+                        // a card column/timer edge. Let the next fetch accept the interrupt.
+                        if (!HardwarePendingInterruptBlocksIdleSkip() &&
+                            model.Timeline.NextEventTime is { } next && next.Nanoseconds > model.Timeline.Now.Nanoseconds)
+                            model.Timeline.AdvanceTo(next);
+                    }
+                    if (pacer is not null)
+                    {
+                        ulong elapsed = model.Timeline.Now.Nanoseconds - started;
+                        if (elapsed >= checkpoint)
+                        {
+                            pacer.SynchronizeSeconds(elapsed / 1_000_000_000.0);
+                            checkpoint = elapsed > ulong.MaxValue - 10_000_000 ? ulong.MaxValue : elapsed + 10_000_000;
+                        }
+                    }
+                    if (step.Boundary == HardwareRunBoundary.Stop)
+                    { outcome = LoadResult.Halt(Cpu.K, checked((long)completed)); break; }
+                    if (step.Boundary is HardwareRunBoundary.Cancelled or HardwareRunBoundary.WaitingForSignal or HardwareRunBoundary.TimeLimit)
+                    { outcome = LoadResult.Failed($"Hardware execution boundary: {step.Boundary}.", Cpu.K, checked((long)completed)); break; }
                 }
-                if (step.Boundary == HardwareRunBoundary.Stop)
-                { outcome = LoadResult.Halt(Cpu.K, checked((long)completed)); break; }
-                if (step.Boundary is HardwareRunBoundary.Cancelled or HardwareRunBoundary.WaitingForSignal or HardwareRunBoundary.TimeLimit)
-                { outcome = LoadResult.Failed($"Hardware execution boundary: {step.Boundary}.", Cpu.K, checked((long)completed)); break; }
             }
             outcome ??= LoadResult.StoppedByLimit(Cpu.K, checked((long)completed));
             pacer?.SynchronizeSeconds((model.Timeline.Now.Nanoseconds - started) / 1_000_000_000.0);

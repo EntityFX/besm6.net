@@ -32,8 +32,17 @@ namespace Besm6.Processor.Cpu
 
         /// <summary>Opt-in side guest-JIT hook for the unobserved fast path. Null by default.</summary>
         public Execution.IGuestJitHook? GuestJitHook { get; set; }
+        private long _failedStepAttempts;
+        /// <summary>Hosted supervisor contract: publish a pending BRZ command before instruction fetch.</summary>
+        internal bool HostedSupervisorCommandPublication { get; set; }
         internal CoreMemory? PlainCoreMemory => _memoryAccess.PlainCoreMemory;
+        internal IOperandMemory OperandMemory => _memoryAccess.OperandMemory;
+        internal IInstructionMemory? InstructionMemory => _memoryAccess.InstructionMemory;
         internal int MemorySize => _memoryAccess.MemorySize;
+        internal bool HandleSupervisorFailureForJit(Exception exception, uint start, bool right) =>
+            _executor.HandleSupervisorFailureForJit(exception, start, right);
+        internal static bool IsSupervisorGuestFailureForJit(Exception exception) =>
+            InstructionExecutor.IsSupervisorGuestFailure(exception);
         int IInstructionHost.TryExecuteGuestJit(IGuestJitHook hook, int maxInstructions,
             ref long completed, ref ulong tick, out bool stopped, out bool stopRequested) =>
             hook.TryExecute(this, maxInstructions, ref completed, ref tick, out stopped, out stopRequested);
@@ -296,7 +305,8 @@ namespace Besm6.Processor.Cpu
 
         internal bool CanExecuteUnobservedBlock =>
             !_executor.HasPreparedInstruction &&
-            _memoryAccess.IsPlainCoreMemory && TraceInstruction is null &&
+            (_memoryAccess.IsPlainCoreMemory || GuestJitHook is not null) &&
+            TraceInstruction is null &&
             !_traceController.IsEnabled && !_traceController.HasPending &&
             InstructionAccounting?.HasPending != true &&
             !_state.DebugState.DebugFetchArmed &&

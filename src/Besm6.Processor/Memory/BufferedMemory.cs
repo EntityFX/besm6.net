@@ -84,6 +84,24 @@ public sealed class BufferedMemory
         return word.Data;
     }
 
+    /// <summary>Side-effect-free peek at the strict command fetch source (BRS then MRAM).</summary>
+    internal Word48 PeekInstructionData(uint physicalAddress)
+    {
+        ValidateAddress(physicalAddress);
+        int index = _instructions.Find(physicalAddress);
+        MemoryWord50 word = index < 0 ? _memory.ReadRaw(physicalAddress) : _instructions.At(index).Word;
+        return word.Data;
+    }
+
+    /// <summary>Side-effect-free peek at the coherent hosted fetch source (BRS then BRZ/MRAM).</summary>
+    internal Word48 PeekHostedInstructionData(uint physicalAddress)
+    {
+        ValidateAddress(physicalAddress);
+        int index = _instructions.Find(physicalAddress);
+        MemoryWord50 word = index < 0 ? PeekOperand(physicalAddress) : _instructions.At(index).Word;
+        return word.Data;
+    }
+
     /// <summary>Commands come from BRS or MRAM, never from BRZ; only the selected half is checked.</summary>
     public Word48 FetchInstruction(uint physicalAddress, bool rightHalf)
     {

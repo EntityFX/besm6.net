@@ -212,6 +212,7 @@ namespace Besm6.Runtime
             // The buffered backend separates CPU access from coherent host loading/observation.
             // Dubna still uses the original direct CoreMemory path without a bus hop.
             Cpu = new CpuProcessor(cpuMemory, profile);
+            Cpu.HostedSupervisorCommandPublication = hostedSupervisorServices;
             Puncher = new Puncher(Memory, puncherOutputDir);
             Plotter = new Plotter();
 
@@ -314,6 +315,10 @@ namespace Besm6.Runtime
 
         internal bool ExecuteBlock(int count, ref long instructionsExecuted, long cycleLimit = long.MaxValue) =>
             _simulation.ExecuteBlock(count, ref instructionsExecuted, cycleLimit);
+
+        internal bool ExecuteBlock(int count, ref long instructionsExecuted, long cycleLimit,
+            long attemptLimit, out long attempts) =>
+            _simulation.ExecuteBlock(count, ref instructionsExecuted, cycleLimit, attemptLimit, out attempts);
 
         /// <summary>
         /// Запуск машины до достижения условия остановки.

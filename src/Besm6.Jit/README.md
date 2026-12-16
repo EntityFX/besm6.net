@@ -1,139 +1,178 @@
-# Besm6.Jit — opt-in side JIT infrastructure (PoC)
+# Besm6.Jit — opt-in side JIT infrastructure
 
-Статус: **экспериментальный боковой проект**. По умолчанию он выключен:
-`Processor.GuestJitHook` равен `null`, интерпретатор остаётся основным и
-эталонным путём. JIT включается только явно (`WhetstoneJitProbe` или
-`JitProcessorHook.Attach`); любой отказ backend'а/неподдерживаемая форма
-означает безопасный возврат на интерпретатор.
+Статус: **экспериментальный opt-in боковой проект**. По умолчанию он выключен:
+`Processor.GuestJitHook == null`, интерпретатор остаётся основным и эталонным путём.
+JIT включается только явно (`JitProcessorHook.Attach`, Web-флаг `jit`,
+`WhetstoneJitProbe --jit`); любая неподдерживаемая инструкция, профиль или
+чувствительная к таймингу граница означает безопасный возврат к эталонному
+исполнителю.
 
-## Что есть
+## Поддержанные режимы
 
-- **Контракт памяти/состояния** — `IJitMemory`, адаптер `CoreMemoryJitMemory`,
-  `JitExecutionContext` с архитектурными полями `K/A/Y/M[16]/R/C/CActive/
-  IsRightHalf/EffectiveAddress/StackCorrection`, учётом выполненных инструкций,
-  `Stopped`, `CodeModified` и снимком активного memory-watchpoint.
-- **Построитель блоков** — `JitBlockBuilder`: прямолинейный блок до
-  терминатора/неподдерживаемой инструкции/лимита инструкций, ключ
-  `JitBlockKey(Address, RightHalf, Profile)`, диапазон слов и FNV-1a
-  `Fingerprint`. Поддерживается весь стандартный набор hosted Dubna (кроме
-  `Mod/Ext/Op33/Op46/Op47/Ij` и экстракодов, перед которыми блок заканчивается
-  и работает интерпретатор): `Xta/Atx/Stx/Xts/Its/Sti`, арифметика
-  `APlusX/AMinusX/XMinusA/Amx/AMulX/ADivX/Avx`, логика
-  `Aax/Aex/Aox/Apx/Aux/Arx/Acx/Anx`, экспоненты/сдвиги
-  `EPlusX/EMinusX/EPlusN/EMinusN/Asx/Asn`, `Xtr/Rte/Yta/Ntr`, индексные
-  `Ati/Ita/Mtj/JPlusM`, `Vtm/Utm/Utc/Wtc`, переходы
-  `Uza/U1a/Uj/Vjm/Vzm/V1m/Op36/Vlm`, `Stop`.
-- **Семантика 48-битных операций** — `JitRuntime` вызывает общие
+| Режим | JIT-исполнение | Примечание |
+|---|---|---|
+| Hosted Dubna, `CoreMemory` (`max`/`virtual`) | да | основной быстрый путь |
+| Hosted Dubna, `CoreMemory`, `original` без покадрового таймера | да | при подключённом `HostedOriginalTiming`/наблюдателях — прозрачный fallback |
+| Functional `BufferedMemoryBackend` (hosted compatibility и strict) | да | BRZ/BRS, control bits, pending writes, self-modification |
+| Mapped memory, mathematical | да | RP/RZ, protection/control, panel, BRZ/BRS, prefetch |
+| Supervisor/functional mapped, native | да в mathematical mode | privileged/extracode/interrupt/fault/pending IRQ границы идут через Step |
+| Hosted supervisor services | да для ordinary math instructions | публикация BRZ-команд перед fetch сохранена; extracode/STOP обслуживает bridge |
+| Native OS Dubna Hardware (`HardwareProcessorModel`) | да (opt-in, transactional fast path) | JIT-блок исполняется над `HardwareJitMemory` с аналитическим hardware-таймингом; state/таймлайн/буферы/MRAM-банки коммитятся только при успехе, иначе откат и эталонный `AdvanceAutomaticTo` |
+
+### Что именно сохраняется
+
+- **Семантика блоков**: `JitIlEmitter` + `JitRuntime` используют общие
   `AdditiveOperations`/`MultiplicativeOperations`/`LogicalArithmeticOperations`,
-  сохраняет C-модификацию адреса, стековую коррекцию, правила нулевого адреса,
-  режимы `R`, самозапись (`CodeModified`) и memory-watchpoint'ы. В
-  `MultiplicativeOperations.AuDivide` оптимизирован 42-шаговый битовый цикл
-  деления (та же таблица переходов/округления, меньше ветвлений и вызовов
-  `AuBit`); добавлен случайный дифференциальный тест `ADivX` против
-  интерпретатора.
-- **Кэш и горячесть** — `JitBlockCache`: прямой массив на 65536 слотов
-  `(address, rightHalf)`; content-addressed `Fingerprint` в `TryGetCompiled`;
-  доверенный lookup после уведомлений о записи; инвалидация по 32K-битной карте
-  слов + спискам на слово; negative cache для неподдерживаемых PC; защита от
-  повторной компиляции «волатильных» адресов после инвалидации; статистика
-  `JitCacheStats`, включая `CompileMilliseconds`.
-- **Decoded fallback-план** — для «тёплых» блоков (до порога компиляции)
-  `JitBlockCache` кэширует декодированный `JitBlockPlan` и регистрирует его слова
-  для инвалидации. `JitProcessorHook` исполняет такой план своим интерпретатором
-  блоков (через те же `JitRuntime`-helper'ы), не возвращаясь в `Processor` на
-  каждой инструкции. Частичные префиксы блоков на границе batch-бюджета (256
-  инструкций) также исполняются внутри hook'а; неподдерживаемые инструкции
-  кэшируются как trusted-negative и быстро возвращают управление интерпретатору.
-- **Безопасный runner** — `JitBlockRunner.TryRun/TryRunCompiled`: `Fallback`,
-  `CodeModified` с инвалидацией, `Stopped` для `STOP`.
-- **Backend/эмиттер** — `JitIlEmitter` + `IJitEmitter`/`DynamicMethodEmitter` +
-  `ReflectionEmitBackend`. Backend генерирует статические методы в runtime-only
-  `AssemblyBuilder` с `MethodImplAttributes.AggressiveOptimization` (без Tier-0
-  `DynamicMethod` и его finalizer-ов). Эмиттер использует локальные счётчики
-  выполненных инструкций с flush в `catch`, branchless вычисление
-  C-модифицированного адреса, скип очистки `StackCorrection` после инструкций,
-  которые не могут её изменить, и проверку `CodeModified` только после store.
-- **Интеграционный hook** — `JitProcessorHook` реализует `IGuestJitHook` и
-  подключается к `Processor.GuestJitHook`, который вызывается только из
-  `InstructionExecutor.ExecuteUnobservedBlock`. При `null` горячий путь
-  интерпретатора не содержит per-instruction проверки hook'а. Hook:
-  - держит `JitExecutionContext` авторитетным между последовательными вызовами
-    без `Capture/Apply` на каждой границе;
-  - обновляет `ProcessorInstructionAccounting` по полному блоку O(1) через
-    заранее посчитанную стоимость тактов (`ComputeCycles`/`AccountBlock`);
-  - сохраняет `STOP`, исключения, `CodeModified`, watchpoint abort'ы и
-    pending-контракт аккаунтинга (префикс + `Begin` текущей инструкции);
-  - не вызывает `Capture/Apply` на каждую инструкцию fallback'а.
-- **Дифференциальные тесты** — `tests/Besm6.Jit.Tests` (33 теста): регистры,
-  память, STOP, самозапись, ветвления, стековые/индексные операции, все
-  поддерживаемые арифметические/логические/сдвиговые команды, `Utc/Wtc`,
-  условные переходы во всех режимах, ошибки деления/переполнения, случайные
-  `ADivX`-операнды, fallback'и backend'а, интеграционные тесты hook'а (цикл и
-  memory-watchpoint abort с аккаунтингом).
+  C-модификацию адреса, стековую коррекцию, режимы `R`, `STOP`, самозапись и
+  memory-watchpoint'ы. `ADivX` использует оптимизированный 42-шаговый `AuDivide`.
+- **Память**: для `CoreMemory` оставлен прямой fast-path. Для buffered/mapped
+  добавлены адаптеры `BufferedMemoryJitMemory` / `MappedMemoryJitMemory`:
+  - инструкции декодируются и проверяются по side-effect-free peek источника
+    команд (`ReadInstruction`), а при исполнении каждая инструкция заново
+    выполняет реальный `FetchInstruction` + `PrefetchInstruction` (контроль,
+    protection, admission, LRU буферов, faults);
+  - operand load/store идут через реальные `Read`/`Write` backend'а (BRZ/BRS,
+    control bits, mapping, panel, protection);
+  - для профилей без `CoreMemory.WriteObserver` блоки валидируются по
+    FNV-1a fingerprint при входе, что ловит внешние/гостевые изменения кода;
+  - в hosted supervisor bridge перед fetch сохранена публикация pending BRZ
+    команды через `StoreCommand`.
+- **Supervisor**: hook исполняет блоки только в `SupervisorMode.Mathematical`;
+  на каждой инструкции вызывается `CompletedInstruction` (watch-задержка),
+  обрабатываются instruction/operand watchpoints, protection/control/arithmetic
+  faults переводятся в supervisor interrupt entry с точными prefix-счётчиками,
+  а внешние/периферийные прерывания, privileged/extracode команды и `STOP`
+  возвращаются на Step-путь без потери pending semantics.
+- **Idle-skip и события**: при `EnableDubnaIdleSkip` и в privileged-режиме
+  functional supervisor блоки не обходят `FunctionalProcessorSimulation.Step`,
+  поэтому idle-skip, scheduler events, тики и внешние прерывания совпадают с
+  интерпретатором. В hosted bridge JIT-батч ограничен следующим событием и
+  `InstructionLimit`.
+- **Учёт**: `ProcessorInstructionAccounting` обновляется по фактическому
+  префиксу; при supervisor fault prefix учитывается без завершения упавшей
+  инструкции, в functional supervisor учитываются попытки (`FailedStepAttempts`),
+  чтобы `RunInstructions` с лимитом попыток вёл себя как Step-путь.
+- **Hardware fast path**: `HardwareProcessorModel.TryExecuteJitBlock` исполняет
+  компилированный блок только в CPU-only окне до следующего внешнего события
+  календаря, при persistent mapped BRZ/BRS, отсутствии trace/watch/accounting,
+  незавершённых controller/port запросов и `STOP`/privileged-special команд.
+  `HardwareJitMemory` заново считает fetch (`BufferHit` или MRAM-банк),
+  control duration, чтение операнда АУ (`+1.5` цикла), `SPOP→IZOP`/arithmetic
+  duration, одну или две передачи данных и публикацию BRZ с `writeVisibility`,
+  накапливая записи в overlay. На успехе обновляются `Processor`, `Timeline.Now`,
+  счётчики/`IssuedInstructions`/`CompletedInstructions`, банки MRAM и BRZ/BRS;
+  на любом исключении восстанавливаются снимки буферов/банков и эталонный путь
+  исполняет инструкцию с тем же временем и состоянием. `CompletedInstruction`
+  supervisor вызывается только после коммита; границы прерываний, таймеров,
+  idle-skip и pending-interrupt semantics остаются общими с эталонным циклом.
+- **Fallback-only**: при `GuestJitHook == null` горячий путь интерпретатора не
+  меняется; при ошибке backend'а/неподдерживаемой форме hook возвращает 0 и
+  вызывающий код исполняет эталонную инструкцию.
+
+## Архитектура
+
+- **Контракт памяти** — `IJitMemory : IMemory` с дополнительными членами
+  `ReadInstruction`, `FetchInstructionForJit`, `PrefetchInstruction`,
+  `RequiresExplicitInstructionFetch`, `RequiresInstructionCompletionNotification`,
+  `SupportsNativeStop`, `RequiresFingerprintValidation`.
+- **Состояние** — `JitExecutionContext`: архитектурные поля, `RawInstruction`,
+  `CompletedInstructionsInBlock`, `InstructionStarted`, `CodeModified`,
+  `InstructionCompleted`, снимок active memory-watch.
+- **Построитель/кэш** — `JitBlockBuilder`, `JitBlockCache`: прямолинейные блоки
+  до терминатора/неподдерживаемой инструкции/лимита, FNV-1a fingerprint,
+  инвалидация по записи, fallback-планы, trusted-negative кэш для plain Core.
+- **Backend/эмиттер** — `JitIlEmitter` + `DynamicMethodEmitter` +
+  `ReflectionEmitBackend` (runtime-only `AssemblyBuilder` с
+  `AggressiveOptimization`). Для explicit-fetch профилей PC/right-half
+  обновляются на каждой инструкции, чтобы fault'ы и supervisor return-words
+  видели точное состояние; добавлены per-instruction fetch и completion
+  callbacks.
+- **Интеграция** — `JitProcessorHook` (`IGuestJitHook`) подключается к
+  `Processor.GuestJitHook`; используется из
+  `InstructionExecutor.ExecuteUnobservedBlock`, а для hosted supervisor bridge —
+  через `FunctionalProcessorSimulation.TryExecuteHostedJitBatch`.
 
 ## Whetstone probe
 
-`tools/WhetstoneJitProbe` — opt-in runner/замер:
-- без `--jit` — обычный интерпретаторный прогон с JSON-статистикой;
+`tools/WhetstoneJitProbe`:
+- без `--jit` — интерпретаторный прогон с JSON-статистикой;
 - с `--jit` — подключает `JitProcessorHook` (по умолчанию `--threshold 8192`,
-  `--max-block 64`; порог/лимит можно переопределить).
+  `--max-block 64`);
+- `--machine-model dubna|buffered|supervisor-functional|hardware` (или
+  `--buffered`, `--supervisor-functional`) выбирает профиль памяти/машины;
+  `hardware` запускает native OS Dubna Hardware card job с Whetstone-колодой
+  (копии канонических медиа во временном каталоге, без изменения оригиналов).
 
-Probe включает `Config.MemoryWatchpointBatching` для JIT-варианта (hosted FOREX
-вооружает memory-watch через E67; batching сохраняет проверки watchpoint'ов в
-JIT-helper'ах), печатает JSON (`wallSeconds`, `cpuSeconds`,
-`statsElapsedSeconds`, `hostMips`, `completedInstructions`, `modelCycles`,
-`memorySha256`, `finalK/A/Y/R/M`, `jit.*`: `jitBlocksExecuted`,
-`jitInstructionsExecuted`, `fallbackBlocksExecuted`,
-`fallbackInstructionsExecuted`, `fallbackAttempts`, `warmingFallbacks`,
-`unsupportedFallbacks`, `compilations`, `invalidations`, `compileMilliseconds`
-и т.д.) и сохраняет полный гостевой вывод в `--output`.
+### Замеры (Release, `--speed max --limit 0`, 105 244 041 инструкция)
 
-```powershell
-dotnet tools/WhetstoneJitProbe/bin/Release/net8.0/WhetstoneJitProbe.dll `
-  --deck examples/whetstone-longbottom-forex.dub --limit 0 --speed max `
-  --output whet-interp.txt
-
-dotnet tools/WhetstoneJitProbe/bin/Release/net8.0/WhetstoneJitProbe.dll `
-  --deck examples/whetstone-longbottom-forex.dub --jit --limit 0 --speed max `
-  --output whet-jit.txt
-```
-
-Interleaved-замеры на текущем хосте (3 раунда, одна сессия, Release, hosted
-Dubna, `--speed max --guest-clock --limit 0`, 105 244 041 инструкция):
+Hosted Dubna, plain `CoreMemory` (3 interleaved-раунда, одна сессия):
 
 | Режим | Медиана wall, с | Медиана stats, с | Медиана host MIPS |
 |---|---:|---:|---:|
-| Интерпретатор | 8.82 | 8.78 | 11.99 |
-| JIT до оптимизации (commit 8898f8d) | 4.17 | 4.11 | 25.58 |
-| JIT после оптимизации | 2.28 | 2.24 | 47.03 |
+| Интерпретатор | 10.15 | 10.09 | 10.43 |
+| JIT | 2.61 | 2.57 | 41.03 |
 
-Ускорение нового JIT относительно прежнего JIT — около **1.83×** (по wall и
-MIPS), относительно интерпретатора — около **3.9×** (абсолютные времена зависят
-от фоновой нагрузки хоста). Вывод, `memorySha256`, счётчики инструкций/тактов и
-финальное состояние байт-в-байт совпадают с интерпретатором.
+Buffered memory (hosted compatibility), полный прогон:
 
-## Семантические границы PoC
+| Режим | wall, с | stats, с | host MIPS | JIT share |
+|---|---:|---:|---:|---:|
+| Интерпретатор | 14.57 | 14.52 | 7.25 | — |
+| JIT | 8.05 | 8.01 | 13.14 | 82.7% |
 
-- JIT поддерживает hosted Dubna + точный `CoreMemory`; supervisor/mapped memory,
-  buffered memory и hardware-режим не входят в PoC.
-- Блок заканчивается на любом управляющем переходе/`STOP`; суперблоки,
-  loop traces, цепочки блоков и persistable-кэш не реализованы.
-- При `CodeModified` блок завершается сразу после записавшей инструкции, кэш
-  инвалидируется, дальнейшее исполнение идёт через перехват/перекомпиляцию.
-  Адрес, чей скомпилированный блок был инвалидирован записью, помечается
-  «волатильным» и больше не компилируется (исполняется fallback-интерпретатором).
-- `original`/трассировка/наблюдатели/prepared-instruction lease не
-  поддерживаются hook'ом (при их наличии hook не вызывается условиями
-  `CanExecuteUnobservedBlock`); JIT оптимизирован для `max`/`virtual`
-  hosted-режима.
-- `InstructionAccounting` обновляется по фактически выполненному префиксу блока;
-  для `ProcessorInstructionAccounting` — быстрый путь через предпосчитанную
-  стоимость, для произвольной сессии — `Begin/Complete`.
+Supervisor-functional (hosted supervisor, mapped memory), первые 1 000 000
+инструкций (проверка совместимости/масштаба, не полный прогон):
 
-## Проверки
+| Режим | stats, с | host MIPS | инструкций | JIT instructions |
+|---|---:|---:|---:|---:|
+| Интерпретатор | 0.79 | 1.27 | 1 000 000 | — |
+| JIT | ~0.75–0.85 | ~1.2–1.3 | 1 000 000 | 82 746 |
+
+Для hosted Dubna и buffered полный вывод, `memorySha256`
+(`71D6A1C3...AFDE014`) и SHA-256 гостевого вывода
+(`915A4DB5...F36E1AD`) совпадают с интерпретатором. Для
+supervisor-functional на 1M инструкций совпадают `instructions`,
+`memorySha256` (`2C4FAE8E...`) и финальный `K`.
+
+Hardware-режим (native OS Dubna, `executionModel=hardware`, `speed=max`):
+
+- Synthetic differential-тесты (`HardwareJitIntegrationTests`) сверяют точные
+  `HardwareTimeline.Now`, `ProcessorSnapshot`, supervisor snapshot, физическую
+  память, BRZ/BRS и счётчики для 40 ordinary/data/arithmetic/control опкодов,
+  многоинструкционного цикла (48 инструкций, `JitInstructionsExecuted == 48`),
+  внешнего события календаря, timer/external interrupt с входом в вектор и
+  memory-control fault fallback.
+- Native OS Dubna Hardware card job (`hello`) с hook: `HELLO FROM OS DUBNA`,
+  `CardJobCompleted=true`, `W23`/`040489D`, drum/printer I/O и hardware timeline
+  совпадают с эталоном; `HookCalls > 0`, `JitBlocksExecuted > 0`,
+  `JitInstructionsExecuted > 0`. В текущем прогоне тест занимает ~22 с против
+  ~41 с у эталонного hardware-пути до этой задачи (те же `FastOptions`).
+- Whetstone Hardware, репрезентативный фрагмент 30 000 000 инструкций
+  (`--machine-model hardware --limit 30000000 --speed max --jit --threshold 4096`):
+  совпадают `instructions=30527555`, `hardwareNanoseconds=111259142495`,
+  финальные `K/A/Y/R/M`, `memorySha256` и вывод; wall 42.8 с против 51.7 с у
+  интерпретатора (`hostMips 0.713` против `0.590`), JIT share 43.3%
+  (`13 217 202` инструкции). Полный 237M-прогон Whetstone Hardware (~7 мин у
+  эталона) не повторялся; для проверки использован фрагмент.
+
+## Тесты
 
 ```powershell
 dotnet build Besm6.sln -c Release --nologo
-dotnet test tests/Besm6.Jit.Tests/Besm6.Jit.Tests.csproj -c Release
 dotnet test Besm6.sln -c Release --no-build --nologo --verbosity minimal
 ```
+
+- `tests/Besm6.Jit.Tests` — 33 дифференциальных/интеграционных теста базового
+  JIT (включая случайные `ADivX`-операнды и watchpoint abort).
+- `tests/Besm6.Runtime.Tests/JitModesIntegrationTests.cs` — интеграционные
+  differential-тесты: hosted Dubna (`original/max/virtual`), buffered hosted и
+  strict, mapped mathematical (remap, protection/control fault, watchpoint),
+  supervisor mapped (loop/accounting, fault prefix, arithmetic fault,
+  consecutive double interrupt, external interrupt, instruction watch),
+  hosted supervisor (публикация сгенерированной команды), functional и hardware
+  idle-skip/timeline, а также native OS Dubna Hardware hello card job с
+  подключённым hook.
+- `tests/Besm6.Runtime.Tests/HardwareJitIntegrationTests.cs` — hardware JIT
+  differential-тесты: поопкодное совпадение тайминга/состояния, блоковый цикл,
+  внешнее событие, timer interrupt/vector и fault fallback.
+- `tests/Besm6.AspNetCore.Web.Tests/WorkerTests.cs` — Web-валидация JIT для
+  buffered и supervisor-functional Full-запусков.

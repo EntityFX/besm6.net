@@ -91,6 +91,19 @@ public sealed class WorkerTests
     }
 
     [TestMethod]
+    [DataRow("buffered")]
+    [DataRow("supervisor-functional")]
+    public async Task JitFullRunIsAcceptedForBufferedAndSupervisorFunctional(string model)
+    {
+        await using var f = new Fixture();
+        await f.StartAsync("*assem\nvtm 7(2), stop\n*end file\n");
+        await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
+            "full", "max", 1000, MachineModel: model, Jit: true));
+        var completed = Fixture.Data(await f.UntilAsync("completed"));
+        Assert.IsTrue(completed.GetProperty("success").GetBoolean());
+    }
+
+    [TestMethod]
     public async Task HardwareRunsDubAndCanRestartInDubna()
     {
         await using var f = new Fixture(); await f.StartAsync(TwoInstructions);
@@ -533,7 +546,7 @@ public sealed class WorkerTests
     }
 
     [TestMethod]
-    public async Task JitRunsHostedDubnaFullAndRejectsUnsupportedModes()
+    public async Task JitRunsFullAcrossSupportedModelsAndRejectsDebug()
     {
         await using var f = new Fixture();
         await f.StartAsync(TwoInstructions);
@@ -543,8 +556,7 @@ public sealed class WorkerTests
 
         await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
             "full", MachineModel: "supervisor-functional", Jit: true));
-        var unsupported = await f.UntilAsync("error", allowError: true);
-        StringAssert.Contains(Fixture.Data(unsupported).GetProperty("message").GetString(), "JIT");
+        Assert.IsTrue(Fixture.Data(await f.UntilAsync("completed")).GetProperty("success").GetBoolean());
 
         await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
             "debug", MachineModel: "dubna", Jit: true));

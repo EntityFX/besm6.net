@@ -204,9 +204,8 @@ public sealed partial class WorkerSession : IDisposable
             throw new InvalidDataException("Invalid speed.");
         if (command.InstructionLimit is < 0 or > 1_000_000_000 || command.WallClockLimitMs is < 0 or > 3_600_000)
             throw new InvalidDataException("Invalid execution limit.");
-        if (command.Jit &&
-            (command.MachineModel is not ("hosted" or "dubna") || command.Mode != "full"))
-            throw new InvalidDataException("JIT is available only for hosted Dubna Full runs (plain CoreMemory).");
+        if (command.Jit && command.Mode != "full")
+            throw new InvalidDataException("JIT is available only for Full runs.");
 
         ReleaseJitHook();
         _machine?.Puncher.Finish();
@@ -247,6 +246,7 @@ public sealed partial class WorkerSession : IDisposable
                 _machine = hardware.Machine;
                 _loader = hardware.Loader;
                 _hardwareDub = true;
+                if (command.Jit) AttachJitHook(command);
                 _loader.LoadScript(command.JobPath);
             }
             else
@@ -265,16 +265,7 @@ public sealed partial class WorkerSession : IDisposable
                     HostFileDirectory: _directory));
                 _machine = session.Machine;
                 _loader = session.Loader;
-                if (command.Jit)
-                {
-                    var jit = cfg.Jit;
-                    _jitHook = JitProcessorHook.Attach(_machine.Cpu, new JitCacheOptions
-                    {
-                        CompileThreshold = jit.CompileThreshold,
-                        MaxBlockInstructions = jit.MaxBlockInstructions,
-                        Profile = jit.Profile,
-                    });
-                }
+                if (command.Jit) AttachJitHook(command, cfg);
             }
             _loader.Output = text => _output.Append("print", text);
             _loader.TerminalOutput = WriteTerminalOutput;
@@ -307,6 +298,19 @@ public sealed partial class WorkerSession : IDisposable
             ReleaseJitHook();
             await SendErrorAsync(ex);
         }
+    }
+
+    private void AttachJitHook(WorkerCommand command, Config? config = null)
+    {
+        if (!command.Jit || _machine is null) return;
+        config ??= Config.Load(Path.Combine(AppContext.BaseDirectory, "besm6.json"));
+        var jit = config.Jit;
+        _jitHook = JitProcessorHook.Attach(_machine.Cpu, new JitCacheOptions
+        {
+            CompileThreshold = jit.CompileThreshold,
+            MaxBlockInstructions = jit.MaxBlockInstructions,
+            Profile = jit.Profile,
+        });
     }
 
     private void ReleaseJitHook()

@@ -122,7 +122,7 @@
     'Time limit in seconds: 0 = unlimited.': 'Лимит времени в секундах: 0 — без ограничения.',
     'Guest Clock': 'Гостевой таймер',
     'JIT': 'JIT',
-    'Use JIT for hosted Dubna Full runs. Off by default; unsupported instructions fall back to the interpreter.': 'Использовать JIT для hosted Dubna при полном запуске. По умолчанию выключен; неподдерживаемые команды исполняет интерпретатор.',
+    'Use JIT for Full runs across supported memory and supervisor profiles. Off by default; unsupported instructions or timing-sensitive paths fall back to the interpreter.': 'Использовать JIT для полных запусков в поддерживаемых профилях памяти и супервизора. По умолчанию выключено; неподдерживаемые команды и чувствительные к таймингу пути исполняет интерпретатор.',
     'Auto-refresh': 'Автообновление',
     'Statistics': 'Статистика',
     'Refresh at most once per second while running. Leave unchecked for faster execution. Device output continues updating.': 'При выполнении обновление не чаще раза в секунду. Отключите для ускорения. Вывод устройств продолжает обновляться.',

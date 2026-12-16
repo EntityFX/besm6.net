@@ -2,6 +2,7 @@ using Besm6.Processor.Diagnostics;
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Machine;
 using Besm6.Architecture.Numerics;
+using Besm6.Architecture.State;
 using Besm6.Processor.Arithmetic;
 using Besm6.Processor.Cpu;
 using Besm6.Processor.Memory;
@@ -255,9 +256,18 @@ namespace Besm6.Processor.Execution
                 if (jitStopped) return true;
                 if (jitStopRequested) return false;
 
+                // Supervisor fallback (privileged/extracode/interrupt/pending IRQ/fault)
+                // returns to the functional Step path so semantic boundaries, idle-skip,
+                // timers and external interrupts remain identical to the reference loop.
+                if (_processor.Supervisor is not null)
+                    return false;
+
                 state.StackCorrection = 0;
                 state.K = ArchitectureConstants.NormalizeAddress(state.K);
                 ulong rawWord = _memory.MemFetch(state.K, state.IsRightHalf);
+                if (!_memory.IsPlainCoreMemory)
+                    _memory.PrefetchInstruction(ArchitectureConstants.NormalizeAddress(
+                        state.K + (state.IsRightHalf ? 2u : 1u)));
                 uint raw = (state.IsRightHalf ? (uint)rawWord : (uint)(rawWord >> 24)) & 0xFF_FFFFu;
                 DecodedInstruction instruction;
                 if (cache is not null)

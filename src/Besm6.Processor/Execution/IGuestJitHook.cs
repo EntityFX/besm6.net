@@ -24,4 +24,10 @@ public interface IGuestJitHook
         ref ulong tick,
         out bool stopped,
         out bool stopRequested);
+
+    /// <summary>
+    /// Flushes any authoritative JIT state back to the Processor when the host
+    /// owns boundaries between calls (for example the hosted supervisor bridge).
+    /// </summary>
+    void SyncState(CpuProcessor processor) { }
 }

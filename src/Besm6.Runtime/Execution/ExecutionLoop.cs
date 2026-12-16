@@ -181,7 +181,12 @@ namespace Besm6.Runtime.Execution
             var progressOutput = ProgressEnabled ? _progressOutput : null;
             long? attemptLimit = StepAttemptLimit;
             long stepAttempts = 0;
-            bool executeBlocks = !LoopDetect && progressOutput is null && attemptLimit is null && _originalTiming is null && _hostedSupervisor is null;
+            bool executeBlocks = !LoopDetect && progressOutput is null && _originalTiming is null &&
+                _hostedSupervisor is null && (attemptLimit is null || _machine.Cpu.GuestJitHook is not null);
+            bool hostedJitBatch = _hostedSupervisor is not null && _machine.Cpu.GuestJitHook is not null &&
+                !LoopDetect && progressOutput is null && _originalTiming is null && attemptLimit is null &&
+                InstructionExecuted is null && InstructionTrace is null && InstructionTraceHook is null &&
+                RegisterTrace is null && TypedInstructionTrace is null;
 
             const int LoopWindow = 20_000;
             const int LoopRange = 16;
@@ -209,13 +214,33 @@ namespace Besm6.Runtime.Execution
                         // an exception interrupted the preceding block.
                         if (wallLimitMs > 0)
                             count = Math.Min(count, 4096 - (int)(InstructionsExecuted & 4095));
-                        stopped = _machine.ExecuteBlock(count, ref _instructionsExecuted,
-                            pacer is null ? long.MaxValue : nextCheckpoint);
+                        if (attemptLimit is not null)
+                        {
+                            long remainingAttempts = attemptLimit.Value - stepAttempts;
+                            if (remainingAttempts <= 0) break;
+                            stopped = _machine.ExecuteBlock(count, ref _instructionsExecuted,
+                                pacer is null ? long.MaxValue : nextCheckpoint, remainingAttempts,
+                                out long usedAttempts);
+                            stepAttempts += usedAttempts;
+                        }
+                        else
+                        {
+                            stopped = _machine.ExecuteBlock(count, ref _instructionsExecuted,
+                                pacer is null ? long.MaxValue : nextCheckpoint);
+                        }
                     }
                     else
                     {
                         stepAttempts++;
-                        stopped = _hostedSupervisor is null ? _machine.Step(ref _instructionsExecuted) : _hostedSupervisor.Step(ref _instructionsExecuted);
+                        if (_hostedSupervisor is null)
+                            stopped = _machine.Step(ref _instructionsExecuted);
+                        else
+                        {
+                            long remaining = limit - InstructionsExecuted;
+                            int jitBatchLimit = remaining >= 256 ? 256 : (int)Math.Max(1, remaining);
+                            stopped = _hostedSupervisor.Step(
+                                ref _instructionsExecuted, hostedJitBatch, jitBatchLimit);
+                        }
                         if (_hostedSupervisor is not null && _machine.Cpu.LastStepCompleted)
                             InstructionExecuted?.Invoke(_hostedSupervisor.LastOpcode);
                     }

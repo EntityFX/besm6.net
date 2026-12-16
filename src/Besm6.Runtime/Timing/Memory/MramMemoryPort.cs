@@ -96,6 +96,26 @@ public sealed class MramMemoryPort
     }
     public HardwareInstant AvailableAt(uint address) => _banks.AvailableAt(address);
 
+    internal HardwareInstant[] SnapshotBankAvailability() => _banks.SnapshotAvailability();
+    internal void RestoreBankAvailability(HardwareInstant[] snapshot) => _banks.RestoreAvailability(snapshot);
+
+    /// <summary>
+    /// Synchronous CPU-only reservation for the opt-in hardware JIT path. The
+    /// caller guarantees that no other request is queued on this port and that
+    /// no external timeline event can interleave before the computed completion.
+    /// </summary>
+    internal HardwareInstant ReserveFastOperation(uint address, HardwareInstant requestTime,
+        bool write, out HardwareInstant started)
+    {
+        if (_activeCount != 0)
+            throw new InvalidOperationException("Cannot fast-reserve a non-idle MRAM port.");
+        var reservation = _banks.ReserveAtOrAfter(address, requestTime);
+        started = reservation.Started;
+        return write
+            ? reservation.Started + Configuration.WriteVisibility
+            : reservation.DataReady;
+    }
+
     public MramMemoryPort(PhysicalMemory memory, HardwareTimeline timeline, MramPortConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(memory);

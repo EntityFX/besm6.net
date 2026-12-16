@@ -213,6 +213,20 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         return entry.Word.Data;
     }
 
+    /// <summary>Side-effect-free peek at the command source for JIT decode/fingerprinting.</summary>
+    internal Word48 PeekInstructionWord(uint address, bool rightHalf)
+    {
+        var request = new MemoryRequestAddress(address, Supervisor);
+        ResolvedMemoryAddress resolved;
+        try { resolved = Assignment.ResolveInstruction(address, Supervisor, rightHalf); }
+        catch (MemoryProtectionException) { return Word48.Zero; }
+        int index = _instructions.Find(request);
+        MemoryWord50 word;
+        if (index >= 0) word = _instructions.At(index).Word;
+        else word = resolved.Kind == MemoryAddressKind.PanelRegister ? _panel[address] : PhysicalMemory.ReadRaw(resolved.Address);
+        return word.Data;
+    }
+
     /// <summary>Publish and release BRZ using current RP; does not invalidate BRS.</summary>
     public void FlushOperands()
     {
@@ -387,6 +401,32 @@ public sealed partial class MappedMemoryBackend : IInstructionMemory, ICommandMe
         public int Count { get; private set; }
         public bool IsFull => Count == capacity;
         public AddressedMemoryBufferEntry At(int index) => _entries[index];
+
+        internal HardwareBufferSnapshot.BufferState CaptureHardwareState() => new()
+        {
+            Count = Count,
+            Entries = (AddressedMemoryBufferEntry[])_entries.Clone(),
+            Slots = (int[])_slots.Clone(),
+            Registers = (MemoryWord50[])_registers.Clone(),
+            Versions = (ulong[])_versions.Clone(),
+            Valid = (bool[])_valid.Clone(),
+            Dirty = (bool[])_dirty.Clone(),
+            Tabst = _tabst,
+            Oldest = _oldest,
+        };
+
+        internal void RestoreHardwareState(HardwareBufferSnapshot.BufferState state)
+        {
+            Count = state.Count;
+            Array.Copy(state.Entries, _entries, _entries.Length);
+            Array.Copy(state.Slots, _slots, _slots.Length);
+            Array.Copy(state.Registers, _registers, _registers.Length);
+            Array.Copy(state.Versions, _versions, _versions.Length);
+            Array.Copy(state.Valid, _valid, _valid.Length);
+            Array.Copy(state.Dirty, _dirty, _dirty.Length);
+            _tabst = state.Tabst;
+            _oldest = state.Oldest;
+        }
 
         public int PendingWriteCount
         {

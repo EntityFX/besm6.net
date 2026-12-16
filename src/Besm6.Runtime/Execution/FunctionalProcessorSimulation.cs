@@ -242,9 +242,56 @@ internal sealed class FunctionalProcessorSimulation
     /// Executes a bounded batch through the same Step path. The counter advances
     /// only after a successful step, including STOP; exceptions leave it exact.
     /// </summary>
-    internal bool ExecuteBlock(int count, ref long instructionsExecuted, long cycleLimit = long.MaxValue)
+    /// <summary>
+    /// Bounded hosted-supervisor JIT batch: normal instructions run through the
+    /// opt-in hook while clock ticks, scheduled events and accounting stay aligned
+    /// with the functional step path. Extracodes and STOP are left to the bridge.
+    /// </summary>
+    internal bool TryExecuteHostedJitBatch(IGuestJitHook hook, int maxInstructions,
+        ref long instructionsExecuted, out bool handled)
     {
         EnsureExecutionAllowed();
+        handled = false;
+        if (maxInstructions <= 0) return false;
+        DeliverCurrentEvents();
+        if (Cpu.InstructionAccounting?.AtCycleLimit == true) return false;
+        if (!Cpu.CanExecuteUnobservedBlock) return false;
+        if (EnableDubnaIdleSkip && Cpu.Profile == ProcessorProfile.Supervisor &&
+            TryGetDubnaIdleTarget(out _, out _))
+            return false;
+        if (Cpu.Supervisor is { Mode: not SupervisorMode.Mathematical })
+            return false;
+        var previousBlockStop = Cpu.UnobservedBlockStop;
+        Cpu.UnobservedBlockStop = tick => _scheduler.NextEventTick is ulong next && tick >= next;
+        try
+        {
+            int batch = maxInstructions;
+            if (_scheduler.NextEventTick is ulong next)
+            {
+                if (next <= _clock.Tick) return false;
+                batch = (int)Math.Min((ulong)batch, next - _clock.Tick);
+            }
+            if (batch <= 0) return false;
+            long failedBefore = Cpu.FailedStepAttempts;
+            int executed = Cpu.TryExecuteGuestJit(hook, batch, ref instructionsExecuted,
+                ref _clock.TickReference, out bool stopped, out _);
+            long failed = Cpu.FailedStepAttempts - failedBefore;
+            handled = executed > 0 || failed > 0 || stopped;
+            DeliverCurrentEvents();
+            return handled;
+        }
+        finally { Cpu.UnobservedBlockStop = previousBlockStop; }
+    }
+
+    internal bool ExecuteBlock(int count, ref long instructionsExecuted, long cycleLimit = long.MaxValue) =>
+        ExecuteBlock(count, ref instructionsExecuted, cycleLimit, long.MaxValue, out _);
+
+    internal bool ExecuteBlock(int count, ref long instructionsExecuted, long cycleLimit,
+        long attemptLimit, out long attempts)
+    {
+        EnsureExecutionAllowed();
+        attempts = 0;
+        bool trackAttempts = attemptLimit != long.MaxValue;
         var previousBlockStop = Cpu.UnobservedBlockStop;
         Cpu.UnobservedBlockStop = tick => _scheduler.NextEventTick is ulong next && tick >= next;
         try
@@ -252,28 +299,60 @@ internal sealed class FunctionalProcessorSimulation
         var accounting = Cpu.InstructionAccounting;
         if (accounting is not null) accounting.CycleLimit = cycleLimit;
         long end = instructionsExecuted + count;
-        while (instructionsExecuted < end)
+        while (instructionsExecuted < end && attempts < attemptLimit)
         {
+            if (Cpu.Supervisor is { Mode: not SupervisorMode.Mathematical })
+            {
+                // Privileged supervisor/extracode/interrupt code keeps the exact
+                // reference Step boundaries (idle-skip, devices, interrupts, faults).
+                while (instructionsExecuted < end &&
+                       Cpu.Supervisor is { Mode: not SupervisorMode.Mathematical })
+                {
+                    if (accounting?.AtCycleLimit == true) return false;
+                    if (trackAttempts && attempts >= attemptLimit) return false;
+                    if (Step(ref instructionsExecuted)) return true;
+                    if (trackAttempts) attempts++;
+                }
+                return false;
+            }
             DeliverCurrentEvents();
             if (accounting?.AtCycleLimit == true) return false;
-            if (StepTrace is null && RegisterTrace is null && Cpu.CanExecuteUnobservedBlock)
+            bool idleSensitive = EnableDubnaIdleSkip && Cpu.Profile == ProcessorProfile.Supervisor &&
+                TryGetDubnaIdleTarget(out _, out _);
+            if (StepTrace is null && RegisterTrace is null && Cpu.CanExecuteUnobservedBlock &&
+                !idleSensitive)
             {
                 int batch = (int)(end - instructionsExecuted);
                 if (_scheduler.NextEventTick is ulong next)
-                batch = (int)Math.Min((ulong)batch, next - _clock.Tick);
+                    batch = (int)Math.Min((ulong)batch, next - _clock.Tick);
+                if (trackAttempts)
+                    batch = (int)Math.Min((ulong)batch, (ulong)(attemptLimit - attempts));
+                if (batch <= 0) return false;
                 long batchEnd = instructionsExecuted + batch;
+                long failedBefore = trackAttempts ? Cpu.FailedStepAttempts : 0;
+                long completedBefore = instructionsExecuted;
                 bool stopped = Cpu.ExecuteUnobservedBlock(batch,
-                ref instructionsExecuted, ref _clock.TickReference);
+                    ref instructionsExecuted, ref _clock.TickReference);
+                if (trackAttempts)
+                {
+                    long failedDelta = Cpu.FailedStepAttempts - failedBefore;
+                    long completedDelta = instructionsExecuted - completedBefore;
+                    attempts += completedDelta + failedDelta;
+                }
                 DeliverCurrentEvents();
                 if (stopped) return true;
                 if (accounting?.AtCycleLimit == true) return false;
                 if (instructionsExecuted == end) return false;
+                if (trackAttempts && attempts >= attemptLimit) return false;
                 if (instructionsExecuted == batchEnd) continue;
             }
+            if (trackAttempts && attempts >= attemptLimit) return false;
             // Events may have installed hooks or modified the next instruction.
             // Recheck at the top after a completed batch; an extracode returns
             // without reaching its requested boundary and needs the ordinary step.
-            if (Step(ref instructionsExecuted)) return true;
+            bool stepStopped = Step(ref instructionsExecuted);
+            if (trackAttempts) attempts++;
+            if (stepStopped) return true;
             if (accounting?.AtCycleLimit == true) return false;
         }
         return false;

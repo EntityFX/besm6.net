@@ -26,4 +26,5 @@ internal interface IInstructionHost
     void CancelInstructionTrace();
     bool DebugCheckFetch(uint address, uint opcode);
     void StackCorrection();
+    void RecordFailedStepAttempt() { }
 }

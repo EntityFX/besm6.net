@@ -35,7 +35,7 @@ public sealed partial class InstructionExecutor
         }
     }
 
-    private static bool IsSupervisorGuestFailure(Exception failure) => failure is
+    internal static bool IsSupervisorGuestFailure(Exception failure) => failure is
         HardwareWatchException or MemoryProtectionException or MemoryControlException ||
         failure is ProcessorException cpuFailure &&
         (cpuFailure.Message.StartsWith("Illegal instruction", StringComparison.Ordinal) ||
@@ -47,6 +47,9 @@ public sealed partial class InstructionExecutor
         var fault = DescribeSupervisorFailure(exception, start, right);
         return InterruptFailedStep(supervisor, fault.Signal, fault.ReturnWord, fault.Flags);
     }
+
+    internal bool HandleSupervisorFailureForJit(Exception exception, uint start, bool right) =>
+        HandleSupervisorFailure(_processor.Supervisor!, exception, start, right);
 
     private readonly record struct SupervisorFailureDescription(ulong Signal, uint ReturnWord, uint Flags);
 
@@ -105,6 +108,7 @@ public sealed partial class InstructionExecutor
         _processor.StackCorrection();
         _processor.CancelInstructionTrace();
         _processor.LastStepCompleted = false;
+        _processor.RecordFailedStepAttempt();
         supervisor.AcceptInternalInterrupt(signal, returnWord, flags);
         return false;
     }

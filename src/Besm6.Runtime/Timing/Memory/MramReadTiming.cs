@@ -53,6 +53,27 @@ public sealed class MramReadTiming
 
     public HardwareInstant AvailableAt(uint physicalAddress) => _available[BankOf(physicalAddress)];
 
+    /// <summary>Fast CPU-only path used while no queued port requests exist.</summary>
+    internal HardwareInstant[] SnapshotAvailability() => (HardwareInstant[])_available.Clone();
+
+    internal void RestoreAvailability(HardwareInstant[] snapshot)
+    {
+        if (snapshot.Length != _available.Length)
+            throw new ArgumentException("Invalid bank availability snapshot.", nameof(snapshot));
+        snapshot.CopyTo(_available, 0);
+    }
+
+    internal MramReadReservation ReserveAtOrAfter(uint physicalAddress, HardwareInstant requestTime)
+    {
+        int bank = BankOf(physicalAddress);
+        HardwareInstant start = requestTime.Nanoseconds >= _available[bank].Nanoseconds
+            ? requestTime : _available[bank];
+        var dataReady = start + ReadLatency;
+        var available = start + BankCycle;
+        _available[bank] = available;
+        return new(bank, start, dataReady, available);
+    }
+
     /// <summary>
     /// Accepts only an immediately available bank. False does not reserve or
     /// enqueue a request; the UU/arbitration model chooses when to retry.

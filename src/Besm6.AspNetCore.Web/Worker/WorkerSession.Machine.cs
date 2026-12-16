@@ -75,6 +75,7 @@ public sealed partial class WorkerSession
                     : NativeOsBootSession.DefaultInstructionBudget,
             });
             _machine = _nativeOsBoot.Machine;
+            AttachJitHook(command);
             AttachDeviceSinks();
             AttachOsBootSinks();
             _nativeOsBoot.Prepare();
@@ -83,6 +84,7 @@ public sealed partial class WorkerSession
             return;
         }
         _machine = configuration.CreateMachine(command.MachineModel is "supervisor-hardware" or "native" ? MachineExecutionModel.Hardware : MachineExecutionModel.Functional);
+        AttachJitHook(command);
         AttachDeviceSinks();
         _machine.SupervisorIo!.ConsoleOutput += (_, value) => _output.Append("terminal", ((char)value).ToString());
         _machine.SupervisorIo.SerialOutput += (_, value) => _output.Append("terminal", ((char)value).ToString());

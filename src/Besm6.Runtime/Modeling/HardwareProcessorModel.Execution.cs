@@ -68,6 +68,7 @@ internal sealed partial class HardwareProcessorModel
         else Ownership?.HardwareExecutionChanged(active);
     }
     internal Action<HardwareInstructionOutcome>? InstructionCompleted { get; set; }
+    internal Action<HardwareInstructionOutcome>? DiagnosticInstructionObserver { get; set; }
     internal ulong IssuedInstructions { get; private set; }
     internal ulong CompletedInstructions { get; private set; }
     internal ulong CancelledInstructions { get; private set; }

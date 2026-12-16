@@ -58,12 +58,14 @@ public sealed class JitBlockBuilder
             if (pc == 0 || pc >= (uint)memory.Size)
                 break;
 
-            ulong word = memory.Read(pc).Value;
+            ulong word = memory.ReadInstruction(pc).Value;
             uint rawHalf = rightHalf
                 ? (uint)(word & 0xFFFFFFUL)
                 : (uint)((word >> 24) & 0xFFFFFFUL);
             var decoded = InstructionCodec.DecodeHalf(rawHalf);
             if (!IsSupported(decoded.Opcode))
+                break;
+            if (decoded.Opcode == Opcode.Stop && !memory.SupportsNativeStop)
                 break;
 
             instructions.Add(new JitInstruction(
@@ -96,7 +98,9 @@ public sealed class JitBlockBuilder
             lastWordExclusive,
             fingerprint,
             pc,
-            rightHalf);
+            rightHalf,
+            memory.RequiresExplicitInstructionFetch,
+            memory.RequiresInstructionCompletionNotification);
     }
 
     private static void AdvanceHalf(ref uint pc, ref bool rightHalf)

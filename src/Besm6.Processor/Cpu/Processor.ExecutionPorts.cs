@@ -23,6 +23,7 @@ namespace Besm6.Processor.Cpu
         void IInstructionHost.CancelInstructionTrace() => CancelInstructionTrace();
         void IInstructionHost.StackCorrection() => StackCorrection();
         bool IInstructionHost.DebugCheckFetch(uint address, uint opcode) => DebugCheckFetch(address, opcode);
+        void IInstructionHost.RecordFailedStepAttempt() => _failedStepAttempts++;
 
         bool IFunctionalProcessorExecution.HasPreparedInstruction => HasPreparedInstruction;
         bool IFunctionalProcessorExecution.CanExecuteUnobservedBlock => CanExecuteUnobservedBlock;
@@ -31,6 +32,11 @@ namespace Besm6.Processor.Cpu
         Func<ulong, bool>? IInstructionHost.UnobservedBlockStop => UnobservedBlockStop;
         bool IFunctionalProcessorExecution.ExecuteUnobservedBlock(int count, ref long completed, ref ulong tick) =>
             ExecuteUnobservedBlock(count, ref completed, ref tick);
+        long IFunctionalProcessorExecution.FailedStepAttempts => _failedStepAttempts;
+        Execution.IGuestJitHook? IFunctionalProcessorExecution.GuestJitHook => GuestJitHook;
+        int IFunctionalProcessorExecution.TryExecuteGuestJit(Execution.IGuestJitHook hook,
+            int maxInstructions, ref long completed, ref ulong tick, out bool stopped, out bool stopRequested) =>
+            hook.TryExecute(this, maxInstructions, ref completed, ref tick, out stopped, out stopRequested);
         bool IPreparedProcessorExecution.HasPreparedInstruction => HasPreparedInstruction;
         PreparedInstruction IPreparedProcessorExecution.PrepareInstruction() =>
             PrepareInstruction();

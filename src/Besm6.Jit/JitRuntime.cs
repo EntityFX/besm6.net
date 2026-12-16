@@ -25,13 +25,44 @@ public static class JitRuntime
     private const ulong Bits41 = ArchitectureConstants.BITS41;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void FetchInstructionForBlock(
+        JitExecutionContext context, uint address, bool rightHalf, uint expectedRawHalf)
+    {
+        context.InstructionStarted = false;
+        uint normalized = address & AddressMask;
+        if (normalized == 0)
+            throw new ProcessorException("Jump to zero");
+        Word48 fetched = context.Memory.FetchInstructionForJit(normalized, rightHalf);
+        uint actual = rightHalf
+            ? (uint)(fetched.Value & 0xFFFFFFUL)
+            : (uint)((fetched.Value >> 24) & 0xFFFFFFUL);
+        context.RawInstruction = actual;
+        if (actual != expectedRawHalf)
+            throw new JitInstructionMismatchException(normalized, rightHalf);
+        context.Memory.PrefetchInstruction(
+            (normalized + (rightHalf ? 2u : 1u)) & AddressMask);
+        context.InstructionStarted = true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static void NotifyInstructionCompleted(JitExecutionContext context)
+    {
+        context.InstructionCompleted?.Invoke();
+        context.HardwareInstructionCompleted?.Invoke();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong LoadWord(JitExecutionContext context, uint address)
     {
         uint normalized = address & AddressMask;
         if (normalized == context.WatchedLoadAddress)
             context.MemoryWatchCheck?.Invoke(normalized, 2);
         if (normalized == 0)
+        {
+            if (context.Memory.TracksZeroOperandAddress)
+                _ = context.Memory.Read(0);
             return 0;
+        }
         if (context.Core is { } core)
             return core.ReadWordValueFast(normalized);
         return context.Memory.Read(normalized).Value;
@@ -44,16 +75,20 @@ public static class JitRuntime
         if (normalized == context.WatchedStoreAddress)
             context.MemoryWatchCheck?.Invoke(normalized, 1);
         if (normalized == 0)
+        {
+            if (context.Memory.TracksZeroOperandAddress)
+                context.Memory.Write(0, new Word48(value));
             return;
+        }
         if (context.Core is { } core)
         {
             core.WriteWordValueFast(normalized, value);
-            context.Cache?.InvalidateWordFast(normalized);
         }
         else
         {
             context.Memory.Write(normalized, new Word48(value));
         }
+        context.Cache?.InvalidateWordFast(normalized);
         if (normalized >= context.BlockRangeStart && normalized < context.BlockRangeEndExclusive)
             context.CodeModified = true;
     }

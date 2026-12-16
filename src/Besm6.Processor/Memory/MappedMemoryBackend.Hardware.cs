@@ -15,6 +15,58 @@ internal enum BufferedStoreAcceptance { WaitingForSlot, Accepted, AcceptedWithPu
 
 public sealed partial class MappedMemoryBackend
 {
+    internal sealed class HardwareBufferSnapshot
+    {
+        internal sealed class BufferState
+        {
+            internal int Count;
+            internal AddressedMemoryBufferEntry[] Entries = null!;
+            internal int[] Slots = null!;
+            internal MemoryWord50[] Registers = null!;
+            internal ulong[] Versions = null!;
+            internal bool[] Valid = null!;
+            internal bool[] Dirty = null!;
+            internal uint Tabst;
+            internal int Oldest;
+        }
+
+        internal BufferState Operands = null!;
+        internal BufferState Instructions = null!;
+        internal int PanelStores;
+        internal bool ReserveOperandSlot;
+        internal MemoryFault? LastFault;
+        internal ulong HardwareReadEpoch;
+        internal ulong HardwareStoreEpoch;
+        internal int HardwarePublicationSlot;
+    }
+
+    internal bool PersistentOperandCache => _operands.Persistent;
+
+    internal HardwareBufferSnapshot CaptureHardwareBufferSnapshot() => new()
+    {
+        Operands = _operands.CaptureHardwareState(),
+        Instructions = _instructions.CaptureHardwareState(),
+        PanelStores = _panelStores,
+        ReserveOperandSlot = _reserveOperandSlot,
+        LastFault = LastFault,
+        HardwareReadEpoch = _hardwareReadEpoch,
+        HardwareStoreEpoch = _hardwareStoreEpoch,
+        HardwarePublicationSlot = _hardwarePublicationSlot,
+    };
+
+    internal void RestoreHardwareBufferSnapshot(HardwareBufferSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        _operands.RestoreHardwareState(snapshot.Operands);
+        _instructions.RestoreHardwareState(snapshot.Instructions);
+        _panelStores = snapshot.PanelStores;
+        _reserveOperandSlot = snapshot.ReserveOperandSlot;
+        LastFault = snapshot.LastFault;
+        _hardwareReadEpoch = snapshot.HardwareReadEpoch;
+        _hardwareStoreEpoch = snapshot.HardwareStoreEpoch;
+        _hardwarePublicationSlot = snapshot.HardwarePublicationSlot;
+    }
+
     internal MappedStoreAdmission AdmitHardwareStore(uint address, Word48 word)
     {
         var request = new MemoryRequestAddress(address, AssignmentBlocked);

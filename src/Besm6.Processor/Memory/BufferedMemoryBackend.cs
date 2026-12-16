@@ -37,6 +37,8 @@ public sealed class BufferedMemoryBackend : IInstructionMemory, ICommandMemory
     }
     public Word48 FetchInstruction(uint address, bool rightHalf) => HostedCompatibility
         ? Buffers.FetchHostedInstruction(address, rightHalf) : Buffers.FetchInstruction(address, rightHalf);
+    internal Word48 PeekInstructionWord(uint address) => HostedCompatibility
+        ? Buffers.PeekHostedInstructionData(address) : Buffers.PeekInstructionData(address);
     public void StoreCommand(uint address, Word48 word) => HostMemory.Write(address, word);
 
     private sealed class HostView(BufferedMemoryBackend backend) : IHostMemory

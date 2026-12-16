@@ -29,7 +29,7 @@ internal sealed class HostedSupervisorBridge(MachineCore machine, ExtracodeHandl
         supervisor.Mode = SupervisorMode.Mathematical;
     }
 
-    public bool Step(ref long completed)
+    public bool Step(ref long completed, bool allowJitBatch = false, int jitBatchLimit = 256)
     {
         var cpu = machine.Cpu;
         var memory = machine.MappedMemory!;
@@ -59,6 +59,15 @@ internal sealed class HostedSupervisorBridge(MachineCore machine, ExtracodeHandl
         // that job-level STOP as the end of the hosted run after executing the
         // instruction, matching the monitor service convention.
         bool jobStop = instruction.Opcode == Opcode.Stop && supervisor.Mode == SupervisorMode.Mathematical;
+        if (allowJitBatch && !jobStop && instruction.Opcode != Opcode.Stop &&
+            !ExtracodeInstructionExecutor.CanExecute(instruction.Opcode) &&
+            cpu.GuestJitHook is { } jit)
+        {
+            machine.Simulation.TryExecuteHostedJitBatch(
+                jit, Math.Clamp(jitBatchLimit, 1, 256), ref completed, out bool handled);
+            jit.SyncState(cpu);
+            if (handled) return false;
+        }
         bool stopped;
         try { stopped = machine.Step(ref completed); }
         catch (SupervisorHaltException error) when (cpu.InterceptCount > 0 &&
