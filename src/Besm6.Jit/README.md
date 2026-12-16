@@ -1,5 +1,7 @@
 # Besm6.Jit — opt-in side JIT infrastructure
 
+Подробное описание устройства: [Устройство JIT БЭСМ-6](../../docs/besm6-jit.md).
+
 Статус: **экспериментальный opt-in боковой проект**. По умолчанию он выключен:
 `Processor.GuestJitHook == null`, интерпретатор остаётся основным и эталонным путём.
 JIT включается только явно (`JitProcessorHook.Attach`, Web-флаг `jit`,
