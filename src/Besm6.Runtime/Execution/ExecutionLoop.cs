@@ -4,6 +4,7 @@ using System.Diagnostics;
 using Besm6.Architecture.Isa;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
+using Besm6.Runtime.Machine;
 using Besm6.Runtime.Diagnostics;
 using Besm6.Processor.Cpu;
 using Besm6.Architecture.Machine;
@@ -95,6 +96,8 @@ namespace Besm6.Runtime.Execution
         private double ReadGuestTimeSeconds()
         {
             if (!GuestClockEnabled) return 0;
+            if (_machine.ExecutionModel == MachineExecutionModel.Hardware && _machine.ExistingHardwareModel is { } hardware)
+                return (hardware.Timeline.Now.Nanoseconds / 20_000_000UL) * 0.02;
             if (Speed == ExecutionSpeed.Virtual)
                 return Math.Floor((_guestHostClock?.ElapsedSeconds ?? 0) * 50) * 0.02;
             if (_originalTiming is { } timing)
@@ -118,6 +121,7 @@ namespace Besm6.Runtime.Execution
             _machine.Cpu.ExtracodeDispatch =
                 (_extracode ?? throw new InvalidOperationException("No hosted extracode handler.")).Handle;
             _hostedSupervisor?.Prepare();
+            if (_hostedSupervisor is not null) _machine.AttachHostedSupervisorBridge(_hostedSupervisor);
         }
 
         public ExtracodeRouting Routing { get; set; } = ExtracodeRouting.Hosted;

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Besm6.Architecture.Isa;
+using Besm6.Architecture.State;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Profiling;
 using Besm6.Runtime.Timing.Calendar;
@@ -97,6 +98,22 @@ public static class HardwareSupervisorDefaults
                 }
             }
         };
+    }
+
+    /// <summary>
+    /// Hardware supervisor defaults for hosted Dubna toolchain .dub jobs.
+    /// Uses the hosted mathematical space geometry and logical MRAM banking
+    /// required by the mapped 32K mathematical view.
+    /// </summary>
+    public static MachineCore CreateHostedHardwareMachine(ExecutionSpeed speed, long instructionLimit,
+        HardwareClockBasis clockBasis = HardwareClockBasis.Book110)
+    {
+        var configuration = Create(speed, instructionLimit, "extended512k", clockBasis);
+        var machine = MachineCore.CreateHostedSupervisorHardware();
+        machine.Cpu.Supervisor!.Status = new ControlUnitStatus((ControlUnitFlags)configuration.ControlFlags);
+        machine.Cpu.StartAt(configuration.EntryAddress);
+        machine.UseHardwareExecution(configuration.Timing!.Create());
+        return machine;
     }
 
     private static Dictionary<string, ulong> ControlDurations(ulong cycleNs)

@@ -436,6 +436,8 @@ dotnet run --project tools/WhetstoneJitProbe/WhetstoneJitProbe.csproj -c Release
 Для эталона убирается `--jit`; для native OS Dubna Hardware выбирается
 `--machine-model hardware`. Полный hardware-прогон значительно дороже
 функционального. Probe работает с временными копиями носителей.
+В Web JIT также проверяется на Dhrystone в режимах `supervisor-hardware` и
+`native` (hosted toolchain `.dub` под аппаратным владельцем).
 
 ## 11. Проверка корректности и измерения
 

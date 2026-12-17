@@ -19,6 +19,17 @@ namespace Besm6.Runtime.Loading
     {
         public const int DefaultLoadBase = 512;
 
+        /// <summary>True when the parsed job follows the hosted MONSYS/toolchain path
+        /// rather than a self-contained raw or assembler guest image.</summary>
+        public static bool RequiresHostedSupervisorToolchain(DubJob job)
+        {
+            ArgumentNullException.ThrowIfNull(job);
+            return job.RawWords.Count == 0 && (job.Execute is not null || job.AssemProgram.Count == 0);
+        }
+
+        public static bool RequiresHostedSupervisorToolchain(string path) =>
+            RequiresHostedSupervisorToolchain(JobParser.ParseFile(path));
+
         private readonly MachineCore _machine;
         private readonly ExtracodeHandler _extracode;
         private readonly TapeMountService _tapes;
@@ -75,6 +86,8 @@ namespace Besm6.Runtime.Loading
         /// <summary>Opt-in legacy mapping of *forex to *fortran. By default the monitor receives *forex unchanged.</summary>
         public bool ForexAsFortran { get => _programLoader.ForexAsFortran; set => _programLoader.ForexAsFortran = value; }
         public ExecutionStatistics? Statistics => _exec.Statistics;
+        /// <summary>Flush buffered hosted print output at the end of a hardware run.</summary>
+        public void FinishOutput() => _extracode.FinishOutput();
         /// <summary>Modeled scheduler ticks for the functional execution domain.</summary>
         public ulong ModelTicks => _machine.ModelTicks;
         /// <summary>Hosted extracode service latency in model ticks (deterministic).</summary>

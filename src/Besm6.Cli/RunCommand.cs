@@ -58,8 +58,11 @@ namespace Besm6.Cli
                 if (options.SupervisorHardware)
                 {
                     long hardwareLimit = options.Limit ?? cfg.DefaultLimit;
-                    var hardwareDefaults = HardwareSupervisorDefaults.Create(cfg.Speed, hardwareLimit);
-                    machine = hardwareDefaults.CreateMachine(MachineExecutionModel.Hardware);
+                    bool hostedHardware = DubnaLoader.RequiresHostedSupervisorToolchain(jobFile);
+                    machine = hostedHardware
+                        ? HardwareSupervisorDefaults.CreateHostedHardwareMachine(cfg.Speed, hardwareLimit)
+                        : HardwareSupervisorDefaults.Create(cfg.Speed, hardwareLimit)
+                            .CreateMachine(MachineExecutionModel.Hardware);
                     loader = MachineFactory.CreateLoader(cfg, machine,
                         MachineFactory.ValidateRuntimeAssets(cfg));
                     loader.InstructionLimit = hardwareLimit;
@@ -125,9 +128,13 @@ namespace Besm6.Cli
                 if (options.SupervisorHardware)
                 {
                     loader.LoadScript(jobFile);
-                    var hardwareRun = machine.RunInstructions(loader.InstructionLimit, cfg.Speed, options.Stats);
-                    result = hardwareRun.Outcome;
-                    hardwareStatistics = hardwareRun.Statistics;
+                    try
+                    {
+                        var hardwareRun = machine.RunInstructions(loader.InstructionLimit, cfg.Speed, options.Stats);
+                        result = hardwareRun.Outcome;
+                        hardwareStatistics = hardwareRun.Statistics;
+                    }
+                    finally { loader.FinishOutput(); }
                 }
                 else result = loader.RunScript(jobFile);
                 Console.WriteLine(result);

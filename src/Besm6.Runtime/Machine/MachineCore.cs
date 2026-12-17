@@ -34,6 +34,8 @@ namespace Besm6.Runtime
         public ICommandMemory CommandMemory { get; }
         public MemoryModel MemoryModel { get; }
         public bool UsesHostedSupervisorServices { get; }
+        /// <summary>Explicit hosted-services machine that also permits the hardware execution owner.</summary>
+        internal bool AllowsHardwareWithHostedServices { get; }
         /// <summary>Present only for the opt-in functional buffered memory backend.</summary>
         public BufferedMemoryBackend? BufferedMemory { get; }
         /// <summary>Mathematical memory, optionally coupled to the supervisor CPU profile.</summary>
@@ -73,6 +75,7 @@ namespace Besm6.Runtime
             {
                 if (_hardwareModel is not null) return _hardwareModel;
                 var model = new Modeling.HardwareProcessorModel(Cpu, MappedMemory?.PhysicalMemory, MappedMemory);
+                model.AttachMachine(this);
                 _executionOwnership.Attach(model);
                 return _hardwareModel = model;
             }
@@ -127,6 +130,13 @@ namespace Besm6.Runtime
             new(MemoryModel.Mapped, ProcessorProfile.Supervisor, ConfigurationSize(MemoryConfiguration.Extended512K),
                 puncherOutputDir, MemoryConfiguration.Extended512K, hostedSupervisorServices: true);
 
+        /// <summary>Hosted Dubna supervisor machine that may explicitly select the
+        /// physical hardware execution owner for .dub toolchain jobs.</summary>
+        public static MachineCore CreateHostedSupervisorHardware(string? puncherOutputDir = null) =>
+            new(MemoryModel.Mapped, ProcessorProfile.Supervisor, ConfigurationSize(MemoryConfiguration.Extended512K),
+                puncherOutputDir, MemoryConfiguration.Extended512K, hostedSupervisorServices: true,
+                allowsHardwareWithHostedServices: true);
+
         /// <summary>
         /// Native BESM-6 supervisor with 128K of physical MRAM and the real device
         /// controller. Extracodes 050..077 resolve to the guest supervisor vectors
@@ -149,7 +159,7 @@ namespace Besm6.Runtime
 
         private MachineCore(MemoryModel memoryModel, ProcessorProfile profile, uint memorySize, string? puncherOutputDir,
             MemoryConfiguration configuration = MemoryConfiguration.Classical32K, bool hostedBufferedMemory = false,
-            bool hostedSupervisorServices = false)
+            bool hostedSupervisorServices = false, bool allowsHardwareWithHostedServices = false)
         {
             if (!Enum.IsDefined(profile)) throw new ArgumentOutOfRangeException(nameof(profile));
             if (configuration != MemoryConfiguration.Classical32K && profile != ProcessorProfile.Supervisor)
@@ -159,6 +169,7 @@ namespace Besm6.Runtime
             ICommandMemory commandMemory;
             MemoryModel = memoryModel;
             UsesHostedSupervisorServices = hostedSupervisorServices;
+            AllowsHardwareWithHostedServices = allowsHardwareWithHostedServices;
             switch (memoryModel)
             {
                 case MemoryModel.Dubna:

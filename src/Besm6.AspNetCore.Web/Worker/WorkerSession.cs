@@ -270,7 +270,8 @@ public sealed partial class WorkerSession : IDisposable
             }
             if (command.MachineModel is "supervisor-hardware" or "native")
             {
-                var hardware = CreateHardwareSupervisorSession(command, speed);
+                bool hostedHardware = DubnaLoader.RequiresHostedSupervisorToolchain(command.JobPath!);
+                var hardware = CreateHardwareSupervisorSession(command, speed, hostedHardware);
                 _machine = hardware.Machine;
                 _loader = hardware.Loader;
                 _hardwareDub = true;

@@ -137,6 +137,7 @@ internal sealed class HardwareJitMemory : IHardwareJitMemory
 
     public Word48 FetchInstructionForJit(uint address, bool rightHalf)
     {
+        _model.PublishHostedCommand(address, rightHalf);
         HardwareInstant requestTime = _now;
         var admission = _backend.AdmitHardwareRead(address, true, rightHalf);
         HardwareInstant completion;

@@ -35,6 +35,7 @@ internal sealed partial class HardwareProcessorModel
             Timeline.AdvanceTo(Timeline.Now);
             if (_processor.Supervisor is not null && PendingArithmeticInterruption != 0)
                 throw new InvalidOperationException("The UU must accept its pending arithmetic cause before fetching.");
+            PublishHostedCommand(_processor.K, _processor.RightInstruction);
             ulong sequence = checked(_sequence + 1);
             var lease = _processor.BeginInstructionFetch();
             _pendingInstruction = lease; _pendingHandle = new(this, sequence, in lease, Timeline.Now);

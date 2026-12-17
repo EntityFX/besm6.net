@@ -12,7 +12,7 @@ aliases do not fork behaviour.
 | Intent | CLI (`besm6 run`) | Web `machineModel` | Owner |
 |---|---|---|---|
 | Hosted / software Dubna (fast, default) | no flag, or `--supervisor-functional`, or `--supervisor-hosted`, or `--execution functional` | `dubna` (default), `hosted`, `buffered`, `supervisor-functional` | Dubna/functional jobs; hosted extracode services |
-| Native / iron-fidelity full OS | `--supervisor-hardware` or `--execution hardware` | `supervisor-hardware`, `native` | `SupervisorIoController`, mapped 128K Dubna / 512K extended DISPAK geometry, guest-serviced E50..E77 |
+| Native / iron-fidelity full OS | `--supervisor-hardware` or `--execution hardware` | `supervisor-hardware`, `native` | `SupervisorIoController`, mapped 128K Dubna / 512K extended DISPAK geometry; guest-serviced E50..E77 for raw `.dub`, hosted Dubna services under hardware timing for toolchain `.dub` |
 | Buffered Dubna | `--buffered-memory` | `buffered` | Functional Dubna with BRZ/BRS model |
 
 `--execution functional|hardware` is a **thin alias**:

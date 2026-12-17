@@ -127,6 +127,7 @@ internal sealed partial class HardwareProcessorModel
             Timeline.AdvanceTo(Timeline.Now);
             if (_processor.Supervisor is not null && PendingArithmeticInterruption != 0)
                 throw new InvalidOperationException("The UU must accept the pending arithmetic interruption before the next fetch.");
+            PublishHostedCommand(_processor.K, _processor.RightInstruction);
             ulong sequence = checked(_sequence + 1);
             PreparedInstruction instruction;
             bool prohibited = Timeline.AdvancementProhibited;
@@ -305,8 +306,28 @@ internal sealed partial class HardwareProcessorModel
                 NotifyCompleted(outcome, arithmeticFailure);
                 return outcome;
             }
+            bool jobStop = instruction.Instruction is { } pendingDecoded &&
+                (_machine?.IsHostedSupervisorJobStop(pendingDecoded.Opcode) ?? false);
             bool stopped;
-            try { stopped = _processor.CompleteInstruction(in instruction); }
+            try
+            {
+                stopped = _processor.CompleteInstruction(in instruction);
+                if (_processor.LastStepCompleted && instruction.Instruction is { } executed &&
+                    ((uint)executed.Opcode is >= 0x28 and <= 0x3F or 0x80 or 0x88))
+                    _machine?.CompleteHostedSupervisorExtracode(
+                        executed.Opcode, executed.Register, executed.Address, instruction.RightHalf);
+            }
+            catch (ProcessorException failure) when (string.IsNullOrEmpty(failure.Message) &&
+                _processor.LastStepCompleted && (_machine?.HasHostedSupervisorBridge ?? false))
+            {
+                // Hosted E74 (finish job) follows the functional hosted runner's
+                // empty-message ProcessorException -> Halt convention.
+                ClearPendingInstruction();
+                outcome = new(_pendingHandle, Timeline.Now, HardwareInstructionStatus.Completed, true);
+                CompletedInstructions++;
+                NotifyCompleted(outcome);
+                return outcome;
+            }
             catch (Exception failure)
             {
                 outcome = new(_pendingHandle, Timeline.Now,
@@ -315,6 +336,7 @@ internal sealed partial class HardwareProcessorModel
                 NotifyCompleted(outcome, failure);
                 throw;
             }
+            if (jobStop) stopped = true;
             outcome = new(_pendingHandle, Timeline.Now, _processor.LastStepCompleted ?
                 HardwareInstructionStatus.Completed : HardwareInstructionStatus.GuestFault, stopped);
             ClearPendingInstruction();

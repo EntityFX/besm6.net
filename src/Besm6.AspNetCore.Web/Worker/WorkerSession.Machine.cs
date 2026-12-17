@@ -18,14 +18,16 @@ public sealed partial class WorkerSession
     private bool _decodeMemory = true;
 
     private (MachineCore Machine, DubnaLoader Loader) CreateHardwareSupervisorSession(
-        WorkerCommand command, ExecutionSpeed speed)
+        WorkerCommand command, ExecutionSpeed speed, bool hostedServices = false)
     {
-        var defaults = HardwareSupervisorDefaults.Create(speed, command.InstructionLimit);
-        var machine = defaults.CreateMachine(MachineExecutionModel.Hardware);
+        var machine = hostedServices
+            ? HardwareSupervisorDefaults.CreateHostedHardwareMachine(speed, command.InstructionLimit)
+            : HardwareSupervisorDefaults.Create(speed, command.InstructionLimit).CreateMachine(MachineExecutionModel.Hardware);
         var config = Config.Load(Path.Combine(AppContext.BaseDirectory, "besm6.json"));
         config.Speed = speed;
         config.DefaultLimit = command.InstructionLimit;
         config.GuestClock = command.GuestClock;
+        config.SupervisorHostedServices = hostedServices;
         config.Tapes = Path.Combine(AppContext.BaseDirectory, "tapes");
         config.Disk = Path.Combine(_directory, "disk.bin");
         config.Drum = Path.Combine(_directory, "drum.bin");
@@ -185,14 +187,18 @@ public sealed partial class WorkerSession
     private LoadResult RunHardwareLoaded()
     {
         var token = _runCancellation!.Token;
-        var result = _machine!.RunInstructions(_loader!.InstructionLimit, _loader.Speed,
-            _loader.CollectStatistics, count =>
-            {
-                Interlocked.Exchange(ref _instructions, count);
-                ExecutionBoundary(token);
-            }, _loader.WallClockLimitMs);
-        _standaloneStatistics = result.Statistics;
-        return result.Outcome;
+        try
+        {
+            var result = _machine!.RunInstructions(_loader!.InstructionLimit, _loader.Speed,
+                _loader.CollectStatistics, count =>
+                {
+                    Interlocked.Exchange(ref _instructions, count);
+                    ExecutionBoundary(token);
+                }, _loader.WallClockLimitMs);
+            _standaloneStatistics = result.Statistics;
+            return result.Outcome;
+        }
+        finally { _loader?.FinishOutput(); }
     }
 
     private async Task StepHardwareAsync()

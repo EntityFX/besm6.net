@@ -10,6 +10,8 @@ using Besm6.Runtime.Timing;
 using Besm6.Architecture.Isa;
 using Besm6.Architecture.Supervisor;
 using Besm6.Jit.Integration;
+using Besm6.Processor.Cpu;
+using Besm6.Processor.Supervisor;
 
 namespace Besm6.Runtime;
 
@@ -18,6 +20,36 @@ public partial class MachineCore
     public MachineExecutionModel ExecutionModel { get; private set; }
     private HardwareMachineConfiguration? _hardwareConfiguration;
     private bool _publicHardwareRunning;
+    private HostedSupervisorBridge? _hostedSupervisorBridge;
+
+    internal void AttachHostedSupervisorBridge(HostedSupervisorBridge bridge)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        if (!UsesHostedSupervisorServices)
+            throw new InvalidOperationException("Hosted supervisor bridge requires hosted services.");
+        _hostedSupervisorBridge = bridge;
+    }
+
+    internal bool HasHostedSupervisorBridge => _hostedSupervisorBridge is not null;
+
+    internal void PublishHostedSupervisorCommand(uint address, bool rightHalf) =>
+        _hostedSupervisorBridge?.PublishCommand(address, rightHalf);
+
+    internal bool IsHostedSupervisorJobStop(Opcode opcode) =>
+        _hostedSupervisorBridge?.IsJobStop(opcode) ?? false;
+
+    internal void CompleteHostedSupervisorExtracode(Opcode opcode, int register, uint address, bool rightHalf) =>
+        _hostedSupervisorBridge?.CompleteExtracode(opcode, register, address, rightHalf);
+
+    internal bool TryTranslateHostedArithmeticHalt(SupervisorHaltException error, out ProcessorException? translated)
+    {
+        translated = null;
+        if (!UsesHostedSupervisorServices || Cpu.InterceptCount <= 0 ||
+            (error.Signal & ~0x8UL) is not ((7UL << 20) or (3UL << 20))) return false;
+        translated = new ProcessorException((error.Signal & ~0x8UL) == (7UL << 20)
+            ? "Division by zero" : "Arithmetic overflow");
+        return true;
+    }
 
     private void EnsureOwnerSwitchAllowed()
     {
@@ -37,7 +69,7 @@ public partial class MachineCore
         EnsureOwnerSwitchAllowed();
         if (Cpu.Profile != ProcessorProfile.Supervisor || MappedMemory is null || SupervisorIo is null)
             throw new InvalidOperationException("Hardware execution requires the supervisor machine profile.");
-        if (UsesHostedSupervisorServices)
+        if (UsesHostedSupervisorServices && !AllowsHardwareWithHostedServices)
             throw new InvalidOperationException("Hosted supervisor services support functional execution only; use a native machine JSON for hardware execution.");
         if (_hardwareConfiguration is not null && !ReferenceEquals(_hardwareConfiguration, configuration))
             throw new InvalidOperationException("Reuse this machine's selected hardware configuration.");

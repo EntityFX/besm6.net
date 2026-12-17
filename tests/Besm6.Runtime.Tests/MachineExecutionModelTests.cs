@@ -7,6 +7,7 @@ using Besm6.Architecture.Numerics;
 using Besm6.Architecture.State;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Execution;
+using Besm6.Runtime.Loading;
 using Besm6.Runtime.Machine;
 using Besm6.Runtime.Timing;
 using Besm6.Runtime.Timing.Memory;
@@ -86,6 +87,20 @@ public sealed class MachineExecutionModelTests
         var machine = MachineCore.CreateHostedSupervisor();
         Assert.ThrowsExactly<InvalidOperationException>(() => machine.UseHardwareExecution(Timing()));
         Assert.AreEqual(MachineExecutionModel.Functional, machine.ExecutionModel);
+    }
+
+    [TestMethod]
+    public void ExplicitHostedHardwareSupervisorAllowsHardwareExecution()
+    {
+        var machine = MachineCore.CreateHostedSupervisorHardware();
+        machine.UseHardwareExecution(HardwareSupervisorDefaults.Create(
+            ExecutionSpeed.Max, 100, "extended512k").Timing!.Create());
+        Assert.AreEqual(MachineExecutionModel.Hardware, machine.ExecutionModel);
+        Assert.IsTrue(machine.UsesHostedSupervisorServices);
+        Assert.IsTrue(machine.AllowsHardwareWithHostedServices);
+        Assert.IsNotNull(machine.MappedMemory);
+        Assert.AreEqual(1U, machine.MappedMemory.Assignment.GetPhysicalPage(0));
+        Assert.AreEqual(32U, machine.MappedMemory.Assignment.GetPhysicalPage(31));
     }
 
     [TestMethod]

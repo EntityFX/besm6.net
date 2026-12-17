@@ -587,8 +587,8 @@ await Check("supervisor-hardware-dub-extracode", async (page, _) =>
     var detail = await page.EvaluateAsync<JsonElement>("window.__events.findLast(e=>e.type==='machineRegisters').data");
     if (detail.GetProperty("executionModel").GetString() != "Hardware")
         throw new Exception(".dub extracode run did not use the hardware model");
-    if (detail.GetProperty("hardwareNanoseconds").GetUInt64() != 7000)
-        throw new Exception("Extracode UU duration was not 50 cycles plus the STOP duration");
+    if (detail.GetProperty("hardwareNanoseconds").GetUInt64() != 3340)
+        throw new Exception("Two 900 ns fetches + 7*110 ns extracode entry + 7*110 ns STOP equal 3340 ns");
 });
 await Check("supervisor-hardware-dub-debug", async (page, _) =>
 {
@@ -1446,6 +1446,51 @@ await Check("dhrystone-buffered", async (page, _) =>
     await File.WriteAllTextAsync(Path.Combine(output,"dhrystone-buffered.json"),statistics.ToString());
     await File.WriteAllTextAsync(Path.Combine(output,"dhrystone-buffered.txt"),text);
     Console.WriteLine("DHRYSTONE BUFFERED "+statistics);
+});
+await Check("dhrystone-modes-jit", async (page, _) =>
+{
+    page.SetDefaultTimeout(180000);
+    string dhrystone = File.ReadAllText("examples/dhrystone-forex.dub");
+    var modes = new[] { "hosted", "dubna", "buffered", "supervisor-functional", "supervisor-hardware", "native" };
+    var samples = new List<object>();
+    foreach (string mode in modes)
+    {
+        await Upload(page, dhrystone, $"dhrystone-{mode}.dub");
+        await page.SelectOptionAsync("#machineModel", mode);
+        await page.CheckAsync("input[value=full]");
+        await page.SelectOptionAsync("#speed", "max");
+        await page.FillAsync("#instructionLimit", "200000000");
+        await page.FillAsync("#wallClockLimit", "0");
+        await page.CheckAsync("#guestClock");
+        await page.CheckAsync("#statistics");
+        await page.CheckAsync("#jit");
+        await page.UncheckAsync("#autoRefresh");
+        await page.UncheckAsync("#decodeMemory");
+        await page.ClickAsync("#run");
+        await page.WaitForFunctionAsync("document.getElementById('status').textContent==='Completed' || document.getElementById('status').textContent==='Failed' || document.getElementById('error').textContent.trim().length>0");
+        string error = await page.Locator("#error").TextContentAsync() ?? "";
+        if (!string.IsNullOrWhiteSpace(error)) throw new Exception($"Dhrystone+JIT failed in {mode}: {error}");
+        await Status(page, "Completed");
+        await page.WaitForFunctionAsync("/ALL 18 CONTROL VALUES MATCH[\\s\\S]*ALL 4 STRING VALUES MATCH: YES[\\s\\S]*GUEST DMIPS:\\s+\\d+\\.\\d+/.test(document.getElementById('printOutput').textContent)");
+        string text = await GuestOutput(page);
+        int resultStart = text.LastIndexOf("RUNNING     5000 PASSES", StringComparison.Ordinal);
+        string resultText = resultStart >= 0 ? text[resultStart..] : "";
+        if (!resultText.Contains("ALL 18 CONTROL VALUES MATCH") || !resultText.Contains("ALL 4 STRING VALUES MATCH: YES")
+            || resultText.Contains("DMIPS UNAVAILABLE") || !System.Text.RegularExpressions.Regex.IsMatch(resultText, @"GUEST DMIPS:\s+\d+\.\d+"))
+            throw new Exception($"Dhrystone+JIT controls/timer failed in {mode}: {resultText}");
+        var statistics = await page.EvaluateAsync<JsonElement>("window.__events.findLast(e=>e.type==='statistics').data");
+        long instructions = statistics.GetProperty("completedInstructions").GetInt64();
+        if (instructions <= 0) throw new Exception($"Dhrystone+JIT produced no instructions in {mode}");
+        var state = await page.EvaluateAsync<JsonElement>("window.__events.findLast(e=>e.type==='machineRegisters').data");
+        if (mode is "supervisor-hardware" or "native" && state.GetProperty("executionModel").GetString() != "Hardware")
+            throw new Exception($"Dhrystone+JIT mode {mode} did not use the hardware execution owner: {state}");
+        samples.Add(new { mode, instructions, statistics });
+        Console.WriteLine($"DHRYSTONE JIT {mode}: {statistics.GetProperty("elapsedSeconds").GetDouble():F4}s / {instructions} instructions");
+        await File.WriteAllTextAsync(Path.Combine(output, $"dhrystone-jit-{mode}.txt"), text);
+        await page.ClickAsync("#reset"); await Status(page, "Idle");
+    }
+    await File.WriteAllTextAsync(Path.Combine(output, "dhrystone-modes-jit.json"),
+        JsonSerializer.Serialize(samples, new JsonSerializerOptions { WriteIndented = true }));
 });
 await Check("json-preset-upload", async (page, _) =>
 {

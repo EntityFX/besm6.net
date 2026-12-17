@@ -19,6 +19,7 @@ namespace Besm6.Runtime.Modeling;
 internal sealed partial class HardwareProcessorModel
 {
     private readonly CpuProcessor _processor;
+    private MachineCore? _machine;
     private ArithmeticUnitStages? _arithmeticUnitStages;
     private ArithmeticStageController? _arithmeticController;
     private ArithmeticInterruptionPort? _arithmeticInterruptions;
@@ -28,6 +29,10 @@ internal sealed partial class HardwareProcessorModel
     private readonly Func<bool> _fetchBoundary, _dataBoundary, _completionBoundary, _retirementBoundary;
     private readonly Action<HardwareBufferedRead> _fetchCompleted, _dataReadCompleted;
     private readonly Action _dataStoreCompleted;
+
+    internal void AttachMachine(MachineCore machine) => _machine = machine;
+    internal void PublishHostedCommand(uint address, bool rightHalf) =>
+        _machine?.PublishHostedSupervisorCommand(address, rightHalf);
 
     internal HardwareProcessorModel(CpuProcessor processor, PhysicalMemory? physicalMemory = null, MappedMemoryBackend? mappedMemory = null)
     {
