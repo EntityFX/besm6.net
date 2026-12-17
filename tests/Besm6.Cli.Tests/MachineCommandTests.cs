@@ -31,7 +31,7 @@ public sealed class MachineCommandTests
     };
     private static (int Code, string Output, string Error) Run(MachineJobConfiguration job, params string[] arguments)
     {
-        string path = Path.GetTempFileName();
+        string path = TestWorkspace.NewFile("temp.dat");
         try
         {
             File.WriteAllText(path, JsonSerializer.Serialize(job)); var output = new StringWriter(); var error = new StringWriter();
@@ -194,7 +194,7 @@ public sealed class MachineCommandTests
     {
         var mode = Job(); mode.ExecutionModel = "fast"; Assert.AreEqual(1, Run(mode).Code);
         var speed = Job(); speed.Speed = "fast"; Assert.AreEqual(1, Run(speed).Code);
-        string path = Path.GetTempFileName();
+        string path = TestWorkspace.NewFile("temp.dat");
         try
         {
             File.WriteAllText(path, "{\"unknownField\":1}"); var error = new StringWriter();

@@ -1,8 +1,9 @@
+using Besm6.Runtime.Configuration;
 using Microsoft.Playwright;
 using System.Text;
 using System.Text.Json;
 
-var output = Path.GetFullPath("tests-run/web-ui-checks");
+var output = Path.Combine(RepositoryPaths.TestsRunDirectory, "web-ui-checks");
 Directory.CreateDirectory(output);
 using var playwright = await Playwright.CreateAsync();
 await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
@@ -892,7 +893,7 @@ await Check("multiple-sessions", async (first, _) =>
         Upload(third, File.ReadAllText("tests/Besm6.Integration.Tests/raw/hello.dub"), "third.dub"));
     var ids = await Task.WhenAll(new[] { first, second, third }.Select(p => p.EvaluateAsync<string>("window.__sessionId")));
     if (ids.Distinct().Count() != 3) throw new Exception("Sessions share an ID");
-    foreach (string id in ids) if (!Directory.Exists(Path.Combine(Path.GetTempPath(), "besm6-web", id))) throw new Exception("Session directory missing");
+    foreach (string id in ids) if (!Directory.Exists(Path.Combine(RepositoryPaths.WebSessionsDirectory, id))) throw new Exception("Session directory missing");
     await third.CheckAsync("input[value=full]");
     await Task.WhenAll(first.ClickAsync("#run"), second.ClickAsync("#run"), third.ClickAsync("#run"));
     await Task.WhenAll(Status(first, "Paused"), Status(second, "Paused"), Status(third, "Completed"));
@@ -904,7 +905,7 @@ await Check("multiple-sessions", async (first, _) =>
     if ((await third.Locator("#printOutput").InnerTextAsync()).Trim() != "HI") throw new Exception("Output mixed between sessions");
     await first.CloseAsync();
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-    while (Directory.Exists(Path.Combine(Path.GetTempPath(), "besm6-web", ids[0]))) await Task.Delay(100, timeout.Token);
+    while (Directory.Exists(Path.Combine(RepositoryPaths.WebSessionsDirectory, ids[0]))) await Task.Delay(100, timeout.Token);
     await second.ClickAsync("#resume"); await Status(second, "Completed");
     if (!(await third.Locator("#printOutput").InnerTextAsync()).Contains("HI")) throw new Exception("Other session lost output");
     Console.WriteLine("SESSION IDS " + string.Join(", ", ids));
@@ -994,7 +995,7 @@ await Check("large-upload", async (page, _) =>
     string text = new string(' ', 10_000_000 - tiny.Length - 1) + "\n" + tiny;
     await Upload(page, text, "large.dub");
     string id = await page.EvaluateAsync<string>("window.__sessionId");
-    var saved = await File.ReadAllBytesAsync(Path.Combine(Path.GetTempPath(), "besm6-web", id, "job.dub"));
+    var saved = await File.ReadAllBytesAsync(Path.Combine(RepositoryPaths.WebSessionsDirectory, id, "job.dub"));
     if (!saved.SequenceEqual(Encoding.UTF8.GetBytes(text))) throw new Exception("Uploaded contents differ");
     await page.ClickAsync("#run"); await Status(page, "Paused");
 });
@@ -1140,7 +1141,7 @@ await Check("libpunch", async (page, _) =>
     var rows = cards.Split('\n').Where(line => line.Length > 0).ToArray();
     if (rows.Length % 3 != 0 || rows.Any(row => row.Length != 40)) throw new Exception("Invalid punch card dimensions");
     string id = await page.EvaluateAsync<string>("window.__sessionId");
-    await using var stream = new FileStream(Path.Combine(Path.GetTempPath(), "besm6-web", id, "punch.out"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+    await using var stream = new FileStream(Path.Combine(RepositoryPaths.WebSessionsDirectory, id, "punch.out"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
     using var reader = new StreamReader(stream);
     string diskOutput = await reader.ReadToEndAsync();
     if (cards != diskOutput) throw new Exception("Punch output differs from device file");
@@ -1502,7 +1503,7 @@ await Check("json-preset-upload", async (page, _) =>
     await page.ClickAsync("#sourceLoad");
     await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='editor.json' && document.getElementById('speed').value==='virtual'");
     string session=await page.EvaluateAsync<string>("window.__sessionId");
-    byte[] actual=await File.ReadAllBytesAsync(Path.Combine(Path.GetTempPath(),"besm6-web",session,"job.dub"));
+    byte[] actual=await File.ReadAllBytesAsync(Path.Combine(RepositoryPaths.WebSessionsDirectory,session,"job.dub"));
     if(!actual.SequenceEqual(await File.ReadAllBytesAsync("examples/dhrystone-forex.dub"))) throw new Exception("JSON preset changed the benchmark source");
     if(await page.Locator("#status").TextContentAsync()!="Idle") throw new Exception("Loading a preset started execution");
 });
@@ -1577,7 +1578,7 @@ await Check("examples-browser", async (page, _) =>
     await page.CheckAsync("input[value=full]"); await page.ClickAsync("#exampleRun"); await Status(page,"Completed");
     if (!(await GuestOutput(page)).Contains("HELLO, WORLD!",StringComparison.OrdinalIgnoreCase)) throw new Exception("Selected example did not run");
     string id=await page.EvaluateAsync<string>("window.__sessionId");
-    byte[] saved=await File.ReadAllBytesAsync(Path.Combine(Path.GetTempPath(),"besm6-web",id,"job.dub"));
+    byte[] saved=await File.ReadAllBytesAsync(Path.Combine(RepositoryPaths.WebSessionsDirectory,id,"job.dub"));
     if (!saved.SequenceEqual(await File.ReadAllBytesAsync("examples/fortran.dub"))) throw new Exception("Example contents changed during load");
     await page.ScreenshotAsync(new() {Path=Path.Combine(output,"examples-browser.png"),FullPage=true,Animations=ScreenshotAnimations.Disabled});
     await page.ClickAsync("#reset"); await Status(page,"Idle");
@@ -1613,7 +1614,7 @@ await Check("profiles-modes-and-example-dub", async (page, _) =>
     await page.SelectOptionAsync("#exampleSelect", "decks/hello.dub");
     await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='decks/hello.dub' && document.getElementById('machineModel').value==='os-dubna-card'");
     string id = await page.EvaluateAsync<string>("window.__sessionId");
-    string session = Path.Combine(Path.GetTempPath(), "besm6-web", id);
+    string session = Path.Combine(RepositoryPaths.WebSessionsDirectory, id);
     using (var merged = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(session, "job.dub"))))
     {
         if (merged.RootElement.GetProperty("nativeOs").GetString() != "dubna") throw new Exception("Native OS .dub did not merge into a Dubna machine config");
@@ -1630,7 +1631,7 @@ await Check("profiles-modes-and-example-dub", async (page, _) =>
     if (!string.IsNullOrWhiteSpace(await page.Locator("#error").TextContentAsync())) throw new Exception("DISPAK profile load reported an error");
     await page.SelectOptionAsync("#exampleSelect", "decks/hello.dub");
     await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='decks/hello.dub' && document.getElementById('machineModel').value==='dispak'");
-    string dispakSession = Path.Combine(Path.GetTempPath(), "besm6-web", await page.EvaluateAsync<string>("window.__sessionId"));
+    string dispakSession = Path.Combine(RepositoryPaths.WebSessionsDirectory, await page.EvaluateAsync<string>("window.__sessionId"));
     using (var merged = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(dispakSession, "job.dub"))))
     {
         var tape = merged.RootElement.GetProperty("devices").GetProperty("paperTapes").EnumerateArray()
@@ -1680,7 +1681,7 @@ await Check("os-profiles-live", async (page, _) =>
     await page.WaitForFunctionAsync("document.querySelector('#exampleSelect option[value=\"decks/hello.dub\"]')");
     await page.SelectOptionAsync("#exampleSelect", "decks/hello.dub");
     await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='decks/hello.dub' && document.getElementById('machineModel').value==='dispak'");
-    string dispakSession = Path.Combine(Path.GetTempPath(), "besm6-web", await page.EvaluateAsync<string>("window.__sessionId"));
+    string dispakSession = Path.Combine(RepositoryPaths.WebSessionsDirectory, await page.EvaluateAsync<string>("window.__sessionId"));
     using (var merged = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(dispakSession, "job.dub"))))
     {
         var tape = merged.RootElement.GetProperty("devices").GetProperty("paperTapes").EnumerateArray()
@@ -1711,6 +1712,82 @@ await Check("os-profiles-live", async (page, _) =>
         throw new Exception("Uploaded DISPAK .dub job produced no listing");
 });
 
+await Check("os-job-queue", async (page, _) =>
+{
+    if (Environment.GetEnvironmentVariable("BESM6_TEST_OS_PROFILES") != "1") return;
+    page.SetDefaultTimeout(180000);
+    string deck = File.ReadAllText("examples/decks/hello.dub");
+    await page.SelectOptionAsync("#machineModel", "os-dubna");
+    await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='os-dubna' && document.getElementById('fileName').textContent==='machines/native-dubna-media.json'");
+    await page.WaitForFunctionAsync("!document.getElementById('queueAdd').disabled");
+    await page.Locator("#queueFile").SetInputFilesAsync(new[]
+    {
+        new FilePayload { Name = "queue-one.dub", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(deck) },
+        new FilePayload { Name = "queue-two.dub", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(deck) },
+    });
+    await page.WaitForFunctionAsync("document.querySelectorAll('#jobQueueList li').length===2");
+    if (!(await page.Locator("#jobQueueList").TextContentAsync() ?? "").Contains("queue-two.dub"))
+        throw new Exception("Queued task name was not displayed");
+    string sessionId = await page.EvaluateAsync<string>("window.__sessionId");
+    using (var merged = JsonDocument.Parse(await File.ReadAllTextAsync(
+               Path.Combine(RepositoryPaths.WebSessionsDirectory, sessionId, "job.dub"))))
+    {
+        var jobs = merged.RootElement.GetProperty("jobs").EnumerateArray().ToArray();
+        if (jobs.Length != 2 || jobs[0].GetProperty("kind").GetString() != "card"
+            || jobs[1].GetProperty("name").GetString() != "queue-two.dub")
+            throw new Exception("Native OS job queue was not written to the staged machine configuration");
+    }
+    await page.ClickAsync("#run");
+    await Status(page, "Completed");
+    if (!string.IsNullOrWhiteSpace(await page.Locator("#error").TextContentAsync()))
+        throw new Exception("Queued native OS tasks failed");
+    string output = await GuestOutput(page);
+    int hellos = System.Text.RegularExpressions.Regex.Matches(output, "HELLO FROM OS DUBNA").Count;
+    if (hellos < 2) throw new Exception($"Queued native OS tasks produced {hellos} hello listings: {output}");
+    if ((await page.Locator("#terminalOutput").TextContentAsync() ?? "").Split("ПЛАНИРОВЩИК").Length != 2)
+        throw new Exception("Native OS queued tasks did not stay on one booted machine");
+    await page.ClickAsync("#reset"); await Status(page, "Idle");
+});
+
+await Check("os-live-example", async (page, _) =>
+{
+    if (Environment.GetEnvironmentVariable("BESM6_TEST_OS_PROFILES") != "1") return;
+    page.SetDefaultTimeout(180000);
+    async Task<int> CompletedCount() => await page.EvaluateAsync<int>("window.__events.filter(e=>e.type==='completed').length");
+    await page.SelectOptionAsync("#machineModel", "os-dubna");
+    await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='os-dubna' && document.getElementById('fileName').textContent==='machines/native-dubna-media.json'");
+    int completed = await CompletedCount();
+    await page.ClickAsync("#run");
+    await page.WaitForFunctionAsync("n=>window.__events.filter(e=>e.type==='completed').length>n", completed);
+    await Status(page, "Completed");
+    string terminal = await page.Locator("#terminalOutput").TextContentAsync() ?? "";
+    if (!terminal.Contains("ПЛАНИРОВЩИК")) throw new Exception("OS Dubna live profile did not reach planner");
+
+    await page.ClickAsync("#examplesTab");
+    await page.WaitForFunctionAsync("document.querySelector('#exampleSelect option[value=\"decks/hello.dub\"]')");
+    await page.SelectOptionAsync("#exampleSelect", "decks/hello.dub");
+    await page.WaitForFunctionAsync("document.getElementById('exampleSource').textContent.includes('*NAME HELLO')");
+
+    for (int attempt = 1; attempt <= 2; attempt++)
+    {
+        completed = await CompletedCount();
+        await page.ClickAsync("#exampleRun");
+        await page.WaitForFunctionAsync("n=>window.__events.filter(e=>e.type==='completed').length>n", completed);
+        await Status(page, "Completed");
+        if (!string.IsNullOrWhiteSpace(await page.Locator("#error").TextContentAsync()))
+            throw new Exception("Live example submission reported an error");
+        string output = await GuestOutput(page);
+        int hellos = System.Text.RegularExpressions.Regex.Matches(output, "HELLO FROM OS DUBNA").Count;
+        if (hellos < attempt * 2)
+            throw new Exception($"Live example submission {attempt} produced {hellos} hello listings: {output}");
+        terminal = await page.Locator("#terminalOutput").TextContentAsync() ?? "";
+        if (System.Text.RegularExpressions.Regex.Matches(terminal, "ПЛАНИРОВЩИК").Count != 1 ||
+            System.Text.RegularExpressions.Regex.Matches(terminal, "W23").Count != 1)
+            throw new Exception("Live example submission rebooted the loaded OS");
+    }
+    await page.ClickAsync("#reset"); await Status(page, "Idle");
+});
+
 await Check("source-editor", async (page, _) =>
 {
     await page.ClickAsync("#examplesTab");
@@ -1726,7 +1803,7 @@ await Check("source-editor", async (page, _) =>
     await page.FillAsync("#sourceText", edited); await page.CheckAsync("input[value=full]"); await page.ClickAsync("#sourceRun"); await Status(page, "Completed");
     await page.WaitForFunctionAsync("document.getElementById('printOutput').textContent.includes('EDITOR OK')");
     string session = await page.EvaluateAsync<string>("window.__sessionId");
-    if (await File.ReadAllTextAsync(Path.Combine(Path.GetTempPath(),"besm6-web",session,"job.dub")) != edited) throw new Exception("Editor text did not reach the machine");
+    if (await File.ReadAllTextAsync(Path.Combine(RepositoryPaths.WebSessionsDirectory,session,"job.dub")) != edited) throw new Exception("Editor text did not reach the machine");
     await page.ScreenshotAsync(new() { Path=Path.Combine(output,"source-editor.png"),FullPage=true });
     string hostile = "*fortran\n      print *, '<img src=x onerror=window.__sourceXss=1>'\n*end file\n";
     await page.FillAsync("#sourceText", hostile);

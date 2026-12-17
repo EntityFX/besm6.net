@@ -24,7 +24,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void DecodedDumpUsesTheCapturedInstructionBoundary()
         {
-            string directory = Path.Combine(Path.GetTempPath(), "besm6-decoded-dump-" + Guid.NewGuid().ToString("N"));
+            string directory = TestWorkspace.NewDirectory("besm6-decoded-dump");
             Directory.CreateDirectory(directory);
             try
             {
@@ -54,8 +54,8 @@ namespace Besm6.Tests
                 return;
             }
 
-            string plain = Path.Combine(Path.GetTempPath(), $"os_plain_{Guid.NewGuid():N}.img");
-            string profiled = Path.Combine(Path.GetTempPath(), $"os_prof_{Guid.NewGuid():N}.img");
+            string plain = TestWorkspace.NewFile("os_plain.img");
+            string profiled = TestWorkspace.NewFile("os_prof.img");
             try
             {
                 int rc1 = Run(job, plain, profile: false);
@@ -91,7 +91,7 @@ namespace Besm6.Tests
                 return;
             }
 
-            string dump = Path.Combine(Path.GetTempPath(), $"os_both_{Guid.NewGuid():N}.img");
+            string dump = TestWorkspace.NewFile("os_both.img");
             try
             {
                 var sb = new StringBuilder();

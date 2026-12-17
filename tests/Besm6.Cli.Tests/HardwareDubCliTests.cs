@@ -9,7 +9,7 @@ public sealed class HardwareDubCliTests
     [TestMethod]
     public void SupervisorHardwareRunsDubWithoutMachineJson()
     {
-        string path = Path.ChangeExtension(Path.GetTempFileName(), ".dub");
+        string path = TestWorkspace.NewFile("job.dub");
         try
         {
             File.WriteAllText(path, "*assem\natx 1234\nstop\n*end file\n");
@@ -32,7 +32,7 @@ public sealed class HardwareDubCliTests
     [TestMethod]
     public void SupervisorHardwareRunsExtracodeInDubWithoutMachineJson()
     {
-        string path = Path.ChangeExtension(Path.GetTempFileName(), ".dub");
+        string path = TestWorkspace.NewFile("job.dub");
         try
         {
             // Octal 070 is extracode 56, whose supervisor vector is 0170 (decimal 376).

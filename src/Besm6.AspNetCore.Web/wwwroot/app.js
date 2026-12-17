@@ -24,6 +24,21 @@
   };
   let terminalPending = false;
   let activeMode = 'full', state = 'Idle';
+  let jobQueue = [];
+  // A completed OS Dubna boot stays live in the worker and accepts new card
+  // jobs from Examples without a reboot.
+  let liveOsProfile = null, startedProfile = null;
+  const isLiveOs = () => liveOsProfile && liveOsProfile === $('machineModel').value
+    && ['os-dubna', 'os-dubna-card'].includes(liveOsProfile);
+  const renderJobQueue = () => {
+    const isOsProfile = Object.hasOwn(osProfiles, $('machineModel').value);
+    $('jobQueuePanel').hidden = !isOsProfile;
+    $('jobQueueList').hidden = jobQueue.length === 0;
+    $('jobQueueList').replaceChildren(...jobQueue.map((name, index) => {
+      const item = document.createElement('li'); item.textContent = `${index + 1}. ${name}`; return item;
+    }));
+    ui('jobQueueMessage', jobQueue.length === 0 ? 'No queued tasks' : t('{count} queued', { count: jobQueue.length }));
+  };
   let autoStepTimer = 0, autoStepInFlight = false;
   const stopAutoStep = () => {
     clearTimeout(autoStepTimer); autoStepTimer = 0;
@@ -114,6 +129,10 @@
     $('stop').disabled = !ready || !['Running', 'WaitingInput', 'Paused', 'Stepping', 'Loading'].includes(state);
     $('file').disabled = !ready || uploading || active;
     $('dropzone').setAttribute('aria-disabled', String($('file').disabled));
+    const osProfile = Object.hasOwn(osProfiles, $('machineModel').value);
+    $('queueAdd').disabled = !ready || uploading || active || !osProfile;
+    $('queueFile').disabled = $('queueAdd').disabled;
+    renderJobQueue();
     document.querySelectorAll('input[name=mode], #speed, #machineModel, #instructionLimit, #wallClockLimit, #guestClock, #jit, #statistics')
       .forEach(input => { input.disabled = active || uploading; });
     $('inspect').disabled = !ready || ['Loading', 'WaitingInput'].includes(state) || (!hasSnapshot && !['Running', 'Paused'].includes(state));
@@ -129,6 +148,7 @@
   const applyOsProfile = async id => {
     const profile = osProfiles[id];
     if (!profile || !ready) return;
+    liveOsProfile = null;
     $('machineModel').value = id;
     $('speed').value = profile.speed;
     $('instructionLimit').value = profile.limit;
@@ -270,7 +290,10 @@
   };
   connection.on('sessionReady', id => { ready = true; openPanelChannel(id); ui('connection', 'Connected'); refreshButtons(); });
   connection.on('uploaded', name => {
-    uploaded = true; ui('fileName', name); refreshButtons();
+    uploaded = true; ui('fileName', name); jobQueue = []; renderJobQueue(); refreshButtons();
+  });
+  connection.on('jobQueued', name => {
+    jobQueue.push(name); ui('jobQueueMessage', t('Task queued: {name}', { name })); renderJobQueue();
   });
   connection.on('jobOptions', options => {
     selectJobFormat(options.format);
@@ -328,16 +351,20 @@
       case 'commandError':
         stopAutoStep(); terminalPending = false; refreshButtons(); showError(d); break;
       case 'error': stopAutoStep(); refreshButtons(); showError(d); break;
-      case 'reset': clearMachine(); ui('error', ''); break;
+      case 'reset': liveOsProfile = null; clearMachine(); ui('error', ''); break;
       case 'statistics': renderStatistics(d); break;
       case 'completed':
-        stopAutoStep(); refreshButtons();
+        stopAutoStep();
+        if (d.success && startedProfile && ['os-dubna', 'os-dubna-card'].includes(startedProfile))
+          liveOsProfile = startedProfile;
+        else if (!d.success) liveOsProfile = null;
+        refreshButtons();
         if (!d.success) showError({message: d.errorMessage || (d.limitExceeded ? 'Instruction or time limit reached.' : 'Execution failed.')});
         break;
     }
   });
   connection.onreconnecting(() => {
-    ready = false; uploaded = false;
+    ready = false; uploaded = false; liveOsProfile = null; startedProfile = null;
     closePanelChannel();
     media.sessionLost();
     $('file').value = '';
@@ -369,8 +396,29 @@
     finally { uploading = false; refreshButtons(); }
   }
   $('file').addEventListener('change', e => upload(e.target.files[0]));
+  $('queueAdd').addEventListener('click', () => { if (!$('queueAdd').disabled) $('queueFile').click(); });
+  $('queueFile').addEventListener('change', async e => {
+    const files = [...e.target.files]; e.target.value = '';
+    if (!files.length || !ready || uploading || activeStates.has(state)) return;
+    if (files.some(file => !/\.dub$/i.test(file.name) || !file.size || file.size > 10_000_000)) {
+      showError({ message: t('Select .dub task files up to 10 MB.') }); return;
+    }
+    uploading = true; refreshButtons();
+    try {
+      for (const file of files) {
+        ui('jobQueueMessage', t('Queueing {name}…', { name: file.name }));
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        await connection.invoke('QueueJob', btoa(binary), file.name, $('machineModel').value);
+      }
+      ui('error', '');
+    } catch (error) { showError(error); ui('jobQueueMessage', t('Queue upload failed')); }
+    finally { uploading = false; refreshButtons(); }
+  });
   $('machineModel').addEventListener('change', async () => {
     if (!ready || uploading || activeStates.has(state)) return;
+    liveOsProfile = null; startedProfile = null;
     const selected = $('machineModel').value;
     if (osProfiles[selected]) { await applyOsProfile(selected); return; }
     window.dispatchEvent(new Event('exampleSelectionChanged'));
@@ -403,13 +451,18 @@
     const example = $('exampleSelect').value;
     if (!example || $(id).disabled) return;
     uploading = true; refreshButtons();
-    let loaded = false;
+    let loaded = false, submittedLive = false;
     try {
-      await connection.invoke('LoadExampleWithModel', example, currentMachineModel());
+      if (isLiveOs() && /\.dub$/i.test(example)) {
+        await connection.invoke('SubmitLiveJob', example);
+        submittedLive = true;
+      } else {
+        await connection.invoke('LoadExampleWithModel', example, currentMachineModel());
+      }
       $('file').value = ''; ui('error', ''); loaded = true;
     } catch (error) { showError(error); }
     finally { uploading = false; refreshButtons(); }
-    if (loaded && id === 'exampleRun') $('run').click();
+    if (loaded && id === 'exampleRun' && !submittedLive) $('run').click();
   });
   const drop = $('dropzone');
   ['dragenter', 'dragover'].forEach(name => drop.addEventListener(name, e => { e.preventDefault(); if (!$('file').disabled) drop.classList.add('dragging'); }));
@@ -434,6 +487,9 @@
     const guestClock = $('guestClock').checked;
     const statistics = $('statistics').checked;
     const jit = $('jit').checked;
+    const selectedProfile = $('machineModel').value;
+    liveOsProfile = null;
+    startedProfile = Object.hasOwn(osProfiles, selectedProfile) ? selectedProfile : null;
     clearMachine(); ui('error', '');
     setState('Loading');
     if (!await command('start', { mode: activeMode, speed, guestClock, statistics, jit, instructionLimit, wallClockLimitMs, machineModel: currentMachineModel(), decodeMemory: $('decodeMemory').checked })) setState('Idle');
@@ -509,6 +565,7 @@
     $('sourceText').value = text;
     $('sourceText').dispatchEvent(new Event('input'));
     selectJobFormat(id.endsWith('.json') ? 'json' : 'dub');
+    if (isLiveOs() && /\.dub$/i.test(id)) return;
     if (ready && !uploading && !activeStates.has(state)) {
       try {
         uploading = true; refreshButtons();

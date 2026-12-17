@@ -60,9 +60,10 @@ Working tree should be clean except user `docs/*.pdf`/`docs/*.pptx` and the help
 
 ## Clean media rule (important)
 
-Canonical media: `C:\projects\os-dubna\BUILD\data\base`. Product code does not
-hardcode this path; configure it through `osDubnaImages` in `besm6.json` or
-`BESM6_OSDUBNA_IMAGES` (and `dispakImages`/`BESM6_DISPAK_IMAGES` for DISPAK).
+Repo-local media live under `media/os-dubna` (and `media/dispak` for DISPAK).
+`osDubnaImages`/`dispakImages` and environment overrides are honored only when
+they resolve inside this repository; the canonical source media are copied, never
+modified in place.
 
 Every reference run must use a fresh copy of the media in a separate
 directory, never the modified `run-card\data`.

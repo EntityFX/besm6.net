@@ -8,7 +8,12 @@ internal sealed class HostedExtracodeTrace : IDisposable
     private TextWriter? _writer;
     internal bool Enabled { get; }
 
-    internal HostedExtracodeTrace() : this(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BESM6_TRACE")), () => new StreamWriter(Path.Combine(Directory.GetCurrentDirectory(), "ec_trace.log"), append: false) { AutoFlush = true })
+    internal HostedExtracodeTrace() : this(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BESM6_TRACE")), () =>
+    {
+        string directory = Besm6.Runtime.Configuration.RepositoryPaths.ArtifactDirectory("logs");
+        Directory.CreateDirectory(directory);
+        return new StreamWriter(Path.Combine(directory, "ec_trace.log"), append: false) { AutoFlush = true };
+    })
     {
     }
 

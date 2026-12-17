@@ -15,7 +15,7 @@ public sealed class HostDeviceTests
     [DataRow(PuncherTextFormat.Ascii)]
     public void PuncherFormatsPreserveThePhysicalCard(PuncherTextFormat format)
     {
-        string directory = Path.Combine(Path.GetTempPath(), "besm6-card-format-" + Guid.NewGuid().ToString("N"));
+        string directory = TestWorkspace.NewDirectory("besm6-card-format");
         Directory.CreateDirectory(directory);
         var memory = new CoreMemory(32768);
         var card = PunchCardCodec.Encode("A=B+3", PunchCardEncoding.Ibm);

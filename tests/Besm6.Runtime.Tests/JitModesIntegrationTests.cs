@@ -638,7 +638,7 @@ public sealed class JitModesIntegrationTests
         string cardDeck = Path.Combine(FindRepositoryRoot(), "examples", "decks", "hello.dub");
         if (media is null || !File.Exists(cardDeck))
             Assert.Inconclusive("os-dubna pristine media are not available; set BESM6_OSDUBNA_IMAGES.");
-        string temp = Path.Combine(Path.GetTempPath(), "besm6-jit-card-" + Guid.NewGuid().ToString("N"));
+        string temp = TestWorkspace.NewDirectory("besm6-jit-card");
         Directory.CreateDirectory(temp);
         try
         {

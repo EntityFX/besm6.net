@@ -112,11 +112,13 @@ namespace Besm6.Runtime.Loading
             const ulong discLocal = 0xB2F8E1B00000UL;
             const ulong discHome = 0xA2FB65000000UL;
             const ulong discTmp = 0xD2DC00000000UL;
+            string hostDirectory = HostFileDirectory ??
+                Besm6.Runtime.Configuration.RepositoryPaths.ArtifactDirectory("host-files");
             string? directory = (discId & 0xFFFFFFFFF000UL) switch
             {
-                discLocal => HostFileDirectory ?? Directory.GetCurrentDirectory(),
-                discHome => HostFileDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                discTmp => HostFileDirectory ?? Path.GetTempPath(),
+                discLocal => hostDirectory,
+                discHome => hostDirectory,
+                discTmp => hostDirectory,
                 _ => null
             };
             if (string.IsNullOrEmpty(directory))

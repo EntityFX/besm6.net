@@ -128,7 +128,7 @@ public sealed class WebJobPresetTests
     {
         var catalog = new ExampleCatalog();
         Assert.IsTrue(catalog.TryGetPath("machines/native-dubna-card.json", out string example));
-        string session = Path.Combine(Path.GetTempPath(), "besm6-web-deck", Guid.NewGuid().ToString("N"));
+        string session = TestWorkspace.NewPath("deck");
         Directory.CreateDirectory(session);
         try
         {
@@ -171,7 +171,7 @@ public sealed class WebJobPresetTests
     {
         var catalog = new ExampleCatalog();
         Assert.IsTrue(catalog.TryGetPath("machines/native-dubna-media.json", out string example));
-        string session = Path.Combine(Path.GetTempPath(), "besm6-web-deck2", Guid.NewGuid().ToString("N"));
+        string session = TestWorkspace.NewPath("deck2");
         Directory.CreateDirectory(session);
         try
         {
@@ -196,36 +196,32 @@ public sealed class WebJobPresetTests
     {
         var catalog = new ExampleCatalog();
         Assert.IsTrue(catalog.TryGetPath("machines/native-dispak.json", out string example));
-        string root = Path.Combine(Path.GetTempPath(), "besm6-web-dispak-" + Guid.NewGuid().ToString("N"));
+        string root = TestWorkspace.NewPath("dispak");
         string session = Path.Combine(root, "session");
-        string mediaRoot = Path.Combine(root, "images");
         Directory.CreateDirectory(session);
-        Directory.CreateDirectory(mediaRoot);
         try
         {
             byte[] original = await File.ReadAllBytesAsync(example);
+            string exampleDirectory = Path.GetDirectoryName(example)!;
             using var originalDoc = JsonDocument.Parse(original);
-            foreach (var entry in originalDoc.RootElement.GetProperty("devices").GetProperty("media").EnumerateArray())
-            {
-                string basename = Path.GetFileName(entry.GetProperty("file").GetString()!);
-                await File.WriteAllBytesAsync(Path.Combine(mediaRoot, basename),
-                    Encoding.UTF8.GetBytes("image:" + basename));
-            }
-            byte[] staged = await WebExampleAssets.StageAsync(original, example, catalog.Root, session, mediaRoot);
+            string[] sourceMedia = originalDoc.RootElement.GetProperty("devices").GetProperty("media")
+                .EnumerateArray().Select(entry => Path.GetFullPath(entry.GetProperty("file").GetString()!, exampleDirectory))
+                .ToArray();
+            Assert.IsTrue(sourceMedia.All(path => Besm6.Runtime.Configuration.RepositoryPaths.IsInsideRepository(path)));
+            byte[] staged = await WebExampleAssets.StageAsync(original, example, catalog.Root, session);
             using var document = JsonDocument.Parse(staged);
             string bootFile = document.RootElement.GetProperty("bootImage").GetProperty("file").GetString()!;
             StringAssert.StartsWith(bootFile, "media-");
             Assert.AreEqual(await File.ReadAllTextAsync(Path.Combine(catalog.Root, "boot", "boot_dispak.b6")),
                 await File.ReadAllTextAsync(Path.Combine(session, bootFile)));
-            foreach (var entry in document.RootElement.GetProperty("devices").GetProperty("media").EnumerateArray())
+            var stagedMedia = document.RootElement.GetProperty("devices").GetProperty("media").EnumerateArray().ToArray();
+            for (int index = 0; index < stagedMedia.Length; index++)
             {
-                string stagedFile = entry.GetProperty("file").GetString()!;
+                string stagedFile = stagedMedia[index].GetProperty("file").GetString()!;
                 StringAssert.StartsWith(stagedFile, "media-");
-                Assert.IsTrue(File.Exists(Path.Combine(session, stagedFile)));
+                CollectionAssert.AreEqual(await File.ReadAllBytesAsync(sourceMedia[index]),
+                    await File.ReadAllBytesAsync(Path.Combine(session, stagedFile)));
             }
-            byte[] media = File.ReadAllBytes(Path.Combine(session,
-                document.RootElement.GetProperty("devices").GetProperty("media")[0].GetProperty("file").GetString()!));
-            Assert.AreEqual("image:sbor2048.bin", Encoding.UTF8.GetString(media));
             Assert.Throws<ArgumentException>(() =>
                 WebExampleAssets.AttachCardDeckAsync(staged, Encoding.UTF8.GetBytes("deck"), session).GetAwaiter().GetResult());
         }
@@ -243,8 +239,7 @@ public sealed class WebJobPresetTests
         Assert.IsFalse(WebExampleAssets.IsDispakConfiguration(
             Encoding.UTF8.GetBytes("{\"nativeOs\":\"dubna\"}")));
         byte[] deck = await File.ReadAllBytesAsync(deckPath);
-        string session = Path.Combine(Path.GetTempPath(), "besm6-web-dispak-job",
-            Guid.NewGuid().ToString("N"));
+        string session = TestWorkspace.NewPath("dispak-job");
         Directory.CreateDirectory(session);
         try
         {
@@ -289,12 +284,63 @@ public sealed class WebJobPresetTests
     }
 
     [TestMethod]
+    public async Task AppendCardAndDispakJobsBuildSequentialQueueAndPrimaryUploadClearsIt()
+    {
+        var catalog = new ExampleCatalog();
+        Assert.IsTrue(catalog.TryGetPath("machines/native-dubna-card.json", out string cardExample));
+        Assert.IsTrue(catalog.TryGetPath("machines/native-dispak.json", out string dispakExample));
+        Assert.IsTrue(catalog.TryGetPath("decks/hello.dub", out string deckPath));
+        byte[] deck = await File.ReadAllBytesAsync(deckPath);
+        string session = TestWorkspace.NewPath("queue");
+        Directory.CreateDirectory(session);
+        try
+        {
+            byte[] stagedCard = await WebExampleAssets.StageAsync(
+                await File.ReadAllBytesAsync(cardExample), cardExample, catalog.Root, session);
+            byte[] queuedCard = await WebExampleAssets.AppendCardJobAsync(stagedCard, deck, "first.dub", session);
+            queuedCard = await WebExampleAssets.AppendCardJobAsync(queuedCard, deck, "second.dub", session);
+            using (var document = JsonDocument.Parse(queuedCard))
+            {
+                var jobs = document.RootElement.GetProperty("jobs").EnumerateArray().ToArray();
+                Assert.AreEqual(2, jobs.Length);
+                Assert.AreEqual("card", jobs[0].GetProperty("kind").GetString());
+                Assert.AreEqual("first.dub", jobs[0].GetProperty("name").GetString());
+                Assert.AreEqual("second.dub", jobs[1].GetProperty("name").GetString());
+                StringAssert.StartsWith(jobs[0].GetProperty("file").GetString()!, "media-");
+                CollectionAssert.AreEqual(deck, await File.ReadAllBytesAsync(
+                    Path.Combine(session, jobs[0].GetProperty("file").GetString()!)));
+            }
+            byte[] replacedCard = await WebExampleAssets.AttachCardDeckAsync(queuedCard, deck, session);
+            using (var document = JsonDocument.Parse(replacedCard))
+                Assert.IsFalse(document.RootElement.TryGetProperty("jobs", out _));
+
+            byte[] stagedDispak = await WebExampleAssets.StageAsync(
+                await File.ReadAllBytesAsync(dispakExample), dispakExample, catalog.Root, session);
+            byte[] queuedDispak = await WebExampleAssets.AppendDispakJobAsync(stagedDispak, deck, "one.dub", session);
+            queuedDispak = await WebExampleAssets.AppendDispakJobAsync(queuedDispak, deck, "two.dub", session);
+            using (var document = JsonDocument.Parse(queuedDispak))
+            {
+                var jobs = document.RootElement.GetProperty("jobs").EnumerateArray().ToArray();
+                Assert.AreEqual(2, jobs.Length);
+                Assert.AreEqual("paperTape", jobs[0].GetProperty("kind").GetString());
+                Assert.AreEqual(0, jobs[0].GetProperty("reader").GetInt32());
+                Assert.AreEqual("one.dub", jobs[0].GetProperty("name").GetString());
+                string text = await File.ReadAllTextAsync(
+                    Path.Combine(session, jobs[1].GetProperty("file").GetString()!));
+                StringAssert.Contains(text, "*NAME HELLO");
+                Assert.IsFalse(text.Contains('`'));
+            }
+        }
+        finally { Directory.Delete(session, recursive: true); }
+    }
+
+    [TestMethod]
     public async Task BundledExampleMediaInsideExamplesRootIsStagedForSession()
     {
         var catalog = new ExampleCatalog();
         Assert.IsTrue(catalog.TryGetPath("machines/native-dubna-card.json", out string example));
         byte[] original = await File.ReadAllBytesAsync(example);
-        string session = Path.Combine(Path.GetTempPath(), "besm6-web-stage", Guid.NewGuid().ToString("N"));
+        string session = TestWorkspace.NewPath("stage");
         Directory.CreateDirectory(session);
         try
         {
@@ -309,10 +355,10 @@ public sealed class WebJobPresetTests
             Assert.AreEqual(
                 await File.ReadAllTextAsync(Path.Combine(catalog.Root, "decks", "hello.dub")),
                 await File.ReadAllTextAsync(Path.Combine(session, stagedFile)));
-            // OS media outside the examples tree keep their existing basename resolution.
-            Assert.AreEqual("../../../os-dubna/BUILD/data/base/dubdrum2.bin",
-                media.First(entry => entry.GetProperty("role").GetString() == "dd-drum0")
-                    .GetProperty("file").GetString());
+            // Repository-local OS media are staged into the session as ordinary media files.
+            var drum = media.First(entry => entry.GetProperty("role").GetString() == "dd-drum0");
+            StringAssert.StartsWith(drum.GetProperty("file").GetString(), "media-");
+            Assert.IsTrue(File.Exists(Path.Combine(session, drum.GetProperty("file").GetString()!)));
         }
         finally { Directory.Delete(session, recursive: true); }
     }

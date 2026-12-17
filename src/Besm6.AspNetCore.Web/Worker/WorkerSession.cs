@@ -80,6 +80,7 @@ public sealed partial class WorkerSession : IDisposable
             case "readMedia":
             case "mediaToMemory": await DeviceCommandAsync(() => HandleMediaAsync(command)); break;
             case "start": await StartAsync(command); break;
+            case "submitJob": await SubmitNativeOsJobAsync(command); break;
             case "reset": await ResetAsync(); break;
             case "pause":
                 if (_terminal || _machine is null) return;
@@ -176,6 +177,7 @@ public sealed partial class WorkerSession : IDisposable
         _runCancellation = null;
         _standalone = false; _machineCommand = null; _standaloneStatistics = null;
         _nativeOsBoot = null;
+        _nativePrinterPrinted = 0;
         ClearInput();
         _instructions = 0;
         _stepBudget = -1;
@@ -222,6 +224,7 @@ public sealed partial class WorkerSession : IDisposable
         _standalone = false;
         _hardwareDub = false;
         _nativeOsBoot = null;
+        _nativePrinterPrinted = 0;
         _decodeMemory = command.DecodeMemory;
         _jobPath = command.JobPath;
         _instructions = 0;

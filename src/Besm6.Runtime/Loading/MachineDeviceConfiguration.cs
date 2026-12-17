@@ -1,3 +1,4 @@
+using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Devices;
 using Besm6.Runtime.Machine;
 using System.Security.Cryptography;
@@ -151,7 +152,10 @@ public sealed class MachineDeviceConfiguration
                 throw new ArgumentException("Paper readers must be unique and within 0..1.");
             if (string.IsNullOrWhiteSpace(tape.File))
                 throw new ArgumentException("A paper tape requires a file.");
-            var bytes = File.ReadAllBytes(Path.GetFullPath(tape.File, directory));
+            string tapePath = Path.GetFullPath(tape.File, directory);
+            if (RepositoryPaths.TryRoot is not null && !RepositoryPaths.IsInsideRepository(tapePath))
+                throw new ArgumentException("Paper tape files must stay inside the repository.");
+            var bytes = File.ReadAllBytes(tapePath);
             if (!string.IsNullOrWhiteSpace(tape.Sha256))
             {
                 if (tape.Sha256.Length != 64 || !tape.Sha256.All(Uri.IsHexDigit))
@@ -190,6 +194,11 @@ public sealed class MachineDeviceConfiguration
                 continue;
             }
             string fullPath = pathKey;
+            if (RepositoryPaths.TryRoot is not null && !RepositoryPaths.IsInsideRepository(fullPath))
+            {
+                result.Add(new(media, kind, null, $"media file must stay inside the repository: {fullPath}"));
+                continue;
+            }
             if (!File.Exists(fullPath))
             {
                 result.Add(new(media, kind, null, $"media file not found: {fullPath}"));

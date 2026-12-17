@@ -57,7 +57,7 @@ directory convention.
         "kind": "drum",
         "unit": 1,
         "volumeId": 25,
-        "file": "../../../os-dubna/BUILD/data/base/dubdrum2.bin",
+        "file": "../../media/os-dubna/dubdrum2.bin",
         "sha256": "",
         "readOnly": false,
         "allowUnwritten": true
@@ -85,11 +85,12 @@ Fields:
 Missing files, invalid images and out-of-range units do not silently fall back:
 `NativeDubnaBoot.MediaResolutions` reports each role with `Attached=false` and
 a reason. `NativeDubnaBoot.FindOsDubnaMediaDirectory()` and
-`FindDispakMediaDirectory()` are only optional directory helpers; product code
-contains no hardcoded host paths. They read `besm6.json` keys `osDubnaImages` /
-`dispakImages` or environment variables `BESM6_OSDUBNA_IMAGES` /
-`BESM6_DISPAK_IMAGES`, and still assume no image filenames — role-to-file
-mapping comes only from `devices.media`.
+`FindDispakMediaDirectory()` default to the repo-local `media/os-dubna` and
+`media/dispak` directories; product code contains no hardcoded host paths.
+`osDubnaImages` / `dispakImages` and `BESM6_OSDUBNA_IMAGES` /
+`BESM6_DISPAK_IMAGES` overrides are honored only when they resolve inside this
+repository, and no image filename is assumed — role-to-file mapping comes only
+from `devices.media`.
 
 Example: [`examples/machines/native-dubna-media.json`](../examples/machines/native-dubna-media.json).
 
@@ -153,7 +154,10 @@ writes the merged configuration to `job.dub`. If the worker starts a `.dub`
 for `os-boot` without the staged sidecar configuration, it stages the bundled
 `native-dubna-card.json` itself and attaches the deck. The worker runs the
 same `NativeOsBootSession` and streams the decoded operator console and printer
-listings to the terminal and print panels. A standalone machine `.json` with
+listings to the terminal and print panels. After an OS Dubna profile reaches
+the planner prompt (or finishes a job), the worker keeps that booted machine
+alive; selecting a `.dub` example and clicking **Run example** submits it into
+the live OS via the `A1P`/`01В` operator order without rebooting. A standalone machine `.json` with
 `"nativeOs": "dubna"` or `"dispak"` still selects the cold-boot worker when
 uploaded explicitly.
 
@@ -170,9 +174,11 @@ job runs. Without a paper tape the DISPAK profile only boots to `CM1`.
 
 OS profiles preset `speed=max`, `full` mode and an instruction limit, and
 disable `decodeMemory`, `statistics`, `jit` and `autoRefresh` (they add tracing
-work to the run). Media directories come from `osDubnaImages`/`dispakImages`
-in `besm6.json` or `BESM6_OSDUBNA_IMAGES`/`BESM6_DISPAK_IMAGES`; built-in
-profiles resolve `devices.media` entries by basename from those directories.
+work to the run). Media directories default to repo-local `media/os-dubna`/`media/dispak`;
+`osDubnaImages`/`dispakImages` and environment overrides are accepted only
+inside this repository. Built-in profiles resolve `devices.media` entries
+relative to their machine JSON (or by basename from those repo-local directories).
+Generated Web sessions live under `artifacts/web-sessions` inside the repository.
 Uploaded session media must still be `media-<id>.bin`. Enable diagnostic
 switches only when inspecting state.
 
@@ -237,7 +243,7 @@ The boot reaches the serial ready marker `CM1`/`CM1П` in both functional and
 hardware owners:
 `besm6 os examples/machines/native-dispak.json --no-card --printer 1 --limit 50000000 --quiet --json`
 and the same command with `--execution hardware --speed max`. The DISPAK media
-under `../../../besm6-dispak` are referenced only through relative media entries
+under `media/dispak` are referenced only through relative media entries
 in that JSON, are loaded into memory by the runtime, and are not written back to
 the host. `CheckInitialSetup` answers the guest operator-panel request via
 `GRP_PANEL_REQ` bit 31 (0-based), producing the `ECTЬ` / `ДATA` / `BPEMЯ` /

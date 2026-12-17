@@ -210,9 +210,10 @@ namespace Besm6.Runtime
             Devices = new DeviceManager();
 
             // Регистрируем стандартные устройства.
+            string stateDirectory = RepositoryPaths.ArtifactDirectory("state");
             Devices.RegisterDevice(0x1000, new ConsoleDevice());
-            Devices.RegisterDevice(0x2000, new DiskDevice("besm6_disk.bin"));
-            Devices.RegisterDevice(0x3000, new MagneticDrumDevice("besm6_drum.bin"));
+            Devices.RegisterDevice(0x2000, new DiskDevice(Path.Combine(stateDirectory, "besm6_disk.bin")));
+            Devices.RegisterDevice(0x3000, new MagneticDrumDevice(Path.Combine(stateDirectory, "besm6_drum.bin")));
             Devices.RegisterDevice(0x4000, new TeletypeDevice(1));
 
             // Host access remains memory-only; guest command publication has its own role.

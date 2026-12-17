@@ -82,7 +82,22 @@ public sealed class NativeOsBootOptions
     /// <summary>Cyrillic В is part of the operator order and is encoded by the console codec.</summary>
     public string CardJobLine { get; init; } = "01\u0412";
     public string OfflineLine { get; init; } = "T";
+    /// <summary>Extra jobs appended to configured native media/jobs (card decks or DISPAK tapes).</summary>
+    public IReadOnlyList<NativeOsJobInput>? AdditionalJobs { get; init; }
 }
+
+public sealed record NativeOsJobInput(string Kind, string Text, int Unit = 0, string? Name = null);
+
+internal static class NativeOsOperatorState
+{
+    public const int OperatorIdle = 6;
+}
+
+public sealed record NativeOsJobResult(int Index, string Kind, string? Name, bool Started, bool Completed,
+    bool Failed, long StartInstruction, long EndInstruction, int PrinterLineStart, int PrinterLineEnd,
+    string? ErrorMessage);
+
+internal sealed record NativeJobSeed(string Kind, int Unit, string? Text, bool AlreadyAttached, string? Name);
 
 /// <summary>
 /// Drives a complete native OS Dubna cold boot on the native supervisor machine:
@@ -121,6 +136,29 @@ public sealed class NativeOsBootSession
     private long _preparedInstructions;
     private LoadResult? _lastResult;
     private bool _prepared;
+    private readonly List<JobState> _jobStates = new();
+    private readonly object _jobsGate = new();
+    private int _currentJobIndex = -1;
+    private JobState? _currentJob;
+    private int _jobConsoleStart;
+
+    private sealed class JobState
+    {
+        public int Index;
+        public string Kind = "card";
+        public int Unit;
+        public string? Text;
+        public bool AlreadyAttached;
+        public string? Name;
+        public bool Started;
+        public bool Completed;
+        public bool Failed;
+        public long StartInstruction;
+        public long EndInstruction;
+        public int PrinterLineStart;
+        public int PrinterLineEnd;
+        public string? ErrorMessage;
+    }
 
     public NativeOsBootSession(NativeDubnaBoot boot, NativeOsBootOptions? options = null,
         bool hasCardDeck = false, bool dispak = false, string? bootImageText = null,
@@ -141,10 +179,138 @@ public sealed class NativeOsBootSession
         _readyMarker = readyMarker;
         _fallbackEntry = fallbackEntry;
         _paperTapes = paperTapes ?? Array.Empty<(int Reader, string Text)>();
-        HasCardDeck = !_isDispak && hasCardDeck;
-        RunCardJob = _isDispak ? false : (_options.RunCardJob ?? hasCardDeck);
-        RunDispakJob = _isDispak && _paperTapes.Any(tape =>
-            tape.Reader == 0 && !string.IsNullOrWhiteSpace(tape.Text));
+        // Compatibility seeds for callers using the constructor directly; Create
+        // replaces them with the full configured queue after staging media.
+        if (!_isDispak && hasCardDeck)
+            _jobStates.Add(new JobState { Index = 0, Kind = "card", AlreadyAttached = true });
+        if (_isDispak)
+        {
+            foreach (var tape in _paperTapes.Where(tape =>
+                         tape.Reader == 0 && !string.IsNullOrWhiteSpace(tape.Text)))
+                _jobStates.Add(new JobState
+                {
+                    Index = _jobStates.Count, Kind = "paperTape", Text = tape.Text,
+                    AlreadyAttached = _jobStates.Count == 0
+                });
+        }
+    }
+
+    internal void SetJobs(IReadOnlyList<NativeJobSeed> seeds)
+    {
+        lock (_jobsGate)
+        {
+            _jobStates.Clear();
+            foreach (var seed in seeds)
+            {
+                string kind = NormalizeJobKind(seed.Kind);
+                if (kind == "card" && seed.Unit is < 0 or > 1)
+                    throw new ArgumentOutOfRangeException(nameof(seeds), "Card job reader must be 0 or 1.");
+                if (kind == "paperTape" && seed.Unit is < 0 or > 1)
+                    throw new ArgumentOutOfRangeException(nameof(seeds), "Paper tape job reader must be 0 or 1.");
+                _jobStates.Add(new JobState
+                {
+                    Index = _jobStates.Count,
+                    Kind = kind,
+                    Unit = seed.Unit,
+                    Text = seed.Text,
+                    AlreadyAttached = seed.AlreadyAttached,
+                    Name = seed.Name
+                });
+            }
+        }
+    }
+
+    /// <summary>Append a job to a live prepared session. Jobs are attached and
+    /// started sequentially by the operator loop without rebooting the guest OS.</summary>
+    public int EnqueueJob(NativeOsJobInput job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        if (string.IsNullOrWhiteSpace(job.Text))
+            throw new ArgumentException("A native job requires staged input text.", nameof(job));
+        string kind = NormalizeJobKind(job.Kind);
+        if (_isDispak && kind != "paperTape")
+            throw new ArgumentException("DISPAK native jobs must have kind 'paperTape'.", nameof(job));
+        if (!_isDispak && kind != "card")
+            throw new ArgumentException("OS Dubna native jobs must have kind 'card'.", nameof(job));
+        if (job.Unit is < 0 or > 1)
+            throw new ArgumentOutOfRangeException(nameof(job), "Native job reader must be 0 or 1.");
+        lock (_jobsGate)
+        {
+            int index = _jobStates.Count;
+            _jobStates.Add(new JobState
+            {
+                Index = index,
+                Kind = kind,
+                Unit = job.Unit,
+                Text = job.Text,
+                AlreadyAttached = false,
+                Name = job.Name
+            });
+            return index;
+        }
+    }
+
+    internal static string NormalizeJobKind(string? kind) =>
+        (kind ?? "").Trim().ToLowerInvariant() switch
+        {
+            "card" or "vu" => "card",
+            "papertape" or "paper-tape" or "tape" or "dispak" => "paperTape",
+            _ => throw new ArgumentException("Native job kind must be 'card' or 'paperTape'.")
+        };
+
+    private static IReadOnlyList<NativeJobSeed> BuildJobSeeds(MachineJobConfiguration configuration,
+        bool dispak, IReadOnlyList<(int Reader, string Text)> paperTapes)
+    {
+        var seeds = new List<NativeJobSeed>();
+        if (!dispak)
+        {
+            var cardMedia = configuration.Devices?.Media.FirstOrDefault(entry =>
+                string.Equals(entry.Kind, "card", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(entry.Kind, "vu", StringComparison.OrdinalIgnoreCase));
+            if (cardMedia is not null)
+                seeds.Add(new("card", cardMedia.Unit is >= 0 and <= 1 ? cardMedia.Unit : 0,
+                    null, true, string.IsNullOrWhiteSpace(cardMedia.Role) ? Path.GetFileName(cardMedia.File) : cardMedia.Role));
+        }
+        else
+        {
+            foreach (var tape in paperTapes)
+            {
+                if (tape.Reader != 0 || string.IsNullOrWhiteSpace(tape.Text)) continue;
+                seeds.Add(new("paperTape", 0, tape.Text, true, "paper-tape"));
+            }
+        }
+
+        foreach (var job in configuration.Jobs)
+        {
+            string kind = NormalizeJobKind(job.Kind);
+            if (dispak && kind != "paperTape")
+                throw new ArgumentException("DISPAK native jobs must have kind 'paperTape'.");
+            if (!dispak && kind != "card")
+                throw new ArgumentException("OS Dubna native jobs must have kind 'card'.");
+            string text = ReadNativeJobText(configuration.AssetDirectory, job);
+            int unit = kind == "card" ? job.Unit : job.Reader;
+            string name = string.IsNullOrWhiteSpace(job.Name) ? Path.GetFileName(job.File) : job.Name!;
+            seeds.Add(new(kind, unit, text, false, name));
+        }
+        return seeds;
+    }
+
+    private static string ReadNativeJobText(string directory, MachineNativeJob job)
+    {
+        if (string.IsNullOrWhiteSpace(job.File))
+            throw new ArgumentException("A native job requires a file.");
+        string path = Path.GetFullPath(job.File, directory);
+        if (RepositoryPaths.TryRoot is not null && !RepositoryPaths.IsInsideRepository(path))
+            throw new ArgumentException("Native job files must stay inside the repository.");
+        byte[] bytes = File.ReadAllBytes(path);
+        if (!string.IsNullOrWhiteSpace(job.Sha256))
+        {
+            if (job.Sha256.Length != 64 || !job.Sha256.All(Uri.IsHexDigit))
+                throw new ArgumentException("Native job SHA256 must be a 64-digit hexadecimal string.");
+            if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(job.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Native job SHA256 mismatch.");
+        }
+        return new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
     }
 
     /// <summary>Create a native session from an explicit machine configuration.</summary>
@@ -187,20 +353,34 @@ public sealed class NativeOsBootSession
         IReadOnlyList<(int Reader, string Text)> paperTapes =
             configuration.Devices?.LoadPaperTapeTexts(configuration.AssetDirectory)
             ?? Array.Empty<(int Reader, string Text)>();
-        bool card = configuration.Devices?.Media.Any(entry =>
-            string.Equals(entry.Kind, "card", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(entry.Kind, "vu", StringComparison.OrdinalIgnoreCase)) ?? false;
+        var seeds = BuildJobSeeds(configuration, dispak, paperTapes).ToList();
+        foreach (var job in options?.AdditionalJobs ?? Array.Empty<NativeOsJobInput>())
+        {
+            string kind = NormalizeJobKind(job.Kind);
+            if (dispak && kind != "paperTape")
+                throw new ArgumentException("DISPAK native jobs must have kind 'paperTape'.");
+            if (!dispak && kind != "card")
+                throw new ArgumentException("OS Dubna native jobs must have kind 'card'.");
+            seeds.Add(new(kind, job.Unit, job.Text, false, job.Name));
+        }
+        bool card = seeds.Any(seed => seed.Kind == "card");
+        NativeOsBootSession session;
         if (!dispak)
-            return new NativeOsBootSession(boot, options, card, clockBasis: clockBasis,
+            session = new NativeOsBootSession(boot, options, card, clockBasis: clockBasis,
                 deviceTimingPreset: devicePreset, paperTapes: paperTapes);
-        if (configuration.BootImage is null)
-            throw new ArgumentException("Native OS 'dispak' requires an explicit bootImage (.b6) configuration.");
-        if (string.IsNullOrWhiteSpace(configuration.ReadyMarker))
-            throw new ArgumentException("Native OS 'dispak' requires an explicit readyMarker console string.");
-        string bootText = System.Text.Encoding.UTF8.GetString(ReadBootImage(configuration));
-        return new NativeOsBootSession(boot, options, false, true, bootText,
-            configuration.ReadyMarker, configuration.EntryAddress, clockBasis, devicePreset,
-            paperTapes);
+        else
+        {
+            if (configuration.BootImage is null)
+                throw new ArgumentException("Native OS 'dispak' requires an explicit bootImage (.b6) configuration.");
+            if (string.IsNullOrWhiteSpace(configuration.ReadyMarker))
+                throw new ArgumentException("Native OS 'dispak' requires an explicit readyMarker console string.");
+            string bootText = System.Text.Encoding.UTF8.GetString(ReadBootImage(configuration));
+            session = new NativeOsBootSession(boot, options, false, true, bootText,
+                configuration.ReadyMarker, configuration.EntryAddress, clockBasis, devicePreset,
+                paperTapes);
+        }
+        session.SetJobs(seeds);
+        return session;
     }
 
     private static byte[] ReadBootImage(MachineJobConfiguration configuration)
@@ -209,6 +389,8 @@ public sealed class NativeOsBootSession
         if (string.IsNullOrWhiteSpace(image.File))
             throw new ArgumentException("bootImage.file must be specified.");
         string path = Path.GetFullPath(image.File, configuration.AssetDirectory);
+        if (RepositoryPaths.TryRoot is not null && !RepositoryPaths.IsInsideRepository(path))
+            throw new ArgumentException("bootImage files must stay inside the repository.");
         byte[] bytes = File.ReadAllBytes(path);
         if (!string.IsNullOrWhiteSpace(image.Sha256))
         {
@@ -228,9 +410,36 @@ public sealed class NativeOsBootSession
     /// <summary>Effective native OS hardware device timing preset selected for this session.</summary>
     public NativeOsDeviceTimingPreset DeviceTimingPreset { get; }
     public IReadOnlyList<MachineMediaResolution> MediaResolutions => Boot.MediaResolutions;
-    public bool HasCardDeck { get; }
-    public bool RunCardJob { get; }
-    public bool RunDispakJob { get; }
+    public bool HasCardDeck
+    {
+        get { lock (_jobsGate) return !_isDispak && _jobStates.Any(job => job.Kind == "card"); }
+    }
+    public bool RunCardJob => !_isDispak && (_options.RunCardJob ?? HasCardDeck);
+    public bool RunDispakJob
+    {
+        get
+        {
+            lock (_jobsGate)
+                return _isDispak && _jobStates.Any(job =>
+                    job.Kind == "paperTape" && !string.IsNullOrWhiteSpace(job.Text));
+        }
+    }
+    /// <summary>True after the guest OS reached its planner prompt and has not failed.</summary>
+    public bool IsLive => _prepared && PlannerReached && Phase != NativeOsBootPhase.Failed;
+    public bool AllJobsCompleted
+    {
+        get { lock (_jobsGate) return _jobStates.All(job => job.Completed); }
+    }
+    public IReadOnlyList<NativeOsJobResult> Jobs
+    {
+        get
+        {
+            lock (_jobsGate)
+                return _jobStates.Select(job =>
+                    new NativeOsJobResult(job.Index, job.Kind, job.Name, job.Started, job.Completed, job.Failed,
+                        job.StartInstruction, job.EndInstruction, job.PrinterLineStart, job.PrinterLineEnd, job.ErrorMessage)).ToArray();
+        }
+    }
     public NativeOsBootPhase Phase { get; private set; } = NativeOsBootPhase.Idle;
     public long Instructions => _preparedInstructions + _totalInstructions;
     public LoadResult? LastResult => _lastResult;
@@ -294,11 +503,65 @@ public sealed class NativeOsBootSession
             Machine.SupervisorIo.PrinterFastStartTicks = 1_000;
         }
         _completedSteps.Add(new("dispatcher", true, false, 0, Machine.Cpu.K, null));
+        if (_jobStates.Count > 0) EnsureJobAttached(_jobStates[0]);
 
         _prepared = true;
         Phase = NativeOsBootPhase.Operator;
         progress?.Invoke(new(Phase, _preparedInstructions, "operator"));
         return _completedSteps;
+    }
+
+    private void EnsureJobAttached(JobState job)
+    {
+        if (job.AlreadyAttached) return;
+        if (string.IsNullOrEmpty(job.Text))
+            throw new InvalidOperationException("A native job has no staged input text.");
+        if (job.Kind == "card")
+            Machine.SupervisorIo!.AttachCardDeck(job.Unit, job.Text);
+        else
+            Machine.SupervisorIo!.AttachPaperTapeText(0, job.Text);
+        job.AlreadyAttached = true;
+    }
+
+    private void BeginJob(int index, JobState job, long instruction, int consoleLength)
+    {
+        _currentJobIndex = index;
+        _currentJob = job;
+        job.Started = true;
+        job.StartInstruction = instruction;
+        job.PrinterLineStart = PrinterLines.Count;
+        job.EndInstruction = instruction;
+        job.PrinterLineEnd = job.PrinterLineStart;
+        _jobConsoleStart = consoleLength;
+        _printerLinesSeen = PrinterLines.Count;
+        _printerJobEnded = false;
+        if (job.Kind == "card") CardJobStarted = true;
+        else DispakJobStarted = true;
+    }
+
+    private void CompleteJob(long instruction, bool failed = false, string? error = null)
+    {
+        var job = _currentJob;
+        if (job is null) return;
+        job.Completed = !failed;
+        job.Failed = failed;
+        job.EndInstruction = instruction;
+        job.PrinterLineEnd = PrinterLines.Count;
+        job.ErrorMessage = error;
+        _currentJob = null;
+        if (job.Kind == "card" && failed) Phase = NativeOsBootPhase.Completed;
+        else if (job.Kind == "paperTape" && failed) Phase = NativeOsBootPhase.Completed;
+    }
+
+    private bool HasMoreJobs(string kind, int currentIndex) =>
+        _jobStates.Skip(currentIndex + 1).Any(job => job.Kind == kind);
+
+    private void UpdatePrinterJobEnded()
+    {
+        if (PrinterLines.Count == _printerLinesSeen) return;
+        for (int i = _printerLinesSeen; i < PrinterLines.Count; i++)
+            _printerJobEnded |= PrinterLines[i].Contains("\u0417A\u0414A\u0427\u0418", StringComparison.Ordinal);
+        _printerLinesSeen = PrinterLines.Count;
     }
 
     private IReadOnlyList<NativeOsBootStep> PrepareDispak(Action<NativeOsBootProgress>? progress)
@@ -328,6 +591,7 @@ public sealed class NativeOsBootSession
         Machine.SupervisorIo.CardColumnTicks = 2_500;
         foreach (var tape in _paperTapes)
             Machine.SupervisorIo.AttachPaperTapeText(tape.Reader, tape.Text);
+        if (_jobStates.Count > 0) EnsureJobAttached(_jobStates[0]);
         if (_options.PrinterUnits > 0)
         {
             Boot.ConfigurePrinter(0);
@@ -356,17 +620,19 @@ public sealed class NativeOsBootSession
         if (_isDispak) return RunDispakOperator(instructionBudget, progress);
         long budget = instructionBudget > 0 ? instructionBudget : _options.InstructionBudget;
         if (budget <= 0) budget = DefaultInstructionBudget;
-        long total = 0;
-        long sentAt = 0;
+        long startTotal = _totalInstructions;
+        long total = startTotal;
+        long sentAt = total;
         int idleChunks = 0;
         LoadResult last = LoadResult.Halt(Machine.Cpu.K, 0);
         Phase = NativeOsBootPhase.Operator;
 
-        while (total < budget)
+        while (total - startTotal < budget)
         {
-            long chunk = Math.Min(_options.ChunkInstructions, budget - total);
+            long chunk = Math.Min(_options.ChunkInstructions, budget - (total - startTotal));
             last = RunChunk(chunk);
             total += last.Instructions;
+            _totalInstructions = total;
             _lastResult = last;
             idleChunks = last.Instructions == 0 ? idleChunks + 1 : 0;
 
@@ -383,7 +649,7 @@ public sealed class NativeOsBootSession
             // The card-order path stops at the VU/display handshake. Treat that
             // stop as the end of the attempt, as the reference probe does, instead
             // of spinning through the remaining timeout budget.
-            if (_operatorState >= 5 && last.Stopped)
+            if (_operatorState == 5 && last.Stopped)
             {
                 Phase = NativeOsBootPhase.Completed;
                 break;
@@ -395,8 +661,9 @@ public sealed class NativeOsBootSession
         }
 
         _totalInstructions = total;
-        if (Phase != NativeOsBootPhase.Failed && Phase != NativeOsBootPhase.Completed)
-            Phase = total >= budget ? NativeOsBootPhase.Completed : Phase;
+        if (Phase != NativeOsBootPhase.Failed && Phase != NativeOsBootPhase.Completed &&
+            Phase != NativeOsBootPhase.Planner)
+            Phase = total - startTotal >= budget ? NativeOsBootPhase.Completed : Phase;
         progress?.Invoke(new(Phase, Instructions, StateName(),
             PlannerReached ? null : "planner prompt was not reached"));
         return last;
@@ -418,6 +685,7 @@ public sealed class NativeOsBootSession
         const long longPoll = 10_000_000;
         long actionAt = 0;
         int consolePos = 0;
+        int readySearchStart = 0;
         int stage = 0;
         bool hetSeen = false;
         var io = Machine.SupervisorIo!;
@@ -437,14 +705,34 @@ public sealed class NativeOsBootSession
             long now = _preparedInstructions + total;
             if (stage == 0)
             {
-                int markerIndex = console.IndexOf(marker, StringComparison.Ordinal);
+                int markerIndex = console.Length > readySearchStart
+                    ? console.IndexOf(marker, readySearchStart, StringComparison.Ordinal) : -1;
                 if (markerIndex >= 0 && console.IndexOf('\n', markerIndex) >= 0)
                 {
-                    PlannerReached = true;
-                    Phase = NativeOsBootPhase.Planner;
-                    progress?.Invoke(new(Phase, now, "dispak-ready"));
-                    if (!RunDispakJob) break;
-                    DispakJobStarted = true;
+                    if (!PlannerReached)
+                    {
+                        PlannerReached = true;
+                        Phase = NativeOsBootPhase.Planner;
+                        progress?.Invoke(new(Phase, now, "dispak-ready"));
+                    }
+                    if (!RunDispakJob)
+                    {
+                        if (!PlannerReached) break;
+                        break;
+                    }
+                    int nextIndex = _currentJobIndex + 1;
+                    if (nextIndex >= _jobStates.Count)
+                    {
+                        DispakPrinterCompleted = true;
+                        Phase = NativeOsBootPhase.Completed;
+                        progress?.Invoke(new(Phase, now, "dispak-printed"));
+                        break;
+                    }
+                    var next = _jobStates[nextIndex];
+                    EnsureJobAttached(next);
+                    BeginJob(nextIndex, next, now, console.Length);
+                    consolePos = console.Length;
+                    hetSeen = false;
                     DispakPanelRequest(1, 8); // FS8: read the prepared job tape
                     actionAt = now + shortPoll;
                     stage = 1;
@@ -453,9 +741,8 @@ public sealed class NativeOsBootSession
             }
             else if (stage == 1)
             {
-                if (ContainsDispakJobMarker(console))
+                if (ContainsDispakJobMarker(ConsoleSegment(console)))
                 {
-                    DispakJobCompleted = true;
                     actionAt = now + longPoll;
                     stage = 2;
                     progress?.Invoke(new(NativeOsBootPhase.Operator, now, "dispak-job-ended"));
@@ -499,17 +786,36 @@ public sealed class NativeOsBootSession
                 if (ContainsStandaloneHet(added)) hetSeen = true;
                 if (hetSeen && (_options.PrinterUnits == 0 || DispakPrinterJobFinished()))
                 {
-                    DispakPrinterCompleted = true;
-                    Phase = NativeOsBootPhase.Completed;
-                    progress?.Invoke(new(Phase, now, "dispak-printed"));
-                    break;
+                    CompleteJob(now);
+                    int nextIndex = _currentJobIndex + 1;
+                    if (nextIndex < _jobStates.Count &&
+                        _jobStates[nextIndex].Kind == "paperTape" &&
+                        !string.IsNullOrWhiteSpace(_jobStates[nextIndex].Text))
+                    {
+                        readySearchStart = console.Length;
+                        consolePos = console.Length;
+                        Phase = NativeOsBootPhase.Operator;
+                        stage = 0;
+                        progress?.Invoke(new(NativeOsBootPhase.Operator, now, "dispak-job-printed"));
+                    }
+                    else
+                    {
+                        DispakJobCompleted = true;
+                        DispakPrinterCompleted = true;
+                        Phase = NativeOsBootPhase.Completed;
+                        progress?.Invoke(new(Phase, now, "dispak-printed"));
+                        break;
+                    }
                 }
-                bool active = added.Contains("A0", StringComparison.Ordinal);
-                if (!hetSeen && (active || now >= actionAt) && io.IsSerialIdle)
+                else
                 {
-                    io.ReceiveSerial(1, new byte[] { 72, 79, 77, 66, 3 }); // HOMB + ETX
-                    consolePos = console.Length;
-                    actionAt = now + longPoll;
+                    bool active = added.Contains("A0", StringComparison.Ordinal);
+                    if (!hetSeen && (active || now >= actionAt) && io.IsSerialIdle)
+                    {
+                        io.ReceiveSerial(1, new byte[] { 72, 79, 77, 66, 3 }); // HOMB + ETX
+                        consolePos = console.Length;
+                        actionAt = now + longPoll;
+                    }
                 }
             }
             if (idleChunks >= _options.IdleChunkLimit)
@@ -573,12 +879,7 @@ public sealed class NativeOsBootSession
 
     private bool DispakPrinterJobFinished()
     {
-        if (PrinterLines.Count != _printerLinesSeen)
-        {
-            for (int i = _printerLinesSeen; i < PrinterLines.Count; i++)
-                _printerJobEnded |= PrinterLines[i].Contains("\u0417A\u0414A\u0427\u0418", StringComparison.Ordinal);
-            _printerLinesSeen = PrinterLines.Count;
-        }
+        UpdatePrinterJobEnded();
         return _printerJobEnded;
     }
 
@@ -598,6 +899,12 @@ public sealed class NativeOsBootSession
     private bool AdvanceOperator(long total, ref long sentAt, Action<NativeOsBootProgress>? progress)
     {
         string console = PeekConsole();
+        if (_operatorState == NativeOsOperatorState.OperatorIdle)
+        {
+            if (TryStartNextCardJob(total, console, ref sentAt, progress)) return false;
+            Phase = CardJobCompleted ? NativeOsBootPhase.Completed : NativeOsBootPhase.Planner;
+            return true;
+        }
         switch (_operatorState)
         {
             case 0 when console.Contains("W23", StringComparison.Ordinal):
@@ -622,51 +929,76 @@ public sealed class NativeOsBootSession
                 Boot.SetPlannerSwitches();
                 PlannerReached = true;
                 progress?.Invoke(new(NativeOsBootPhase.Planner, _preparedInstructions + total, "planner"));
-                if (!RunCardJob)
+                if (!RunCardJob || !TryStartNextCardJob(total, console, ref sentAt, progress))
                 {
-                    Phase = NativeOsBootPhase.Planner;
+                    _operatorState = NativeOsOperatorState.OperatorIdle;
+                    if (CardJobCompleted) Phase = NativeOsBootPhase.Completed;
+                    else Phase = NativeOsBootPhase.Planner;
                     return true;
                 }
-                Boot.TypeConsoleLine(_options.PrinterReadyLine);
-                sentAt = total;
-                _operatorState = 4;
                 break;
             case 3 when total - sentAt > _options.PlannerTimeoutInstructions:
                 // The guest never printed the planner prompt; do not claim it did.
                 Phase = NativeOsBootPhase.Failed;
                 return true;
-            case 4 when (console.Contains("А1Р", StringComparison.Ordinal) &&
+            case 4 when (ConsoleSegment(console).Contains("А1Р", StringComparison.Ordinal) &&
                          Boot.Machine.SupervisorIo!.IsConsoleInputIdle)
                         || total - sentAt > _options.ResponseTimeoutInstructions:
                 Boot.TypeConsoleLine(_options.CardJobLine);
                 sentAt = total;
                 _operatorState = 5;
-                CardJobStarted = true;
                 Phase = NativeOsBootPhase.CardJob;
                 progress?.Invoke(new(NativeOsBootPhase.CardJob, _preparedInstructions + total, "card-job"));
                 break;
             case 5 when CardJobFinished(console):
+                CompleteJob(_preparedInstructions + total);
+                if (TryStartNextCardJob(total, console, ref sentAt, progress)) return false;
                 CardJobCompleted = true;
+                _operatorState = NativeOsOperatorState.OperatorIdle;
                 Phase = NativeOsBootPhase.Completed;
                 return true;
             case 5 when total - sentAt > _options.CardJobTimeoutInstructions:
+                CompleteJob(_preparedInstructions + total, failed: true, "Card job timed out.");
+                _operatorState = NativeOsOperatorState.OperatorIdle;
                 Phase = NativeOsBootPhase.Completed;
                 return true;
         }
         return false;
     }
 
+    private bool TryStartNextCardJob(long total, string console, ref long sentAt,
+        Action<NativeOsBootProgress>? progress)
+    {
+        int nextIndex;
+        JobState? next = null;
+        lock (_jobsGate)
+        {
+            nextIndex = _currentJobIndex + 1;
+            if (nextIndex >= 0 && nextIndex < _jobStates.Count && _jobStates[nextIndex].Kind == "card" &&
+                !_jobStates[nextIndex].Started)
+                next = _jobStates[nextIndex];
+        }
+        if (next is null) return false;
+        EnsureJobAttached(next);
+        long now = _preparedInstructions + total;
+        BeginJob(nextIndex, next, now, console.Length);
+        Boot.TypeConsoleLine(_options.PrinterReadyLine);
+        sentAt = total;
+        _operatorState = 4;
+        Phase = NativeOsBootPhase.CardJob;
+        progress?.Invoke(new(NativeOsBootPhase.CardJob, now, "card-job"));
+        return true;
+    }
+
+    private string ConsoleSegment(string console) =>
+        console.Length > _jobConsoleStart ? console[_jobConsoleStart..] : "";
+
     private bool CardJobFinished(string console)
     {
-        if (PrinterLines.Count != _printerLinesSeen)
-        {
-            for (int i = _printerLinesSeen; i < PrinterLines.Count; i++)
-                _printerJobEnded |= PrinterLines[i].Contains("\u0417A\u0414A\u0427\u0418", StringComparison.Ordinal);
-            _printerLinesSeen = PrinterLines.Count;
-        }
+        UpdatePrinterJobEnded();
         // The task-start console line (0400-КШ01-...) precedes the buffered listing;
         // wait for the guest job-end marker as well, not just task start.
-        return _printerJobEnded && console.Contains("КШ01", StringComparison.Ordinal);
+        return _printerJobEnded && ConsoleSegment(console).Contains("КШ01", StringComparison.Ordinal);
     }
 
     /// <summary>Decode only new console bytes. The operator state machine runs after

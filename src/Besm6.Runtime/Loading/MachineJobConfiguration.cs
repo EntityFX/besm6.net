@@ -35,6 +35,9 @@ public sealed class MachineJobConfiguration
     public uint ControlFlags { get; set; } = 0x403;
     public long InstructionLimit { get; set; } = 1_000_000;
     public List<MachineImageWord> MemoryWords { get; set; } = new();
+    /// <summary>Optional sequential native job queue: OS Dubna card decks and/or
+    /// DISPAK paper tapes executed on one booted machine.</summary>
+    public List<MachineNativeJob> Jobs { get; set; } = new();
     public MachineTimingConfiguration? Timing { get; set; }
     public MachineDeviceConfiguration? Devices { get; set; }
     private string _assetDirectory = Directory.GetCurrentDirectory();
@@ -48,6 +51,7 @@ public sealed class MachineJobConfiguration
         { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })
         ?? throw new JsonException("Machine configuration must be an object.");
         job._assetDirectory = Path.GetDirectoryName(absolute)!;
+        job.Jobs ??= new();
         return job;
     }
 
@@ -116,6 +120,20 @@ public sealed class MachineImageWord
     public uint Address { get; set; }
     public ulong Raw50 { get; set; }
     public bool Panel { get; set; }
+}
+
+/// <summary>One sequential paper/card job in a native OS job queue.</summary>
+public sealed class MachineNativeJob
+{
+    /// <summary>"card" for OS Dubna VU cards or "paperTape"/"dispak" for DISPAK paper tape.</summary>
+    public string Kind { get; set; } = "card";
+    public string File { get; set; } = "";
+    public string Sha256 { get; set; } = "";
+    /// <summary>Card reader unit (0..1) for kind "card".</summary>
+    public int Unit { get; set; }
+    /// <summary>Paper tape reader (0..1) for kind "paperTape".</summary>
+    public int Reader { get; set; }
+    public string? Name { get; set; }
 }
 
 /// <summary>Explicit textual .b6 boot image reference with optional SHA256 check.</summary>

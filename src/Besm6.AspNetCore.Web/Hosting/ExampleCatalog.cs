@@ -1,3 +1,5 @@
+using Besm6.Runtime.Configuration;
+
 namespace Besm6.AspNetCore.Web.Hosting;
 
 public sealed record ExampleEntry(string Id, string Name, string Group);
@@ -10,7 +12,12 @@ public sealed class ExampleCatalog
 
     public ExampleCatalog(string? root = null)
     {
-        root = Path.GetFullPath(root ?? Path.Combine(AppContext.BaseDirectory, "examples"));
+        string? repoExamples = RepositoryPaths.TryRoot is { } repositoryRoot
+            ? Path.Combine(repositoryRoot, "examples") : null;
+        string defaultRoot = repoExamples is not null && Directory.Exists(repoExamples)
+            ? repoExamples
+            : Path.Combine(AppContext.BaseDirectory, "examples");
+        root = Path.GetFullPath(root ?? defaultRoot);
         Root = root;
         var entries = new List<ExampleEntry>();
         if (Directory.Exists(root))

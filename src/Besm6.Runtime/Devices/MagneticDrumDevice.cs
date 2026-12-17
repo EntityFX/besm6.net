@@ -61,6 +61,8 @@ namespace Besm6.Runtime.Devices
             {
                 // Создаем пустой барабан (32K слов по 8 байт)
                 _data = new byte[SectorSize * 8];
+                string? directory = Path.GetDirectoryName(Path.GetFullPath(_filePath));
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
                 SaveDrum();
             }
         }

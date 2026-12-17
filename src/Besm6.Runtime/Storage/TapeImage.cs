@@ -199,6 +199,9 @@ namespace Besm6.Runtime.Storage
         public static string? FindImagePath(long tapeId, string? tapesDir = null)
         {
             string dir = tapesDir ?? DefaultTapesDir();
+            if (Besm6.Runtime.Configuration.RepositoryPaths.TryRoot is not null &&
+                !Besm6.Runtime.Configuration.RepositoryPaths.IsInsideRepository(dir))
+                return null;
             string? fileName = tapeId switch
             {
                 TapeMonsys => "monsys.9",
@@ -220,14 +223,22 @@ namespace Besm6.Runtime.Storage
         /// </summary>
         public static string DefaultTapesDir()
         {
-            // 1. Явный каталог из окружения.
+            // 1. Явный каталог из окружения допускается только внутри репозитория.
             string? env = Environment.GetEnvironmentVariable("BESM6_PATH");
-            if (!string.IsNullOrWhiteSpace(env) && Directory.Exists(env))
-                return env;
+            string? restricted = Besm6.Runtime.Configuration.RepositoryPaths.RestrictToRepositoryDirectory(env);
+            if (restricted is not null)
+                return restricted;
 
-            // 2. Подъём от рабочей директории до tapes/.
+            // 2. Приоритет — repo-local каталог tapes/.
+            string? root = Besm6.Runtime.Configuration.RepositoryPaths.TryRoot;
+            if (root is not null)
+            {
+                string repo = Path.Combine(root, "tapes");
+                if (Directory.Exists(repo)) return repo;
+            }
+
+            // 3. Подъём от рабочей директории / каталога сборки.
             string? found = FindTapesDirUpFrom(Environment.CurrentDirectory);
-            // 3. Подъём от каталога сборки (важно при запуске тестов из bin/Debug/netX.0).
             if (found == null)
                 found = FindTapesDirUpFrom(Path.GetDirectoryName(AppContext.BaseDirectory));
 

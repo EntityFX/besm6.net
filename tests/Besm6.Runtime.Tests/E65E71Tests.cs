@@ -149,7 +149,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void E71_Flag1_Punch_CreatesBrailleFile()
         {
-            string dir = Path.Combine(Path.GetTempPath(), "besm6_punch_" + Guid.NewGuid().ToString("N"));
+            string dir = TestWorkspace.NewDirectory("besm6_punch");
             Directory.CreateDirectory(dir);
             try
             {
@@ -213,7 +213,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void Puncher_SingleCard_BrailleContent()
         {
-            string dir = Path.Combine(Path.GetTempPath(), "besm6_puncher_" + Guid.NewGuid().ToString("N"));
+            string dir = TestWorkspace.NewDirectory("besm6_puncher");
             Directory.CreateDirectory(dir);
             try
             {

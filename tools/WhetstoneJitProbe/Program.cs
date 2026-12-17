@@ -76,7 +76,7 @@ try
     {
         string? media = NativeDubnaBoot.FindOsDubnaMediaDirectory()
             ?? throw new InvalidOperationException("os-dubna pristine media are not available; set BESM6_OSDUBNA_IMAGES.");
-        hardwareTempDirectory = Path.Combine(Path.GetTempPath(), "besm6-whet-hw-" + Guid.NewGuid().ToString("N"));
+        hardwareTempDirectory = RepositoryPaths.ArtifactDirectory("probes", "whet-hw-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(hardwareTempDirectory);
         foreach (string name in new[] { "disk11.bin", "disk9.bin", "dubdrum1.bin", "dubdrum2.bin" })
             File.Copy(Path.Combine(media, name), Path.Combine(hardwareTempDirectory, name));

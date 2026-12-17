@@ -17,7 +17,10 @@ function Invoke-Adb([string[]]$Arguments) {
 
 function Get-UiXml {
     $remote = "/sdcard/besm6-ui.xml"
-    $local = Join-Path $env:TEMP "besm6-ui.xml"
+    $repoRoot = Split-Path $PSScriptRoot -Parent
+    $localDir = Join-Path $repoRoot "tests-run"
+    New-Item -ItemType Directory -Force $localDir | Out-Null
+    $local = Join-Path $localDir "besm6-ui.xml"
     for ($attempt = 0; $attempt -lt 8; $attempt++) {
         Remove-Item $local -ErrorAction SilentlyContinue
         & $adb -s $Serial shell uiautomator dump $remote 2>$null | Out-Null

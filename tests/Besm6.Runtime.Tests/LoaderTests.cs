@@ -323,7 +323,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void RunJob_RawWordsWithExecute_DoesNotBootMonsys()
         {
-            string empty = Path.Combine(Path.GetTempPath(), "besm6_empty_" + Guid.NewGuid().ToString("N"));
+            string empty = TestWorkspace.NewDirectory("besm6_empty");
             Directory.CreateDirectory(empty);
             try
             {
@@ -348,7 +348,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void LoadScript_AssemWithExecute_RequiresMonsys()
         {
-            string empty = Path.Combine(Path.GetTempPath(), "besm6_empty_" + Guid.NewGuid().ToString("N"));
+            string empty = TestWorkspace.NewDirectory("besm6_empty");
             string script = Path.Combine(empty, "assem-execute.dub");
             Directory.CreateDirectory(empty);
             try
@@ -369,7 +369,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void MountScriptTapes_MissingMonsys_ThrowsBeforeExecution()
         {
-            string empty = Path.Combine(Path.GetTempPath(), "besm6_empty_" + Guid.NewGuid().ToString("N"));
+            string empty = TestWorkspace.NewDirectory("besm6_empty");
             Directory.CreateDirectory(empty);
             try
             {
@@ -387,7 +387,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void MountScriptTapes_UnknownRequestedTape_Throws()
         {
-            string empty = Path.Combine(Path.GetTempPath(), "besm6_empty_" + Guid.NewGuid().ToString("N"));
+            string empty = TestWorkspace.NewDirectory("besm6_empty");
             Directory.CreateDirectory(empty);
             try
             {
@@ -405,7 +405,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void MountScriptTapes_DoesNotAcceptLegacyFallbackAsMonsys()
         {
-            string empty = Path.Combine(Path.GetTempPath(), "besm6_empty_" + Guid.NewGuid().ToString("N"));
+            string empty = TestWorkspace.NewDirectory("besm6_empty");
             Directory.CreateDirectory(empty);
             try
             {
@@ -644,7 +644,7 @@ namespace Besm6.Tests
         {
             var loader = new DubnaLoader(
                 new MachineCore(),
-                Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+                TestWorkspace.NewPath("tapes"));
 
             Assert.IsTrue(loader.MountTape(24, TapeImage.TapeMonsys));
             Assert.IsFalse(loader.MountTape(24, TapeImage.TapeLibrar12),
@@ -656,7 +656,7 @@ namespace Besm6.Tests
         {
             var loader = new DubnaLoader(
                 new MachineCore(),
-                Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+                TestWorkspace.NewPath("tapes"));
 
             Assert.IsTrue(loader.MountTape(24, TapeImage.TapeMonsys));
 
@@ -671,7 +671,7 @@ namespace Besm6.Tests
         {
             var loader = new DubnaLoader(
                 new MachineCore(),
-                Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+                TestWorkspace.NewPath("tapes"));
 
             Assert.Throws<ProcessorException>(() => loader.MountTape(23, TapeImage.TapeMonsys));
             Assert.Throws<ProcessorException>(() => loader.MountTape(56, TapeImage.TapeMonsys));
@@ -683,7 +683,7 @@ namespace Besm6.Tests
             var machine = new MachineCore();
             var loader = new DubnaLoader(
                 machine,
-                Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+                TestWorkspace.NewPath("tapes"));
 
             Assert.IsTrue(loader.MountTape(24, TapeImage.TapeMonsys));
             Assert.IsTrue(loader.MountTape(25, TapeImage.TapeMonsys));

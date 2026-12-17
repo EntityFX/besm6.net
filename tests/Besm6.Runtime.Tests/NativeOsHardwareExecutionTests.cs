@@ -59,6 +59,94 @@ public sealed class NativeOsHardwareExecutionTests
     }
 
     [TestMethod]
+    public void NativeCardJobQueueRunsSequentiallyOnOneBoot()
+    {
+        string configPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "examples", "machines", "native-dubna-card.json"));
+        string deckPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "examples", "decks", "hello.dub"));
+        if (!File.Exists(configPath) || !File.Exists(deckPath)) Assert.Inconclusive("Native OS example media are unavailable.");
+        var configuration = MachineJobConfiguration.Load(configPath);
+        foreach (var media in configuration.Devices?.Media ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(media.File)) continue;
+            if (!File.Exists(Path.GetFullPath(media.File, configuration.AssetDirectory)))
+                Assert.Inconclusive("Native OS media are unavailable: " + media.File);
+        }
+        configuration.Jobs.Add(new MachineNativeJob
+        {
+            Kind = "card", File = deckPath, Name = "second-hello"
+        });
+        var session = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Functional,
+            Speed = ExecutionSpeed.Max,
+            InstructionBudget = 100_000_000,
+            ChunkInstructions = 100_000,
+            PrinterUnits = 1
+        });
+        session.Prepare();
+        var result = session.RunOperator();
+
+        Assert.IsNull(result.ErrorMessage, result.ErrorMessage);
+        Assert.IsTrue(session.PlannerReached, session.ConsoleText);
+        Assert.IsTrue(session.AllJobsCompleted, string.Join("; ", session.Jobs));
+        Assert.IsTrue(session.CardJobCompleted);
+        Assert.AreEqual(2, session.Jobs.Count);
+        Assert.IsTrue(session.Jobs.All(job => job.Started && job.Completed && !job.Failed));
+        Assert.AreEqual("card-deck-hello", session.Jobs[0].Name);
+        Assert.AreEqual("second-hello", session.Jobs[1].Name);
+        Assert.IsTrue(session.Jobs[1].StartInstruction >= session.Jobs[0].EndInstruction);
+        Assert.IsTrue(session.Jobs[1].PrinterLineStart >= session.Jobs[0].PrinterLineEnd);
+        Assert.IsTrue(session.PrinterLines.Count(line => line.Contains("HELLO FROM OS DUBNA")) >= 4);
+        Assert.AreEqual(1, System.Text.RegularExpressions.Regex.Matches(session.ConsoleText, "ПЛАНИРОВЩИК").Count);
+        Assert.IsTrue(session.Instructions < 40_000_000, session.Instructions.ToString());
+    }
+
+    [TestMethod]
+    public void NativeCardSessionAcceptsLiveJobsAfterPlanner()
+    {
+        string configPath = Path.Combine(RepositoryPaths.Root, "examples", "machines", "native-dubna-media.json");
+        string deckPath = Path.Combine(RepositoryPaths.Root, "examples", "decks", "hello.dub");
+        if (!File.Exists(configPath) || !File.Exists(deckPath))
+            Assert.Inconclusive("Native OS example media are unavailable.");
+        var configuration = MachineJobConfiguration.Load(configPath);
+        var session = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Functional,
+            Speed = ExecutionSpeed.Max,
+            InstructionBudget = 100_000_000,
+            ChunkInstructions = 100_000,
+            PrinterUnits = 1
+        });
+        session.Prepare();
+        var booted = session.RunOperator();
+        Assert.IsNull(booted.ErrorMessage, booted.ErrorMessage);
+        Assert.IsTrue(session.PlannerReached, session.ConsoleText);
+        Assert.IsTrue(session.IsLive);
+        Assert.AreEqual(0, session.Jobs.Count);
+        string deck = File.ReadAllText(deckPath);
+
+        session.EnqueueJob(new NativeOsJobInput("card", deck, 0, "live-one.dub"));
+        var first = session.RunOperator();
+        Assert.IsNull(first.ErrorMessage, first.ErrorMessage);
+        Assert.IsTrue(session.AllJobsCompleted);
+        Assert.IsTrue(session.CardJobCompleted);
+        Assert.AreEqual(1, session.Jobs.Count);
+        Assert.IsTrue(session.PrinterLines.Any(line => line.Contains("HELLO FROM OS DUBNA")));
+
+        session.EnqueueJob(new NativeOsJobInput("card", deck, 0, "live-two.dub"));
+        var second = session.RunOperator();
+        Assert.IsNull(second.ErrorMessage, second.ErrorMessage);
+        Assert.IsTrue(session.AllJobsCompleted);
+        Assert.AreEqual(2, session.Jobs.Count);
+        Assert.AreEqual("live-two.dub", session.Jobs[1].Name);
+        Assert.IsTrue(session.PrinterLines.Count(line => line.Contains("HELLO FROM OS DUBNA")) >= 4);
+        Assert.AreEqual(1, System.Text.RegularExpressions.Regex.Matches(session.ConsoleText, "ПЛАНИРОВЩИК").Count);
+        Assert.AreEqual(1, System.Text.RegularExpressions.Regex.Matches(session.ConsoleText, "W23").Count);
+    }
+
+    [TestMethod]
     public void NativeOsHardwareSessionHonorsConfiguredProfilesAndOptionOverride()
     {
         var job = NativeJob("hardware");

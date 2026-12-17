@@ -94,7 +94,7 @@ public sealed class NativeDispakBootTests
 
         string deckPath = Path.GetFullPath(Path.Combine(
             Path.GetDirectoryName(DispakConfigPath)!, "..", "decks", "hello.dub"));
-        string tapePath = Path.Combine(Path.GetTempPath(), "dispak-tape-" + Guid.NewGuid().ToString("N") + ".txt");
+        string tapePath = TestWorkspace.NewFile("dispak-tape.txt");
         File.WriteAllText(tapePath, DispakJobTape.Encode(File.ReadAllText(deckPath)));
         try
         {

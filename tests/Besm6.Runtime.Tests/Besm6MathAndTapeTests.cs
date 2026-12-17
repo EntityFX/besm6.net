@@ -74,7 +74,7 @@ namespace Besm6.Tests
             Assert.IsNull(TapeImage.FindImagePath(0x1234, "nonesuch-dir"));
 
             // Известный tape-id, но каталог пуст → null.
-            string temp = Path.Combine(Path.GetTempPath(), "besm6_no_tapes_" + Guid.NewGuid().ToString("N"));
+            string temp = TestWorkspace.NewDirectory("besm6_no_tapes");
             Directory.CreateDirectory(temp);
             try
             {

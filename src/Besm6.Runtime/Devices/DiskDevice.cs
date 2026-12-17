@@ -36,6 +36,8 @@ namespace Besm6.Runtime.Devices
             {
                 // Создаем пустой образ на 64КБ
                 _diskImage = new byte[65536];
+                string? directory = Path.GetDirectoryName(Path.GetFullPath(_filePath));
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
                 File.WriteAllBytes(_filePath, _diskImage);
             }
         }

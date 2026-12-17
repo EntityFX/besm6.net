@@ -16,6 +16,7 @@ public sealed partial class WorkerSession
     private WorkerCommand? _machineCommand;
     private ExecutionStatistics? _standaloneStatistics;
     private bool _decodeMemory = true;
+    private int _nativePrinterPrinted;
 
     private (MachineCore Machine, DubnaLoader Loader) CreateHardwareSupervisorSession(
         WorkerCommand command, ExecutionSpeed speed, bool hostedServices = false)
@@ -47,7 +48,8 @@ public sealed partial class WorkerSession
             throw new InvalidDataException("Supervisor requires a machine .json configuration, not a .dub job. Select Dubna for .dub, or use Editor > Machine JSON template.");
         var configuration = MachineJobConfiguration.Load(command.JobPath!);
         foreach (string file in (configuration.Devices?.DiskImages.Select(image => image.File) ?? [])
-            .Concat(configuration.Devices?.PaperTapes.Select(tape => tape.File) ?? []))
+            .Concat(configuration.Devices?.PaperTapes.Select(tape => tape.File) ?? [])
+            .Concat(configuration.Jobs.Select(job => job.File)))
         {
             if (!IsSessionMedia(file))
                 throw new InvalidDataException("Machine attachments must use uploaded session media-<id>.bin files.");
@@ -68,6 +70,7 @@ public sealed partial class WorkerSession
         }
         _standalone = true; _machineCommand = command; _standaloneStatistics = null; _loader = null;
         _nativeOsBoot = null;
+        _nativePrinterPrinted = 0;
         if (osBoot)
         {
             ExecutionSpeedNames.TryParse(command.Speed ?? configuration.Speed, out var speed);
@@ -153,15 +156,47 @@ public sealed partial class WorkerSession
         };
     }
 
+    private async Task SubmitNativeOsJobAsync(WorkerCommand command)
+    {
+        var session = _nativeOsBoot ?? throw new InvalidOperationException(
+            "Boot a native OS profile before submitting a .dub task.");
+        if (session.IsDispak)
+            throw new InvalidOperationException("Live task submission is available for OS Dubna card jobs.");
+        if (!session.IsLive)
+            throw new InvalidOperationException("Native OS is not ready at the planner prompt yet.");
+        if (command.JobPath is null) throw new InvalidDataException("A live task requires a staged .dub file.");
+        string fullPath = Path.GetFullPath(command.JobPath);
+        string sessionRoot = Path.GetFullPath(_directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        if (!fullPath.StartsWith(sessionRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+            throw new InvalidDataException("Live task must be an uploaded session file.");
+        string text = (await File.ReadAllTextAsync(fullPath)).TrimStart('\uFEFF');
+        if (string.IsNullOrWhiteSpace(text))
+            throw new InvalidDataException("The .dub task is empty.");
+        string name = string.IsNullOrWhiteSpace(command.Text) ? Path.GetFileName(fullPath) : command.Text!;
+        session.EnqueueJob(new NativeOsJobInput("card", text, 0, name));
+        if (_runTask is { IsCompleted: false } && !_terminal)
+            return;
+        if (_runTask is not null)
+            await _runTask.WaitAsync(TimeSpan.FromSeconds(5));
+        _runTask = null;
+        _pauseReached = null;
+        _terminal = false;
+        _runCancellation?.Dispose();
+        _runCancellation = new CancellationTokenSource();
+        _resume.Set();
+        await SendStateAsync("Running");
+        StartExecution();
+    }
+
     private LoadResult RunNativeOsBoot()
     {
         var session = _nativeOsBoot!;
         var token = _runCancellation!.Token;
-        int printed = 0;
         void FlushPrinter()
         {
-            while (printed < session.PrinterLines.Count)
-                _output.Append("print", session.PrinterLines[printed++]);
+            while (_nativePrinterPrinted < session.PrinterLines.Count)
+                _output.Append("print", session.PrinterLines[_nativePrinterPrinted++]);
         }
         FlushPrinter();
         var result = session.RunOperator(_machineCommand!.InstructionLimit, progress =>
@@ -178,8 +213,9 @@ public sealed partial class WorkerSession
         if (session.RunDispakJob && session.DispakJobCompleted && !session.DispakPrinterCompleted)
             return LoadResult.Failed("DISPAK printer output did not finish before the limit.", _machine!.Cpu.K, session.Instructions);
         // RunOperator returns the last bounded chunk result, not the phase
-        // outcome. Report host success from the resolved operator phase.
-        bool success = session.PlannerReached && (!session.RunCardJob || session.CardJobCompleted)
+        // outcome. Report host success from the resolved operator phases.
+        bool success = session.PlannerReached && session.AllJobsCompleted
+            && (!session.RunCardJob || session.CardJobCompleted)
             && (!session.RunDispakJob || session.DispakPrinterCompleted);
         return success ? LoadResult.Halt(_machine!.Cpu.K, session.Instructions) : result;
     }

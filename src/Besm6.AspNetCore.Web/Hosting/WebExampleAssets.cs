@@ -2,15 +2,16 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
 
 namespace Besm6.AspNetCore.Web.Hosting;
 
 /// <summary>
 /// Stage media files referenced by bundled example configurations into the
-/// session directory as ordinary uploaded media. Files inside the examples tree
-/// and trusted DISPAK example media are copied; OS Dubna images outside that
-/// tree keep their existing basename discovery behavior.
+/// session directory as ordinary uploaded media. Only files inside this
+/// repository are accepted; repository-relative media such as
+/// <c>media/os-dubna</c> and <c>media/dispak</c> are copied into the session.
 /// </summary>
 public static class WebExampleAssets
 {
@@ -22,8 +23,6 @@ public static class WebExampleAssets
         ArgumentNullException.ThrowIfNull(examplesRoot);
         ArgumentNullException.ThrowIfNull(sessionDirectory);
 
-        string root = Path.GetFullPath(examplesRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
         string exampleDirectory = Path.GetDirectoryName(Path.GetFullPath(examplePath))
             ?? throw new ArgumentException("Example path has no directory.", nameof(examplePath));
         string text = Encoding.UTF8.GetString(content).TrimStart('\uFEFF');
@@ -48,14 +47,13 @@ public static class WebExampleAssets
         string? ResolveMediaFile(string file)
         {
             string resolved = Path.GetFullPath(file, exampleDirectory);
-            bool insideExamples = resolved.StartsWith(root, StringComparison.OrdinalIgnoreCase);
-            if (File.Exists(resolved))
-                return insideExamples || dispak ? resolved : null;
+            if (File.Exists(resolved) && RepositoryPaths.IsInsideRepository(resolved))
+                return resolved;
             if (!dispak) return null;
             string? mediaRoot = NativeDubnaBoot.FindDispakMediaDirectory(dispakMediaDirectory);
             if (mediaRoot is null) return null;
             string candidate = Path.GetFullPath(Path.Combine(mediaRoot, Path.GetFileName(file)));
-            return File.Exists(candidate) ? candidate : null;
+            return File.Exists(candidate) && RepositoryPaths.IsInsideRepository(candidate) ? candidate : null;
         }
 
         if (document["devices"] is JsonObject devices && devices["media"] is JsonArray media)
@@ -72,13 +70,25 @@ public static class WebExampleAssets
                 changed = true;
             }
 
+        if (document["jobs"] is JsonArray jobs)
+            foreach (JsonNode? node in jobs)
+            {
+                if (node is not JsonObject entry) continue;
+                string? file = ReadString(entry["file"]);
+                if (string.IsNullOrWhiteSpace(file)) continue;
+                string? full = ResolveMediaFile(file);
+                if (full is null) continue;
+                entry["file"] = await StageFileAsync(full);
+                changed = true;
+            }
+
         if (document["bootImage"] is JsonObject bootImage)
         {
             string? file = ReadString(bootImage["file"]);
             if (!string.IsNullOrWhiteSpace(file))
             {
                 string full = Path.GetFullPath(file, exampleDirectory);
-                if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+                if (RepositoryPaths.IsInsideRepository(full) && File.Exists(full))
                 {
                     bootImage["file"] = await StageFileAsync(full);
                     changed = true;
@@ -168,6 +178,8 @@ public static class WebExampleAssets
             ["readOnly"] = true,
             ["allowUnwritten"] = true,
         });
+        // A new primary upload starts a fresh queue; extra jobs are added by AppendCardJobAsync.
+        document.Remove("jobs");
 
         return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
@@ -244,8 +256,91 @@ public static class WebExampleAssets
             ["file"] = mediaName,
             ["sha256"] = sha256,
         });
+        document.Remove("jobs");
 
         return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// <summary>Append one text .dub card deck to a native OS Dubna job queue.</summary>
+    public static async Task<byte[]> AppendCardJobAsync(byte[] machineContent, byte[] deckContent,
+        string jobName, string sessionDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(machineContent);
+        ArgumentNullException.ThrowIfNull(deckContent);
+        ArgumentNullException.ThrowIfNull(sessionDirectory);
+        if (deckContent.Length is 0 or > 10_000_000)
+            throw new ArgumentException("Card deck must be between 1 byte and 10 MB.", nameof(deckContent));
+        var document = ParseMachine(machineContent, nameof(machineContent));
+        string? nativeOs = ReadString(document["nativeOs"])?.Trim().ToLowerInvariant();
+        if (nativeOs is "dispak" or "os-dispak")
+            throw new ArgumentException("DISPAK cold boot takes paper-tape jobs, not card decks.");
+        if (nativeOs is not ("dubna" or "os" or "os-dubna"))
+            throw new ArgumentException("Native OS card job requires nativeOs: \"dubna\".");
+        string mediaName = "media-" + Guid.NewGuid().ToString("N") + ".bin";
+        await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, mediaName), deckContent);
+        AppendJob(document, new JsonObject
+        {
+            ["kind"] = "card",
+            ["unit"] = 0,
+            ["file"] = mediaName,
+            ["sha256"] = "",
+            ["name"] = string.IsNullOrWhiteSpace(jobName) ? mediaName : jobName,
+        });
+        return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// <summary>Append one text .dub job (wrapped in DISPAK tape envelope) to a native DISPAK queue.</summary>
+    public static async Task<byte[]> AppendDispakJobAsync(byte[] machineContent, byte[] jobContent,
+        string jobName, string sessionDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(machineContent);
+        ArgumentNullException.ThrowIfNull(jobContent);
+        ArgumentNullException.ThrowIfNull(sessionDirectory);
+        if (jobContent.Length is 0 or > 10_000_000)
+            throw new ArgumentException("DISPAK job must be between 1 byte and 10 MB.", nameof(jobContent));
+        var document = ParseMachine(machineContent, nameof(machineContent));
+        string? nativeOs = ReadString(document["nativeOs"])?.Trim().ToLowerInvariant();
+        if (nativeOs is not ("dispak" or "os-dispak"))
+            throw new ArgumentException("DISPAK job requires nativeOs: \"dispak\".");
+        string jobText = Encoding.UTF8.GetString(jobContent).TrimStart('\uFEFF');
+        string prepared = DispakJobTape.Encode(jobText);
+        byte[] bytes = new UTF8Encoding(false).GetBytes(prepared);
+        string mediaName = "media-" + Guid.NewGuid().ToString("N") + ".bin";
+        await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, mediaName), bytes);
+        string sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        AppendJob(document, new JsonObject
+        {
+            ["kind"] = "paperTape",
+            ["reader"] = 0,
+            ["file"] = mediaName,
+            ["sha256"] = sha256,
+            ["name"] = string.IsNullOrWhiteSpace(jobName) ? mediaName : jobName,
+        });
+        return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static JsonObject ParseMachine(byte[] machineContent, string parameterName)
+    {
+        string text = Encoding.UTF8.GetString(machineContent).TrimStart('\uFEFF');
+        try
+        {
+            JsonNode? node = JsonNode.Parse(text);
+            return node as JsonObject ?? throw new ArgumentException("Machine configuration must be a JSON object.", parameterName);
+        }
+        catch (JsonException ex)
+        {
+            throw new ArgumentException("Machine configuration is invalid JSON: " + ex.Message, parameterName, ex);
+        }
+    }
+
+    private static void AppendJob(JsonObject document, JsonObject job)
+    {
+        if (document["jobs"] is not JsonArray jobs)
+        {
+            jobs = new JsonArray();
+            document["jobs"] = jobs;
+        }
+        jobs.Add(job);
     }
 
     private static string? ReadString(JsonNode? node) =>

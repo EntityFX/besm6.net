@@ -174,7 +174,7 @@ public sealed class SupervisorRunTests
         machine.StepTrace = stepHook;
         machine.Cpu.TraceInstruction = cpuHook;
         machine.RegisterTrace = registerHook;
-        string directory = Path.Combine(Path.GetTempPath(), "besm6-hook-init-" + Guid.NewGuid().ToString("N"));
+        string directory = TestWorkspace.NewDirectory("besm6-hook-init");
         string? previous = Environment.GetEnvironmentVariable("BESM6_CANON_TRACE");
         Directory.CreateDirectory(directory);
         try

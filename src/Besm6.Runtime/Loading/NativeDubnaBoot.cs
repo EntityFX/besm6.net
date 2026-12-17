@@ -111,30 +111,36 @@ public sealed class NativeDubnaBoot
     }
 
     /// <summary>
-    /// Optional discovery helper. The directory comes from configuration or
-    /// <c>BESM6_OSDUBNA_IMAGES</c>; no host path is hardcoded here. It only
-    /// locates a directory and assumes no image filename. Role-to-file mapping
-    /// comes exclusively from <see cref="MachineJobConfiguration.Devices"/>.
+    /// Discovery helper for the repo-local OS Dubna media directory. An explicit
+    /// configuration or <c>BESM6_OSDUBNA_IMAGES</c> override is honored only when
+    /// it resolves inside this repository; otherwise the defaults to
+    /// <c>media/os-dubna</c>. Role-to-file mapping still comes exclusively from
+    /// <see cref="MachineJobConfiguration.Devices"/>.
     /// </summary>
     public static string? FindOsDubnaMediaDirectory(string? configuredDirectory = null)
     {
-        if (!string.IsNullOrWhiteSpace(configuredDirectory) && Directory.Exists(configuredDirectory))
-            return Path.GetFullPath(configuredDirectory);
+        string? configured = RepositoryPaths.RestrictToRepositoryDirectory(configuredDirectory);
+        if (configured is not null) return configured;
         string? environment = Environment.GetEnvironmentVariable("BESM6_OSDUBNA_IMAGES");
-        return !string.IsNullOrWhiteSpace(environment) && Directory.Exists(environment) ? environment : null;
+        string? fromEnvironment = RepositoryPaths.RestrictToRepositoryDirectory(environment);
+        if (fromEnvironment is not null) return fromEnvironment;
+        return RepositoryPaths.RestrictToRepositoryDirectory(RepositoryPaths.OsDubnaMediaDirectory);
     }
 
     /// <summary>
-    /// Optional discovery helper for separately distributed DISPAK disk images.
-    /// The directory comes from configuration or <c>BESM6_DISPAK_IMAGES</c>.
-    /// Configuration still supplies every basename explicitly.
+    /// Discovery helper for the repo-local DISPAK disk images. An explicit
+    /// configuration or <c>BESM6_DISPAK_IMAGES</c> override is honored only when
+    /// it resolves inside this repository; otherwise defaults to
+    /// <c>media/dispak</c>.
     /// </summary>
     public static string? FindDispakMediaDirectory(string? configuredDirectory = null)
     {
-        if (!string.IsNullOrWhiteSpace(configuredDirectory) && Directory.Exists(configuredDirectory))
-            return Path.GetFullPath(configuredDirectory);
+        string? configured = RepositoryPaths.RestrictToRepositoryDirectory(configuredDirectory);
+        if (configured is not null) return configured;
         string? environment = Environment.GetEnvironmentVariable("BESM6_DISPAK_IMAGES");
-        return !string.IsNullOrWhiteSpace(environment) && Directory.Exists(environment) ? environment : null;
+        string? fromEnvironment = RepositoryPaths.RestrictToRepositoryDirectory(environment);
+        if (fromEnvironment is not null) return fromEnvironment;
+        return RepositoryPaths.RestrictToRepositoryDirectory(RepositoryPaths.DispakMediaDirectory);
     }
 
     /// <summary>

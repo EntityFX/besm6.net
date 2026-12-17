@@ -34,7 +34,7 @@ namespace Besm6.Runtime.Devices
         public Puncher(IMemory memory, string? outputDir = null)
         {
             _memory = memory;
-            _outputDir = outputDir ?? Directory.GetCurrentDirectory();
+            _outputDir = outputDir ?? Besm6.Runtime.Configuration.RepositoryPaths.ArtifactDirectory("punch");
         }
 
         /// <summary>Закрывает все файлы вывода.</summary>
@@ -206,6 +206,7 @@ namespace Besm6.Runtime.Devices
         {
             try
             {
+                Directory.CreateDirectory(_outputDir);
                 return new StreamWriter(Path.Combine(_outputDir, fileName), false, new UTF8Encoding(false));
             }
             catch

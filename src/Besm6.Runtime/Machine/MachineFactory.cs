@@ -11,7 +11,7 @@ namespace Besm6.Runtime.Machine
         /// <summary>
         /// Создать MachineCore из конфигурации.
         /// </summary>
-        public static MachineCore CreateMachine(Config? cfg = null)
+        public static MachineCore CreateMachine(Config? cfg = null, string? puncherOutputDir = null)
         {
             cfg ??= Config.Load();
             int memSize = cfg.MemorySize;
@@ -19,12 +19,12 @@ namespace Besm6.Runtime.Machine
             {
                 if (cfg.BufferedMemory || memSize != 32768)
                     throw new ArgumentException("Hosted supervisor jobs require a 32768-word mathematical space and cannot select the Dubna buffered backend.");
-                var hosted = MachineCore.CreateHostedSupervisor();
+                var hosted = MachineCore.CreateHostedSupervisor(puncherOutputDir);
                 hosted.Cpu.MemoryWatchpointBatchingEnabled = cfg.MemoryWatchpointBatching;
                 return hosted;
             }
             var machine = new MachineCore(cfg.BufferedMemory ? MemoryModel.Buffered : MemoryModel.Dubna, (uint)memSize,
-                hostedBufferedMemory: cfg.BufferedMemory);
+                puncherOutputDir, hostedBufferedMemory: cfg.BufferedMemory);
             machine.Cpu.MemoryWatchpointBatchingEnabled = cfg.MemoryWatchpointBatching;
             return machine;
         }
@@ -74,7 +74,7 @@ namespace Besm6.Runtime.Machine
             if (settings.DrumPath is { } drum) config.Drum = drum;
 
             var assets = ValidateRuntimeAssets(config);
-            var machine = CreateMachine(config);
+            var machine = CreateMachine(config, settings.HostFileDirectory);
             var loader = CreateLoader(config, machine, assets);
             loader.InstructionLimit = settings.InstructionLimit;
             loader.CollectStatistics = settings.CollectStatistics;

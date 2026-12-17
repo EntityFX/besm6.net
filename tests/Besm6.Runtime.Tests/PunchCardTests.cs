@@ -157,7 +157,7 @@ public class PunchCardTests
             expected.Append('\n');
         }
         expected.Append('\n');
-        string dir = Path.Combine(Path.GetTempPath(), "besm6-card-" + Guid.NewGuid().ToString("N"));
+        string dir = TestWorkspace.NewDirectory("besm6-card");
         Directory.CreateDirectory(dir);
         try
         {

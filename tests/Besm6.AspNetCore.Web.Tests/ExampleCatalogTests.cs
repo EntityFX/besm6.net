@@ -8,7 +8,7 @@ public sealed class ExampleCatalogTests
     [TestMethod]
     public void CatalogOnlyResolvesListedProgramAndJsonFiles()
     {
-        string root = Path.Combine(Path.GetTempPath(), "besm6-examples-" + Guid.NewGuid().ToString("N"));
+        string root = TestWorkspace.NewPath("examples");
         Directory.CreateDirectory(Path.Combine(root, "nested"));
         try
         {

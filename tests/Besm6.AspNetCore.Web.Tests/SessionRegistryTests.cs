@@ -15,6 +15,8 @@ public sealed class SessionRegistryTests
         var second = await registry.CreateAsync("second");
         Assert.IsTrue(Directory.Exists(first.Directory));
         Assert.IsTrue(Directory.Exists(second.Directory));
+        Assert.IsTrue(Besm6.Runtime.Configuration.RepositoryPaths.IsInsideRepository(first.Directory));
+        Assert.IsTrue(Besm6.Runtime.Configuration.RepositoryPaths.IsInsideRepository(second.Directory));
         await registry.RemoveAsync("first");
         Assert.IsFalse(Directory.Exists(first.Directory));
         await registry.StopAsync(CancellationToken.None);

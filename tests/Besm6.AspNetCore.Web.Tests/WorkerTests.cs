@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Besm6.AspNetCore.Web.Hosting;
 using Besm6.AspNetCore.Web.Protocol;
 
@@ -13,14 +15,17 @@ public sealed class WorkerTests
         private readonly ConcurrentQueue<WorkerEvent> _events = new();
         private readonly ConcurrentQueue<string> _history = new();
         private readonly SemaphoreSlim _arrived = new(0);
-        public string DirectoryPath { get; } = Path.Combine(Path.GetTempPath(), "besm6-web-tests", Guid.NewGuid().ToString("N"));
+        public string DirectoryPath { get; } = TestWorkspace.NewPath("worker");
         public WorkerProcessHost Host { get; }
         public ConcurrentDictionary<string, int> EventCounts { get; } = new();
+        public StringBuilder Output { get; } = new();
 
         public Fixture()
         {
             Host = new WorkerProcessHost(new WorkerOptions(DirectoryPath, "besm6-test-" + Guid.NewGuid().ToString("N")), e =>
             {
+                if (e.Type == "output")
+                    Output.Append(Data(e).GetProperty("text").GetString());
                 _events.Enqueue(e);
                 EventCounts.AddOrUpdate(e.Type, 1, (_, count) => count + 1);
                 _history.Enqueue(e.Type == "state" ? "state:" + Data(e).GetProperty("status").GetString() : e.Type);
@@ -113,6 +118,41 @@ public sealed class WorkerTests
         string staged = card.GetProperty("file").GetString()!;
         StringAssert.StartsWith(staged, "media-");
         Assert.AreEqual(deck, await File.ReadAllTextAsync(Path.Combine(f.DirectoryPath, staged)));
+    }
+
+    [TestMethod]
+    public async Task NativeOsLiveSubmissionAcceptsDubDecksWithoutReboot()
+    {
+        var catalog = new ExampleCatalog();
+        Assert.IsTrue(catalog.TryGetPath("machines/native-dubna-media.json", out string machinePath));
+        Assert.IsTrue(catalog.TryGetPath("decks/hello.dub", out string deckPath));
+        byte[] deckBytes = await File.ReadAllBytesAsync(deckPath);
+        await using var f = new Fixture();
+        Directory.CreateDirectory(f.DirectoryPath);
+        byte[] staged = await WebExampleAssets.StageAsync(
+            await File.ReadAllBytesAsync(machinePath), machinePath, catalog.Root, f.DirectoryPath);
+        await f.StartAsync(Encoding.UTF8.GetString(staged));
+        await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
+            "full", "max", 100_000_000, MachineModel: "os-boot"));
+        var booted = Fixture.Data(await f.UntilAsync("completed"));
+        Assert.IsTrue(booted.GetProperty("success").GetBoolean(), booted.ToString());
+        await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Completed");
+        Assert.AreEqual(1, Regex.Matches(f.Output.ToString(), "ПЛАНИРОВЩИК").Count);
+        Assert.AreEqual(1, Regex.Matches(f.Output.ToString(), "W23").Count);
+
+        for (int index = 1; index <= 2; index++)
+        {
+            string media = Path.Combine(f.DirectoryPath, "media-" + Guid.NewGuid().ToString("N") + ".bin");
+            await File.WriteAllBytesAsync(media, deckBytes);
+            await f.Host.SendAsync(new WorkerCommand("submitJob", media, Text: $"live-{index}.dub"));
+            var done = Fixture.Data(await f.UntilAsync("completed"));
+            Assert.IsTrue(done.GetProperty("success").GetBoolean(), done.ToString());
+            await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Completed");
+            Assert.AreEqual(1, Regex.Matches(f.Output.ToString(), "W23").Count,
+                "live submission rebooted the guest OS");
+            Assert.AreEqual(1, Regex.Matches(f.Output.ToString(), "ПЛАНИРОВЩИК").Count);
+        }
+        Assert.IsTrue(Regex.Matches(f.Output.ToString(), "HELLO FROM OS DUBNA").Count >= 4, f.Output.ToString());
     }
 
     [TestMethod]

@@ -108,6 +108,63 @@ public sealed class EmulatorHub(SessionRegistry sessions, ExampleCatalog example
         return string.IsNullOrWhiteSpace(config.DispakImages) ? null : config.ResolvePath(config.DispakImages);
     }
 
+    /// <summary>Submit a catalog .dub example to an already booted native OS Dubna session.</summary>
+    public async Task SubmitLiveJob(string exampleId)
+    {
+        if (!examples.TryGetPath(exampleId, out string path) ||
+            !string.Equals(Path.GetExtension(path), ".dub", StringComparison.OrdinalIgnoreCase))
+            throw new HubException("Select a .dub example to submit to the loaded OS.");
+        byte[] content = await File.ReadAllBytesAsync(path);
+        if (content.Length is 0 or > 10_000_000)
+            throw new HubException("Select a .dub example up to 10 MB.");
+        var session = sessions.Get(Context.ConnectionId);
+        string mediaPath = Path.Combine(session.Directory, "media-" + Guid.NewGuid().ToString("N") + ".bin");
+        await File.WriteAllBytesAsync(mediaPath, content);
+        await session.Worker.SendAsync(new WorkerCommand("submitJob", JobPath: mediaPath,
+            Text: Path.GetFileName(path)));
+        await Clients.Caller.SendAsync("uploaded", Path.GetFileName(path));
+    }
+
+    /// <summary>Append a .dub task to the current native OS (card/paper-tape) job queue.</summary>
+    public async Task QueueJob(byte[] content, string fileName, string? selectedProfile)
+    {
+        if (!string.Equals(Path.GetExtension(fileName), ".dub", StringComparison.OrdinalIgnoreCase))
+            throw new HubException("Queue accepts only .dub task files.");
+        if (content.Length is 0 or > 10_000_000)
+            throw new HubException("File must be between 1 byte and 10 MB.");
+        var session = sessions.Get(Context.ConnectionId);
+        string machinePath = Path.Combine(session.Directory, "machine.json");
+        byte[] machineContent;
+        if (File.Exists(machinePath))
+            machineContent = await File.ReadAllBytesAsync(machinePath);
+        else
+        {
+            string profile = selectedProfile switch
+            {
+                "dispak" => "machines/native-dispak.json",
+                "os-dubna-card" => "machines/native-dubna-card.json",
+                _ => "machines/native-dubna-media.json",
+            };
+            if (!examples.TryGetPath(profile, out string path))
+                throw new HubException("Native OS profile is not available.");
+            machineContent = await WebExampleAssets.StageAsync(await File.ReadAllBytesAsync(path), path,
+                examples.Root, session.Directory, ConfiguredDispakMediaDirectory());
+        }
+        try
+        {
+            byte[] merged = WebExampleAssets.IsDispakConfiguration(machineContent)
+                ? await WebExampleAssets.AppendDispakJobAsync(machineContent, content, Path.GetFileName(fileName), session.Directory)
+                : await WebExampleAssets.AppendCardJobAsync(machineContent, content, Path.GetFileName(fileName), session.Directory);
+            await File.WriteAllBytesAsync(machinePath, merged);
+            await File.WriteAllBytesAsync(Path.Combine(session.Directory, "job.dub"), merged);
+            await Clients.Caller.SendAsync("jobQueued", Path.GetFileName(fileName));
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or System.Text.Json.JsonException)
+        {
+            throw new HubException(ex.Message);
+        }
+    }
+
     public async Task UploadMedia(byte[] content, string fileName)
     {
         if (content.Length is 0 or > 8_000_000 || content.Length % 6 != 0)

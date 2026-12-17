@@ -266,7 +266,7 @@ drum exchange regs           🔎 0o2106/0o2110/0o2111 (unit-бит/база/cou
 
 - **External media/config, no product filename assumptions.** Native DISPAK is
   described by `examples/machines/native-dispak.json` with media entries
-  relative to its directory (`../../../besm6-dispak/...`), scratch drums 0/1,
+  relative to its directory (`../../media/dispak/...`), scratch drums 0/1,
   scratch disk unit 6/volume 2052, and `bootImage` + `readyMarker`. The runtime
   loads textual `examples/boot/boot_dispak.b6` through `B6ImageLoader`; the
   image's 274 commented instruction lines match assembler encoding.

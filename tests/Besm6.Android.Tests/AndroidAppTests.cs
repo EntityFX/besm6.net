@@ -116,7 +116,7 @@ public sealed class MachineRunServiceTests
     [TestMethod]
     public async Task RunsFortranHelloWorldOnLocalMachine()
     {
-        string work = Path.Combine(Path.GetTempPath(), "besm6-android-test-" + Guid.NewGuid().ToString("N"));
+        string work = TestWorkspace.NewDirectory("besm6-android-test");
         Directory.CreateDirectory(work);
         try
         {
@@ -157,7 +157,7 @@ public sealed class MachineRunServiceTests
     [TestMethod]
     public async Task HardwareSupervisorRunsAssemblerJob()
     {
-        string work = Path.Combine(Path.GetTempPath(), "besm6-android-hw-" + Guid.NewGuid().ToString("N"));
+        string work = TestWorkspace.NewDirectory("besm6-android-hw");
         Directory.CreateDirectory(work);
         try
         {
@@ -190,7 +190,7 @@ public sealed class MachineRunServiceTests
     [TestMethod]
     public async Task DebugModeStartsPausedAndSupportsStepAndResume()
     {
-        string work = Path.Combine(Path.GetTempPath(), "besm6-android-debug-" + Guid.NewGuid().ToString("N"));
+        string work = TestWorkspace.NewDirectory("besm6-android-debug");
         Directory.CreateDirectory(work);
         try
         {

@@ -251,7 +251,7 @@ public sealed class NativeMagneticTapeTests
     [TestMethod]
     public void MachineConfigurationAttachesTapeMediaAndReportsResolution()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "besm6-mg-" + Guid.NewGuid().ToString("N"));
+        string directory = TestWorkspace.NewDirectory("besm6-mg");
         Directory.CreateDirectory(directory);
         try
         {

@@ -12,14 +12,14 @@ public sealed class ConfigTests
     [TestMethod]
     public void Load_ExplicitMissingPath_ThrowsFileNotFoundException()
     {
-        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        string path = TestWorkspace.NewPath("missing.json");
         Assert.Throws<FileNotFoundException>(() => Config.Load(path));
     }
 
     [TestMethod]
     public void ResolvePath_RelativeResource_UsesConfigurationDirectory()
     {
-        string root = Path.Combine(Path.GetTempPath(), "besm6_cfg_" + Guid.NewGuid().ToString("N"));
+        string root = TestWorkspace.NewDirectory("besm6_cfg");
         string images = Path.Combine(root, "images");
         Directory.CreateDirectory(images);
         string configPath = Path.Combine(root, "besm6.json");

@@ -183,6 +183,9 @@ namespace Besm6.Runtime.Loading
                 try
                 {
                     string f = Path.GetFullPath(d);
+                    if (Besm6.Runtime.Configuration.RepositoryPaths.TryRoot is not null &&
+                        !Besm6.Runtime.Configuration.RepositoryPaths.IsInsideRepository(f))
+                        return;
                     if (!dirs.Any(x => string.Equals(x, f, StringComparison.OrdinalIgnoreCase)))
                         dirs.Add(f);
                 }

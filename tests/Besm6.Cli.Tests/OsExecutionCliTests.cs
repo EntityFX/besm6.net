@@ -44,7 +44,7 @@ public sealed class OsExecutionCliTests
     [TestMethod]
     public void OsHardwareProfileFlagsReportSelectedProfilesInJson()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "besm6-os-profile-" + Guid.NewGuid().ToString("N"));
+        string directory = TestWorkspace.NewDirectory("besm6-os-profile");
         Directory.CreateDirectory(directory);
         try
         {
@@ -83,7 +83,7 @@ public sealed class OsExecutionCliTests
     [TestMethod]
     public void OsHardwareFlagReportsHardwareExecutionInJson()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "besm6-os-hardware-" + Guid.NewGuid().ToString("N"));
+        string directory = TestWorkspace.NewDirectory("besm6-os-hardware");
         Directory.CreateDirectory(directory);
         try
         {

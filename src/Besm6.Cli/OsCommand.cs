@@ -14,7 +14,7 @@ public sealed class OsCommand : ICommand
     public string Name => "os";
     public string Description => "Cold-boot native OS Dubna and optionally run an attached card job";
     public string Usage =>
-        "besm6 os <machine.json> [--execution functional|hardware] [--hardware] [--speed original|max|virtual] [--limit N] [--timer N] [--serial N] " +
+        "besm6 os <machine.json> [--job FILE]... [--execution functional|hardware] [--hardware] [--speed original|max|virtual] [--limit N] [--timer N] [--serial N] " +
         "[--clock-profile book110|toii100] [--device-profile transcript|historical] " +
         "[--drum25] [--printer 0|1|2] [--chunk N] [--no-card] [--printer-out FILE] [--json] [--quiet]";
 
@@ -41,6 +41,7 @@ public sealed class OsCommand : ICommand
         HardwareClockBasis? clockProfile = null;
         NativeOsDeviceTimingPreset? deviceProfile = null;
         long? chunk = null;
+        var jobFiles = new List<string>();
         int printers = 1;
         bool drum25 = false;
         bool runCard = true;
@@ -55,6 +56,7 @@ public sealed class OsCommand : ICommand
                 switch (arg)
                 {
                     case "--config": configPath = args[++i]; break;
+                    case "--job": jobFiles.Add(args[++i]); break;
                     case "--speed":
                         if (!ExecutionSpeedNames.TryParse(args[++i], out var parsedSpeed))
                             throw new ArgumentException("speed must be 'original', 'max' or 'virtual'.");
@@ -100,6 +102,27 @@ public sealed class OsCommand : ICommand
         try
         {
             var configuration = MachineJobConfiguration.Load(configPath);
+            bool dispak = string.Equals(configuration.NativeOs, "dispak", StringComparison.OrdinalIgnoreCase);
+            var additionalJobs = new List<NativeOsJobInput>();
+            if (jobFiles.Count > 0)
+            {
+                configuration.Devices ??= new();
+                if (dispak)
+                {
+                    configuration.Devices.PaperTapes.RemoveAll(tape => tape.Reader == 0);
+                    foreach (string file in jobFiles)
+                        additionalJobs.Add(new NativeOsJobInput("paperTape",
+                            DispakJobTape.Encode(File.ReadAllText(file)), 0, Path.GetFileName(file)));
+                }
+                else
+                {
+                    configuration.Devices.Media.RemoveAll(entry =>
+                        string.Equals(entry.Kind, "card", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(entry.Kind, "vu", StringComparison.OrdinalIgnoreCase));
+                    foreach (string file in jobFiles)
+                        additionalJobs.Add(new NativeOsJobInput("card", File.ReadAllText(file), 0, Path.GetFileName(file)));
+                }
+            }
             long budget = limit is > 0
                 ? limit.Value
                 : configuration.InstructionLimit > 0
@@ -118,6 +141,7 @@ public sealed class OsCommand : ICommand
                 InstructionBudget = budget,
                 ChunkInstructions = chunk is > 0 ? chunk.Value : 10_000,
                 RunCardJob = runCard ? null : false,
+                AdditionalJobs = additionalJobs.Count > 0 ? additionalJobs : null,
             };
             var session = NativeOsBootSession.Create(configuration, options);
             string lastProgress = "";
@@ -160,6 +184,9 @@ public sealed class OsCommand : ICommand
                     cardJobRequested = session.RunCardJob,
                     cardJobStarted = session.CardJobStarted,
                     cardJobCompleted = session.CardJobCompleted,
+                    jobCount = session.Jobs.Count,
+                    completedJobs = session.Jobs.Count(job => job.Completed),
+                    jobs = session.Jobs,
                     drumsAttached = session.DrumsAttached,
                     disksAttached = session.DisksAttached,
                     media = session.MediaResolutions,
@@ -180,7 +207,7 @@ public sealed class OsCommand : ICommand
 
             if (result.ErrorMessage is not null || session.Phase == NativeOsBootPhase.Failed) return 1;
             if (!session.PlannerReached) return 2;
-            if (session.RunCardJob && !session.CardJobCompleted) return 3;
+            if (!session.AllJobsCompleted) return 3;
             return 0;
         }
         catch (Exception error)

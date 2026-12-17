@@ -37,7 +37,7 @@ public sealed class CliContractTests
     [TestMethod]
     public void Check_InstructionLimit_ReturnsFailure()
     {
-        string root = Path.Combine(Path.GetTempPath(), "besm6_check_" + Guid.NewGuid().ToString("N"));
+        string root = TestWorkspace.NewDirectory("besm6_check");
         Directory.CreateDirectory(root);
         try
         {
@@ -66,7 +66,7 @@ public sealed class CliContractTests
     [TestMethod]
     public void Check_ControlCardOnlyJob_IsNotReportedAsNoContent()
     {
-        string root = Path.Combine(Path.GetTempPath(), "besm6_check_" + Guid.NewGuid().ToString("N"));
+        string root = TestWorkspace.NewDirectory("besm6_check");
         string emptyTapes = Path.Combine(root, "empty-tapes");
         Directory.CreateDirectory(emptyTapes);
         try

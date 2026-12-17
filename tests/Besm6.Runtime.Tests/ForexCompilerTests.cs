@@ -51,7 +51,7 @@ public sealed class ForexCompilerTests
     [DataRow(true)]
     public void Configuration_SelectsActualCompilerAndHelloExecutes(bool legacy)
     {
-        string path = Path.Combine(Path.GetTempPath(), "forex-config-" + Guid.NewGuid().ToString("N") + ".json");
+        string path = TestWorkspace.NewFile("forex-config.json");
         try
         {
             File.WriteAllText(path, "{\"forexAsFortran\":" + (legacy ? "true" : "false") + ",\"useWallClock\":false}");

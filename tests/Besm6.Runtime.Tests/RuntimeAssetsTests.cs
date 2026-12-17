@@ -13,7 +13,7 @@ namespace Besm6.Tests
     {
         private static string Temp()
         {
-            string root = Path.Combine(Path.GetTempPath(), "besm6_ra_" + Guid.NewGuid().ToString("N"));
+            string root = TestWorkspace.NewDirectory("besm6_ra");
             Directory.CreateDirectory(root);
             return root;
         }

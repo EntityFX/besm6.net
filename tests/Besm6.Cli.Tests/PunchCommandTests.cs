@@ -20,7 +20,7 @@ public class PunchCommandTests
     [TestMethod]
     public void FileInput_EmitsOneCardPerLineIncludingBlankLines_ToUtf8File()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "besm6-cards-" + Guid.NewGuid().ToString("N"));
+        string dir = TestWorkspace.NewDirectory("besm6-cards");
         Directory.CreateDirectory(dir);
         try
         {
@@ -73,7 +73,7 @@ public class PunchCommandTests
     [TestMethod]
     public void InvalidDeck_DoesNotOverwriteOutput()
     {
-        string path = Path.GetTempFileName();
+        string path = TestWorkspace.NewFile("temp.dat");
         try
         {
             File.WriteAllText(path, "keep");

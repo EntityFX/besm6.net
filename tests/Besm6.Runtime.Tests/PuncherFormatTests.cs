@@ -12,7 +12,7 @@ public sealed class PuncherFormatTests
     [DataRow(0xA00, "cosy.out", "HELLO\n")]
     public void ArrayCardsAreRecognizedByTheirTwelveBitType(int type, string fileName, string expected)
     {
-        string directory = Path.Combine(Path.GetTempPath(), "besm6-punch-" + Guid.NewGuid().ToString("N"));
+        string directory = TestWorkspace.NewDirectory("besm6-punch");
         Directory.CreateDirectory(directory);
         var memory = new CoreMemory();
         var columns = new ushort[80];

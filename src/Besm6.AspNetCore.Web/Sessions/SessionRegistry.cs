@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Besm6.AspNetCore.Web.Hosting;
 using Besm6.AspNetCore.Web.Hubs;
+using Besm6.Runtime.Configuration;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Besm6.AspNetCore.Web.Sessions;
@@ -9,7 +10,9 @@ public sealed class SessionRegistry : IHostedService
 {
     private readonly ConcurrentDictionary<string, SessionState> _sessions = new();
     private readonly IHubContext<EmulatorHub> _hub;
-    private readonly string _root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "besm6-web"));
+    private readonly string _root = RepositoryPaths.WebSessionsDirectory;
+
+    public static string SessionsRoot => RepositoryPaths.WebSessionsDirectory;
 
     public SessionRegistry(IHubContext<EmulatorHub> hub) => _hub = hub;
 

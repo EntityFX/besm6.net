@@ -41,7 +41,7 @@ public sealed class MachineDeviceConfigurationTests
     [TestMethod]
     public void RelativeAttachmentsAreVerifiedAndImagesRemainLocalMemoryCopies()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "besm6-job-" + Guid.NewGuid().ToString("N"));
+        string directory = TestWorkspace.NewDirectory("besm6-job");
         Directory.CreateDirectory(directory);
         try
         {

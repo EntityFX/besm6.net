@@ -115,7 +115,7 @@ public sealed class NativeDubnaBootTests
         string? directory = MediaDirectory;
         if (directory is null) Assert.Inconclusive("os-dubna pristine media are not available; set BESM6_OSDUBNA_IMAGES.");
 
-        string temp = Path.Combine(Path.GetTempPath(), "besm6-media-" + Guid.NewGuid().ToString("N"));
+        string temp = TestWorkspace.NewDirectory("besm6-media");
         Directory.CreateDirectory(temp);
         try
         {

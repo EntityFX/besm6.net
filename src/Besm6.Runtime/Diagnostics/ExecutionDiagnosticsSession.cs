@@ -90,7 +90,9 @@ internal sealed class ExecutionDiagnosticsSession(MachineCore machine, Execution
 
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BESM6_INSTR_TRACE")))
         {
-            string path = Path.Combine(Directory.GetCurrentDirectory(), "instr_trace.log");
+            string directory = Besm6.Runtime.Configuration.RepositoryPaths.ArtifactDirectory("logs");
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "instr_trace.log");
             _diagnosticTraceWriter = new DiagnosticTraceWriter(path);
             _machine.Cpu.InstructionTrace += _diagnosticTraceWriter.Write;
             _machine.Cpu.RegisterTrace += _diagnosticTraceWriter.Write;

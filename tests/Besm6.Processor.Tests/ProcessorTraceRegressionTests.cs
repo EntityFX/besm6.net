@@ -107,7 +107,7 @@ namespace Besm6.Tests
         public void CanonicalTrace_WritesOneHeaderAndOneTsvRowPerInstruction()
         {
             const string headerPrefix = "seq\tpc\thalf\traw48\trk24\topcode\treg\taddr\t";
-            string path = Path.Combine(Path.GetTempPath(), $"besm6-canon-{Guid.NewGuid():N}.tsv");
+            string path = TestWorkspace.NewFile("besm6-canon.tsv");
             CanonicalTraceWriter? writer = null;
 
             try
@@ -148,7 +148,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void CanonicalTrace_RespectsConfiguredRowLimit()
         {
-            string path = Path.Combine(Path.GetTempPath(), $"besm6-canon-limit-{Guid.NewGuid():N}.tsv");
+            string path = TestWorkspace.NewFile("besm6-canon-limit.tsv");
             CanonicalTraceWriter? writer = null;
 
             try
@@ -175,7 +175,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void CanonicalTrace_IncludesStopInstructionPostState()
         {
-            string path = Path.Combine(Path.GetTempPath(), $"besm6-canon-stop-{Guid.NewGuid():N}.tsv");
+            string path = TestWorkspace.NewFile("besm6-canon-stop.tsv");
             CanonicalTraceWriter? writer = null;
 
             try
@@ -208,7 +208,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void CanonicalTrace_IncludesThrowingExtracodePostState()
         {
-            string path = Path.Combine(Path.GetTempPath(), $"besm6-canon-e74-{Guid.NewGuid():N}.tsv");
+            string path = TestWorkspace.NewFile("besm6-canon-e74.tsv");
             CanonicalTraceWriter? writer = null;
 
             try
@@ -254,7 +254,7 @@ namespace Besm6.Tests
         [TestMethod]
         public void CanonicalTrace_ThrowingExtracodeCanBeFinalizedAfterIntercept()
         {
-            string path = Path.Combine(Path.GetTempPath(), $"besm6-canon-intercept-{Guid.NewGuid():N}.tsv");
+            string path = TestWorkspace.NewFile("besm6-canon-intercept.tsv");
             CanonicalTraceWriter? writer = null;
 
             try

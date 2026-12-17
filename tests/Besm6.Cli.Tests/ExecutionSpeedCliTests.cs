@@ -22,7 +22,7 @@ public sealed class ExecutionSpeedCliTests
     [TestMethod]
     public void InvalidConfigSpeed_IsReportedAsCliError()
     {
-        string config = Path.GetTempFileName();
+        string config = TestWorkspace.NewFile("temp.dat");
         try
         {
             File.WriteAllText(config, "{\"speed\":\"fast\"}");
@@ -38,7 +38,7 @@ public sealed class ExecutionSpeedCliTests
     [DataRow("virtual")]
     public void Override_Profile_DumpAndRegisterTrace_WorkTogether(string speed)
     {
-        string directory = Path.Combine(Path.GetTempPath(), "besm6-speed-cli-" + Guid.NewGuid().ToString("N"));
+        string directory = TestWorkspace.NewDirectory("besm6-speed-cli");
         Directory.CreateDirectory(directory);
         try
         {

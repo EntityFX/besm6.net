@@ -279,7 +279,7 @@ namespace Besm6.Tests
 
             public TempRoot(string? lib1Source = null, string? lib1Expect = null)
             {
-                Path = System.IO.Directory.CreateTempSubdirectory("besm6_cernlib_fixture_").FullName;
+                Path = TestWorkspace.NewDirectory("besm6_cernlib_fixture");
                 string lib1 = System.IO.Path.Combine(Path, "ref", "tests", "lib1");
                 System.IO.Directory.CreateDirectory(lib1);
                 if (lib1Source != null)
