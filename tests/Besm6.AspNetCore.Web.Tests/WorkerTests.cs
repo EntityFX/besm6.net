@@ -4,7 +4,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Besm6.AspNetCore.Web.Hosting;
-using Besm6.AspNetCore.Web.Protocol;
+using Besm6.Session.Hosting;
+using Besm6.Session.Protocol;
 
 namespace Besm6.AspNetCore.Web.Tests;
 
@@ -367,6 +368,7 @@ public sealed class WorkerTests
         await f.SendAsync("step");
         var registers = await f.UntilAsync("registers");
         Assert.AreEqual(1L, Fixture.Data(registers).GetProperty("instructions").GetInt64());
+        Assert.AreEqual(1UL, Fixture.Data(registers).GetProperty("ticks").GetUInt64());
         await f.SendAsync("resume");
         var done = await f.UntilAsync("completed");
         Assert.IsTrue(Fixture.Data(done).GetProperty("success").GetBoolean());

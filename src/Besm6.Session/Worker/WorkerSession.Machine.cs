@@ -1,4 +1,4 @@
-using Besm6.AspNetCore.Web.Protocol;
+using Besm6.Session.Protocol;
 using Besm6.Runtime;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Encoding;
@@ -6,7 +6,7 @@ using Besm6.Runtime.Execution;
 using Besm6.Runtime.Loading;
 using Besm6.Runtime.Machine;
 
-namespace Besm6.AspNetCore.Web.Worker;
+namespace Besm6.Session.Worker;
 
 public sealed partial class WorkerSession
 {

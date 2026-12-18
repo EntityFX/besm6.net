@@ -1,4 +1,4 @@
-namespace Besm6.AspNetCore.Web.Protocol;
+namespace Besm6.Session.Protocol;
 
 public sealed record WorkerCommand(
     string Type,
@@ -30,8 +30,9 @@ public sealed record WorkerEvent(string Type, object? Data);
 public sealed record StateData(string Status);
 public sealed record OutputData(string Channel, string Text);
 public sealed record ErrorData(string Message, string? Stack);
+public sealed record InputRequestData(string Prompt);
 public sealed record CompletionData(bool Success, bool Stopped, bool LimitExceeded, long K, long Instructions, string? ErrorMessage);
-public sealed record RegisterData(string K, bool RightHalf, string A, string Y, string R, string C, string[] M, long Instructions, string Disassembly);
+public sealed record RegisterData(string K, bool RightHalf, string A, string Y, string R, string C, string[] M, long Instructions, string Disassembly, ulong Ticks = 0);
 public sealed record MemoryWord(string Address, string Hex, string? Disassembly = null);
 public sealed record MemoryData(MemoryWord[] Words);
 public sealed record PlotterData(int Page, int WatanabeBytes, int CalcompBytes, int TektronixBytes);

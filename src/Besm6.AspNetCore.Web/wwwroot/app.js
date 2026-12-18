@@ -8,14 +8,40 @@
   let media;
   let ready = false, uploaded = false, uploading = false, hasSnapshot = false;
   let jobFormat = 'dub';
-  // OS profiles load their bundled machine configuration internally; the user
-  // only has to choose a .dub job (or run a profile's default boot/job).
-  const osProfiles = {
-    'os-dubna': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dubna-media.json' },
-    'os-dubna-card': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dubna-card.json' },
-    'dispak': { model: 'os-boot', speed: 'max', limit: '1000000000', example: 'machines/native-dispak.json' }
+  // Profiles/modes come from the application profiles.json via /api/profiles.
+  let osProfiles = {};
+  let profilesById = {};
+  const populateProfiles = profiles => {
+    osProfiles = {}; profilesById = {};
+    const select = $('machineModel'); select.replaceChildren();
+    const groups = new Map();
+    for (const profile of profiles) {
+      profilesById[profile.id] = profile;
+      if (profile.osProfile) osProfiles[profile.id] = profile;
+      const groupName = profile.group || 'Modes';
+      if (!groups.has(groupName)) {
+        const group = document.createElement('optgroup'); group.label = groupName; groups.set(groupName, group); select.append(group);
+      }
+      const option = document.createElement('option');
+      option.value = profile.id; option.textContent = profile.label;
+      groups.get(groupName).append(option);
+    }
+    if (profiles.length && !profilesById[select.value])
+      select.value = profilesById.dubna ? 'dubna' : profiles[0].id;
   };
-  const currentMachineModel = () => osProfiles[$('machineModel').value]?.model || $('machineModel').value;
+  const applyProfileDefaults = profile => {
+    if (!profile) return;
+    $('speed').value = profile.speed;
+    $('instructionLimit').value = String(profile.instructionLimit);
+    $('wallClockLimit').value = String((profile.wallClockLimitMs || 0) / 1000);
+    document.querySelector(`input[name=mode][value="${profile.mode}"]`).checked = true;
+    $('guestClock').checked = !!profile.guestClock;
+    $('jit').checked = !!profile.jit;
+    $('statistics').checked = !!profile.statistics;
+    $('autoRefresh').checked = !!profile.autoRefresh;
+    $('decodeMemory').checked = !!profile.decodeMemory;
+  };
+  const currentMachineModel = () => profilesById[$('machineModel').value]?.machineModel || $('machineModel').value;
   const selectJobFormat = format => {
     jobFormat = format;
     const model = currentMachineModel();
@@ -29,9 +55,9 @@
   // jobs from Examples without a reboot.
   let liveOsProfile = null, startedProfile = null;
   const isLiveOs = () => liveOsProfile && liveOsProfile === $('machineModel').value
-    && ['os-dubna', 'os-dubna-card'].includes(liveOsProfile);
+    && profilesById[liveOsProfile]?.liveOs === true;
   const renderJobQueue = () => {
-    const isOsProfile = Object.hasOwn(osProfiles, $('machineModel').value);
+    const isOsProfile = profilesById[$('machineModel').value]?.osProfile === true;
     $('jobQueuePanel').hidden = !isOsProfile;
     $('jobQueueList').hidden = jobQueue.length === 0;
     $('jobQueueList').replaceChildren(...jobQueue.map((name, index) => {
@@ -156,18 +182,11 @@
     if (!profile || !ready) return;
     liveOsProfile = null;
     $('machineModel').value = id;
-    $('speed').value = profile.speed;
-    $('instructionLimit').value = profile.limit;
-    $('wallClockLimit').value = '0';
-    document.querySelector('input[name=mode][value="full"]').checked = true;
-    $('statistics').checked = false;
-    $('jit').checked = false;
-    $('autoRefresh').checked = false;
-    $('decodeMemory').checked = false;
+    applyProfileDefaults(profile);
     ui('error', '');
     uploading = true; refreshButtons();
     try {
-      await connection.invoke('LoadExampleWithModel', profile.example, profile.model);
+      await connection.invoke('LoadExampleWithModel', profile.defaultExample, profile.machineModel);
       $('file').value = ''; ui('error', '');
       $('machineModel').value = id;
     } catch (error) { showError(error); }
@@ -477,7 +496,10 @@
       const incoming = String(options.machineModel);
       const selected = $('machineModel').value;
       if (incoming === 'os-boot') {
-        if (!osProfiles[selected]) $('machineModel').value = 'os-dubna-card';
+        if (!osProfiles[selected]) {
+          const fallback = profilesById['os-dubna-card'] || Object.values(profilesById).find(profile => profile.osProfile);
+          if (fallback) $('machineModel').value = fallback.id;
+        }
       } else $('machineModel').value = incoming;
     }
     for (const id of ['guestClock','jit','statistics','autoRefresh','decodeMemory'])
@@ -537,7 +559,7 @@
       case 'statistics': renderStatistics(d); break;
       case 'completed':
         stopAutoStep();
-        if (d.success && startedProfile && ['os-dubna', 'os-dubna-card'].includes(startedProfile))
+        if (d.success && startedProfile && profilesById[startedProfile]?.liveOs)
           liveOsProfile = startedProfile;
         else if (!d.success) liveOsProfile = null;
         refreshButtons();
@@ -603,6 +625,7 @@
     liveOsProfile = null; startedProfile = null;
     const selected = $('machineModel').value;
     if (osProfiles[selected]) { await applyOsProfile(selected); return; }
+    applyProfileDefaults(profilesById[selected]);
     window.dispatchEvent(new Event('exampleSelectionChanged'));
   });
   window.addEventListener('exampleSelectionChanged', refreshButtons);
@@ -788,5 +811,8 @@
     lamps.schedule();
   });
   clearMachine(); refreshButtons();
-  connection.start().catch(showError);
+  fetch('/api/profiles')
+    .then(response => { if (!response.ok) throw new Error('Cannot load profiles.'); return response.json(); })
+    .then(profiles => { populateProfiles(profiles); refreshButtons(); connection.start().catch(showError); })
+    .catch(error => { showError(error); connection.start().catch(showError); });
 })();

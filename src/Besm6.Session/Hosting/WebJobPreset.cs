@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Besm6.AspNetCore.Web.Hosting;
+namespace Besm6.Session.Hosting;
 
 public sealed record JobOptions(string Format, string? MachineModel = null, string? Speed = null,
     string? Mode = null, long? InstructionLimit = null, bool? GuestClock = null,

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BESM-6 Console</title>
   <link rel="stylesheet" href="lib/bootstrap/bootstrap.min.css">
-  <link rel="stylesheet" href="site.css?v=web-ux-13">
+  <link rel="stylesheet" href="site.css?v=web-ux-14">
 </head>
 <body>
   <nav class="navbar navbar-dark bg-dark px-3" aria-label="Main navigation"><span class="navbar-brand mb-0 h1">BESM-6 Console</span><a class="small text-light me-3" href="/">About BESM-6</a><div class="language-picker"><label for="languageSelect" class="visually-hidden">Language</label><select id="languageSelect" class="form-select form-select-sm" aria-label="Language"><option value="ru" lang="ru">Русский</option><option value="en" lang="en">English</option></select></div><span class="small text-light" id="connection">Connecting…</span></nav>
@@ -13,7 +13,7 @@
     <div class="row g-2 workspace">
       <section class="col-12 col-md-5 col-lg-4 control-panel" aria-label="Job and machine state" tabindex="0">
         <div class="card mb-2 job-panel"><div class="card-body px-2 py-1">
-          <div class="job-heading mb-1"><h2 class="h6 mb-0" id="jobHeading">Job</h2><label for="machineModel" class="visually-hidden">Profile or mode</label><select id="machineModel" class="form-select form-select-sm" title="Profile or mode"><optgroup label="Modes"><option value="hosted">Hosted / functional - software Dubna (fast, default)</option><option value="dubna">Dubna (.dub)</option><option value="buffered">Dubna + write/instruction buffers (.dub)</option><option value="supervisor-functional">Supervisor - functional (.dub)</option><option value="supervisor-hardware">Supervisor - hardware (.dub / .json)</option><option value="native">Native / hardware - full OS supervisor (.dub)</option></optgroup><optgroup label="OS profiles"><option value="os-dubna">OS Dubna - cold boot to planner</option><option value="os-dubna-card">OS Dubna - card job (selected .dub)</option><option value="dispak">DISPAK - cold boot / tape job (.dub)</option></optgroup></select></div>
+          <div class="job-heading mb-1"><h2 class="h6 mb-0" id="jobHeading">Job</h2><label for="machineModel" class="visually-hidden">Profile or mode</label><select id="machineModel" class="form-select form-select-sm" title="Profile or mode"></select></div>
           <div class="job-source">
             <h3 class="visually-hidden">Task source</h3>
             <label id="dropzone" class="dropzone d-block text-center mb-1" for="file">Drop .dub / .json or browse</label>
@@ -250,7 +250,7 @@ stop
   </main>
   <script src="lib/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="lib/signalr/signalr.min.js"></script>
-  <script src="i18n.js?v=web-ux-13"></script>
+  <script src="i18n.js?v=web-ux-14"></script>
   <script src="plotter.js"></script>
   <script src="card-view.js"></script>
   <script src="card-generator.js"></script>
@@ -258,8 +258,8 @@ stop
   <script src="instructions.js"></script>
   <script src="examples.js"></script>
   <script src="media.js"></script>
-  <script src="lamp-panel-config.js?v=web-ux-13"></script>
-  <script src="lamp-panel.js?v=web-ux-13"></script>
-  <script src="app.js?v=web-ux-13"></script>
+  <script src="lamp-panel-config.js?v=web-ux-14"></script>
+  <script src="lamp-panel.js?v=web-ux-14"></script>
+  <script src="app.js?v=web-ux-14"></script>
 </body>
 </html>

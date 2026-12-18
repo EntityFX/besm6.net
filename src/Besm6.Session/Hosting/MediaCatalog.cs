@@ -1,6 +1,6 @@
 using Besm6.Runtime.Storage;
 
-namespace Besm6.AspNetCore.Web.Hosting;
+namespace Besm6.Session.Hosting;
 
 public sealed record MediaEntry(string Id, string Name, string Volume, int Words);
 

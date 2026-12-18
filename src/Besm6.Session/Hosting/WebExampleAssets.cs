@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
 
-namespace Besm6.AspNetCore.Web.Hosting;
+namespace Besm6.Session.Hosting;
 
 /// <summary>
 /// Stage media files referenced by bundled example configurations into the

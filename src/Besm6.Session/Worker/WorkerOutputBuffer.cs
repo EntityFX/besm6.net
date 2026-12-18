@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Besm6.AspNetCore.Web.Worker;
+namespace Besm6.Session.Worker;
 
 /// <summary>Keep pipe writes and small output messages outside the guest execution loop.</summary>
 internal sealed class WorkerOutputBuffer : IDisposable

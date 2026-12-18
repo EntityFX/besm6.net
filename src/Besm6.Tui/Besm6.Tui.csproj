@@ -9,7 +9,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="SharpConsoleUI" Version="2.11.1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Update="besm6.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\Besm6.Session\profiles.json" Link="profiles.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\examples\machine-timing.json" Link="machine-template.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\examples\**\*.dub" Link="examples\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\examples\**\*.json" Link="examples\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\examples\**\*.b6" Link="examples\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -22,6 +31,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Besm6.Assembler\Besm6.Assembler.csproj" />
     <ProjectReference Include="..\Besm6.Runtime\Besm6.Runtime.csproj" />
+    <ProjectReference Include="..\Besm6.Session\Besm6.Session.csproj" />
   </ItemGroup>
 
   <ItemGroup>

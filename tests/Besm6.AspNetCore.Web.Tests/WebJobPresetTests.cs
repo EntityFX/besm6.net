@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
-using Besm6.AspNetCore.Web.Hosting;
+using Besm6.Session.Hosting;
+using Besm6.Session.Worker;
 
 namespace Besm6.AspNetCore.Web.Tests;
 
@@ -110,16 +111,16 @@ public sealed class WebJobPresetTests
     public void NativeOsWorkerResolvesSelectedExecutionModel()
     {
         Assert.AreEqual(Besm6.Runtime.Machine.MachineExecutionModel.Hardware,
-            Besm6.AspNetCore.Web.Worker.WorkerSession.ResolveNativeOsExecutionModel("supervisor-hardware",
+            Besm6.Session.Worker.WorkerSession.ResolveNativeOsExecutionModel("supervisor-hardware",
                 new Besm6.Runtime.Loading.MachineJobConfiguration { ExecutionModel = "functional" }));
         Assert.AreEqual(Besm6.Runtime.Machine.MachineExecutionModel.Hardware,
-            Besm6.AspNetCore.Web.Worker.WorkerSession.ResolveNativeOsExecutionModel("native",
+            Besm6.Session.Worker.WorkerSession.ResolveNativeOsExecutionModel("native",
                 new Besm6.Runtime.Loading.MachineJobConfiguration { ExecutionModel = "functional" }));
         Assert.AreEqual(Besm6.Runtime.Machine.MachineExecutionModel.Hardware,
-            Besm6.AspNetCore.Web.Worker.WorkerSession.ResolveNativeOsExecutionModel("os-boot",
+            Besm6.Session.Worker.WorkerSession.ResolveNativeOsExecutionModel("os-boot",
                 new Besm6.Runtime.Loading.MachineJobConfiguration { ExecutionModel = "hardware" }));
         Assert.AreEqual(Besm6.Runtime.Machine.MachineExecutionModel.Functional,
-            Besm6.AspNetCore.Web.Worker.WorkerSession.ResolveNativeOsExecutionModel("os-boot",
+            Besm6.Session.Worker.WorkerSession.ResolveNativeOsExecutionModel("os-boot",
                 new Besm6.Runtime.Loading.MachineJobConfiguration { ExecutionModel = "functional" }));
     }
 

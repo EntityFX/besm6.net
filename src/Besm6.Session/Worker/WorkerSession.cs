@@ -1,6 +1,6 @@
 using Besm6.Architecture.Isa;
-using Besm6.AspNetCore.Web.Hosting;
-using Besm6.AspNetCore.Web.Protocol;
+using Besm6.Session.Hosting;
+using Besm6.Session.Protocol;
 using Besm6.Assembler.Disassembly;
 using Besm6.Jit;
 using Besm6.Jit.Integration;
@@ -8,10 +8,11 @@ using Besm6.Runtime;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
 using Besm6.Runtime.Machine;
+using Besm6.Runtime.Profiling;
 using System.Diagnostics;
 using System.Threading.Channels;
 
-namespace Besm6.AspNetCore.Web.Worker;
+namespace Besm6.Session.Worker;
 
 public sealed partial class WorkerSession : IDisposable
 {
@@ -445,19 +446,27 @@ public sealed partial class WorkerSession : IDisposable
                 var cpu = _machine.Cpu;
                 string disassembly = cpu.K < _machine.Memory.Size
                     ? Disassembler.DisasmWord(_machine.Memory.Read(cpu.K).Value) : "";
+                var machineState = _machine.InspectRegisters();
+                long instructions = Interlocked.Read(ref _instructions);
+                // Model cycles: functional instruction ticks (or counted instructions when the
+                // functional clock did not advance, e.g. a single debug step), or hardware
+                // timeline cycles of 100 ns each.
+                ulong ticks = machineState.HardwareNanoseconds is { } hardwareNanoseconds
+                    ? hardwareNanoseconds / Besm6Timing.NanosecondsPerCycle
+                    : Math.Max(_machine.ModelTicks, (ulong)Math.Max(0, instructions));
                 await SendAsync("registers", new RegisterData(
                     Convert.ToString(cpu.K, 8), cpu.RightInstruction,
                     cpu.A.Value.ToString("X12"), cpu.Y.Value.ToString("X12"),
                     Convert.ToString(cpu.R, 8), Convert.ToString(cpu.C, 8),
                     cpu.M.ToArray().Select(x => Convert.ToString(x, 8)).ToArray(),
-                    Interlocked.Read(ref _instructions), disassembly));
+                    instructions, disassembly, ticks));
                 int address = _memoryAddress < 0 ? Math.Max(0, (int)cpu.K - 8) : _memoryAddress;
                 address = Math.Clamp(address, 0, _machine.Memory.Size - 1);
                 var words = Enumerable.Range(address, Math.Min(_memoryCount, _machine.Memory.Size - address))
                     .Select(x => { ulong word = _machine.Memory.Read((uint)x).Value; return new MemoryWord(Convert.ToString(x, 8), word.ToString("X12"), _decodeMemory ? Disassembler.DisasmWord(word) : null); })
                     .ToArray();
                 await SendAsync("memory", new MemoryData(words));
-                await SendAsync("machineRegisters", _machine.InspectRegisters());
+                await SendAsync("machineRegisters", machineState);
                 _lastMachineSnapshotAt = Stopwatch.GetTimestamp();
             }
             await SendDeviceOutputAsync();

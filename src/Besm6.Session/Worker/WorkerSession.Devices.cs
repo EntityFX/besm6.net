@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Threading.Channels;
 using Besm6.Architecture.Numerics;
-using Besm6.AspNetCore.Web.Hosting;
-using Besm6.AspNetCore.Web.Protocol;
+using Besm6.Session.Hosting;
+using Besm6.Session.Protocol;
 using Besm6.Assembler.Disassembly;
 using Besm6.Runtime;
 using Besm6.Runtime.Devices;
@@ -10,7 +10,7 @@ using Besm6.Runtime.Encoding;
 using Besm6.Runtime.Loading;
 using Besm6.Runtime.Storage;
 
-namespace Besm6.AspNetCore.Web.Worker;
+namespace Besm6.Session.Worker;
 
 public sealed partial class WorkerSession
 {
@@ -206,7 +206,7 @@ public sealed partial class WorkerSession
         {
             _output.FlushAsync().GetAwaiter().GetResult();
             SendSnapshotAsync().GetAwaiter().GetResult();
-            SendAsync("inputRequest", new { prompt }).GetAwaiter().GetResult();
+            SendAsync("inputRequest", new InputRequestData(prompt)).GetAwaiter().GetResult();
             SendStateAsync("WaitingInput").GetAwaiter().GetResult();
             TerminalLine? line;
             while (!_terminalInput.Reader.TryRead(out line))

@@ -7,7 +7,9 @@
   <ItemGroup>
     <None Include="..\..\examples\machine-timing.json" Link="machine-template.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="besm6.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Besm6.Session\profiles.json" Link="profiles.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\Besm6.Runtime\Besm6.Runtime.csproj" />
+    <ProjectReference Include="..\Besm6.Session\Besm6.Session.csproj" />
     <ProjectReference Include="..\Besm6.Assembler\Besm6.Assembler.csproj" />
     <ProjectReference Include="..\Besm6.Jit\Besm6.Jit.csproj" />
     <None Include="..\..\tapes\**\*" Link="tapes\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

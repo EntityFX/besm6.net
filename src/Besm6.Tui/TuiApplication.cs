@@ -1,94 +1,100 @@
 using Besm6.Runtime.Configuration;
+using Besm6.Session.Hosting;
 
-namespace Besm6.Tui
+namespace Besm6.Tui;
+
+/// <summary>Command line entry point for the SharpConsoleUI TUI.</summary>
+public static class TuiApplication
 {
-    /// <summary>
-    /// Точка входа TUI: разбирает аргументы командной строки
-    /// (<c>--config &lt;path&gt;</c>, необязательный путь к .dub, <c>--help</c>),
-    /// создаёт конфигурацию, контроллер и панель.
-    /// </summary>
-    public static class TuiApplication
+    public const string HelpText =
+        "BESM-6 TUI (SharpConsoleUI) — full console frontend\n" +
+        "\n" +
+        "Usage: besm6-tui [job-file.dub|json] [options]\n" +
+        "\n" +
+        "Options:\n" +
+        "  --config <path>   Path to besm6.json (default: ./besm6.json)\n" +
+        "  --help, -h        Show this help and exit\n" +
+        "\n" +
+        "Interactive features:\n" +
+        "  load <file.dub>   Load a .dub job or machine .json via the Job tab\n" +
+        "  Run / Pause / Resume / Step / Stop / Reset execution controls\n" +
+        "  profiles: Hosted, Dubna, buffers, Supervisor functional/hardware, Native, OS Dubna, DISPAK\n" +
+        "  registers, memory, lamp panel, printers, terminal input, storage/media,\n" +
+        "  punch cards, paper tape, card reader, plotter, examples, editor and instruction codec\n" +
+        "  F1 help, F5 snapshot, Ctrl+Q quit\n";
+
+    public static int Run(string[] args)
     {
-        /// <summary>Текст справки для <c>besm6-tui --help</c>.</summary>
-        public const string HelpText =
-            "BESM-6 TUI — interactive machine panel\n" +
-            "\n" +
-            "Usage: besm6-tui [job-file.dub] [options]\n" +
-            "\n" +
-            "Options:\n" +
-            "  --config <path>   Path to besm6.json (default: ./besm6.json)\n" +
-            "  --help, -h        Show this help and exit\n" +
-            "\n" +
-            "Panel commands:\n" +
-            "  load <file.dub>   Load and mount a .dub job\n" +
-            "  run               Run the machine until STOP or limit\n" +
-            "  step              Execute one instruction\n" +
-            "  mem <hex>         Show/set memory window base address\n" +
-            "  asm <instr>       Assemble one instruction word\n" +
-            "  write <a> <v>     Write a word to memory\n" +
-            "  reset             Reset the processor\n" +
-            "  quit              Exit\n";
+        string? configPath = null;
+        string? jobFile = null;
 
-        /// <summary>
-        /// Разбирает аргументы и запускает TUI. <c>--help</c> печатает справку
-        /// и завершается без входа в интерактивный цикл.
-        /// </summary>
-        public static int Run(string[] args)
+        for (int i = 0; i < args.Length; i++)
         {
-            string? configPath = null;
-            string? jobFile = null;
-
-            for (int i = 0; i < args.Length; i++)
+            string arg = args[i];
+            if (arg is "--help" or "-h")
             {
-                string arg = args[i];
-                if (arg == "--help" || arg == "-h")
+                Console.Write(HelpText);
+                return 0;
+            }
+            if (arg == "--config")
+            {
+                if (i + 1 >= args.Length)
                 {
-                    Console.Write(HelpText);
-                    return 0;
-                }
-                if (arg == "--config")
-                {
-                    if (i + 1 >= args.Length)
-                    {
-                        Console.Error.WriteLine("--config requires a path");
-                        return 1;
-                    }
-                    configPath = args[++i];
-                    continue;
-                }
-                if (arg.StartsWith("--config=", StringComparison.OrdinalIgnoreCase))
-                {
-                    configPath = arg.Substring("--config=".Length);
-                    continue;
-                }
-                if (arg.StartsWith("--"))
-                {
-                    Console.Error.WriteLine("Unknown option: " + arg);
-                    Console.Error.WriteLine("Run 'besm6-tui --help' for usage.");
+                    Console.Error.WriteLine("--config requires a path");
                     return 1;
                 }
-                if (jobFile != null)
-                {
-                    Console.Error.WriteLine("Only one job file is allowed");
-                    return 1;
-                }
-                jobFile = arg;
+                configPath = args[++i];
+                continue;
             }
-
-            Config config;
-            try
+            if (arg.StartsWith("--config=", StringComparison.OrdinalIgnoreCase))
             {
-                config = Config.Load(configPath);
+                configPath = arg.Substring("--config=".Length);
+                continue;
             }
-            catch (Exception ex)
+            if (arg.StartsWith("--", StringComparison.Ordinal))
             {
-                Console.Error.WriteLine("config error: " + ex.Message);
+                Console.Error.WriteLine("Unknown option: " + arg);
+                Console.Error.WriteLine("Run 'besm6-tui --help' for usage.");
                 return 1;
             }
+            if (jobFile != null)
+            {
+                Console.Error.WriteLine("Only one job file is allowed");
+                return 1;
+            }
+            jobFile = arg;
+        }
 
-            var controller = new TuiController(config);
-            controller.Initialize(jobFile);
-            return new TuiApp(controller).Run();
+        Config config;
+        try { config = Config.Load(configPath); }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("config error: " + ex.Message);
+            return 1;
+        }
+
+        MachineProfileCatalog profiles;
+        try { profiles = MachineProfileCatalog.Load(); }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("profile config error: " + ex.Message);
+            return 1;
+        }
+
+        var store = new TuiSessionStore();
+        var client = new TuiSessionClient(config, store, profiles);
+        try
+        {
+            if (jobFile != null)
+            {
+                try { client.UploadFileAsync(jobFile, "dubna").GetAwaiter().GetResult(); }
+                catch (Exception ex) { store.MarkError(ex.Message); }
+            }
+            return new TuiScreen(client, store, profiles).Run();
+        }
+        finally
+        {
+            client.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
 }

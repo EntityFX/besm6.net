@@ -1,6 +1,6 @@
 using Besm6.Runtime.Configuration;
 
-namespace Besm6.AspNetCore.Web.Hosting;
+namespace Besm6.Session.Hosting;
 
 public sealed record ExampleEntry(string Id, string Name, string Group);
 

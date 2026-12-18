@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using Besm6.AspNetCore.Web.Protocol;
+using Besm6.Session.Protocol;
 
 namespace Besm6.AspNetCore.Web.Hosting;
 

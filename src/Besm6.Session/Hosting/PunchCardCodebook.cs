@@ -1,11 +1,11 @@
 using Besm6.Runtime.Devices;
 
-namespace Besm6.AspNetCore.Web.Hosting;
+namespace Besm6.Session.Hosting;
 
 /// <summary>Derive browser codebooks from the same codec as the CLI and puncher.</summary>
-internal static class PunchCardCodebook
+public static class PunchCardCodebook
 {
-    internal static readonly object Data = new { ibm = Build(PunchCardEncoding.Ibm), upp = Build(PunchCardEncoding.Upp) };
+    public static readonly object Data = new { ibm = Build(PunchCardEncoding.Ibm), upp = Build(PunchCardEncoding.Upp) };
 
     private static Dictionary<string, int> Build(PunchCardEncoding encoding)
     {

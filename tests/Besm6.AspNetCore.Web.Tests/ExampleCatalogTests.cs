@@ -1,4 +1,4 @@
-using Besm6.AspNetCore.Web.Hosting;
+using Besm6.Session.Hosting;
 
 namespace Besm6.AspNetCore.Web.Tests;
 
