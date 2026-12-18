@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Besm6.Runtime.Configuration;
+using Besm6.Runtime.Devices;
 using Besm6.Runtime.Loading;
 
 namespace Besm6.Session.Hosting;
@@ -125,6 +126,10 @@ public static class WebExampleAssets
         ArgumentNullException.ThrowIfNull(sessionDirectory);
         if (deckContent.Length is 0 or > 10_000_000)
             throw new ArgumentException("Card deck must be between 1 byte and 10 MB.", nameof(deckContent));
+        string? deckError = NativeCardDeckText.ValidateDeck(
+            Encoding.UTF8.GetString(deckContent).TrimStart('\uFEFF'));
+        if (deckError is not null)
+            throw new ArgumentException("Card deck cannot be punched for OS Dubna: " + deckError, nameof(deckContent));
 
         string text = Encoding.UTF8.GetString(machineContent).TrimStart('\uFEFF');
         JsonNode? rootNode;
@@ -282,6 +287,10 @@ public static class WebExampleAssets
         ArgumentNullException.ThrowIfNull(sessionDirectory);
         if (deckContent.Length is 0 or > 10_000_000)
             throw new ArgumentException("Card deck must be between 1 byte and 10 MB.", nameof(deckContent));
+        string? deckError = NativeCardDeckText.ValidateDeck(
+            Encoding.UTF8.GetString(deckContent).TrimStart('\uFEFF'));
+        if (deckError is not null)
+            throw new ArgumentException("Card deck cannot be punched for OS Dubna: " + deckError, nameof(deckContent));
         var document = ParseMachine(machineContent, nameof(machineContent));
         string? nativeOs = ReadString(document["nativeOs"])?.Trim().ToLowerInvariant();
         if (nativeOs is "dispak" or "os-dispak")

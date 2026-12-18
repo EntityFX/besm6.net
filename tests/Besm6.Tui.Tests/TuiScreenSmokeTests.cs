@@ -29,6 +29,7 @@ public sealed class TuiScreenSmokeTests
         StringAssert.Contains(output, "Разделы");
         StringAssert.Contains(output, "Запуск");
         StringAssert.Contains(output, "Профиль:");
+        StringAssert.Contains(output, "Работающая ОС");
     }
 
     [TestMethod]

@@ -68,6 +68,10 @@ public sealed class TuiSessionClient : IAsyncDisposable
                     _liveOsProfileId = null;
             }
         }
+        else if (ev.Type == "error")
+        {
+            lock (_profileGate) _liveOsProfileId = null;
+        }
         _store.Apply(ev);
         return Task.CompletedTask;
     }
@@ -156,6 +160,14 @@ public sealed class TuiSessionClient : IAsyncDisposable
         return job.Options;
     }
 
+    public async Task QueueExampleAsync(string id, string profileId)
+    {
+        if (!_examples.TryGetPath(id, out string path)) throw new FileNotFoundException("Example not found: " + id);
+        if (!Path.GetExtension(path).Equals(".dub", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Очередь принимает только .dub-файлы.");
+        await QueueJobAsync(path, profileId);
+    }
+
     public async Task QueueJobAsync(string path, string profileId)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Specify a .dub file path.");
@@ -196,13 +208,29 @@ public sealed class TuiSessionClient : IAsyncDisposable
     {
         if (!_examples.TryGetPath(exampleId, out string path) ||
             !Path.GetExtension(path).Equals(".dub", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Select a .dub example to submit to the loaded OS.");
-        byte[] content = await File.ReadAllBytesAsync(path);
-        if (content.Length is 0 or > 10_000_000) throw new ArgumentException("Select a .dub example up to 10 MB.");
+            throw new ArgumentException("Выберите .dub-пример для работающей ОС.");
+        await SubmitLiveJobFileAsync(path);
+    }
+
+    public async Task SubmitLiveJobFileAsync(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Укажите путь к .dub-файлу.");
+        string full = Path.GetFullPath(path);
+        if (!File.Exists(full)) throw new FileNotFoundException("Файл не найден: " + full);
+        if (!Path.GetExtension(full).Equals(".dub", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("В работающую ОС можно отправлять только .dub-файлы.");
+        long length = new FileInfo(full).Length;
+        if (length is 0 or > 10_000_000) throw new ArgumentException("Файл должен быть от 1 байта до 10 MB.");
+        byte[] content = await File.ReadAllBytesAsync(full);
+        string? deckError = Besm6.Runtime.Devices.NativeCardDeckText.ValidateDeck(
+            System.Text.Encoding.UTF8.GetString(content).TrimStart('\uFEFF'));
+        if (deckError is not null)
+            throw new ArgumentException("Файл не помещается в перфокарты OS Dubna: " + deckError);
         string mediaPath = Path.Combine(_directory, "media-" + Guid.NewGuid().ToString("N") + ".bin");
         await File.WriteAllBytesAsync(mediaPath, content);
-        await SendCoreAsync(new WorkerCommand("submitJob", JobPath: mediaPath, Text: Path.GetFileName(path)));
-        _store.SetJob(Path.GetFileName(path), null);
+        string name = Path.GetFileName(full);
+        await SendCoreAsync(new WorkerCommand("submitJob", JobPath: mediaPath, Text: name));
+        _store.SetJob(name, null);
     }
 
     public async Task<MediaEntry> UploadMediaAsync(string path)

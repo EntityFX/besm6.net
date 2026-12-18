@@ -81,6 +81,19 @@ public class PunchCardTests
     }
 
     [TestMethod]
+    public void NativeCardDeckText_NormalizesUnsupportedAsciiForUpp()
+    {
+        string normalized = NativeCardDeckText.NormalizeLine("NO CALCULATIONS? & @ $ { } # ^ ` \\");
+        StringAssert.Contains(normalized, "NO CALCULATIONS!");
+        Assert.AreEqual(-1, normalized.IndexOfAny(['?', '&', '@', '$', '{', '}', '#', '^', '`', '\\']));
+        PunchCardCodec.Encode(normalized, PunchCardEncoding.Upp);
+        Assert.IsNull(NativeCardDeckText.ValidateDeck("*NAME TEST\n*FORTRAN\n  PRINT 1000\n 1000 FORMAT(' QUESTION?')\n*END FILE\n"));
+        string? error = NativeCardDeckText.ValidateDeck("*NAME TEST\n*FORTRAN\n  PRINT 1000\n 1000 FORMAT(' 🙂')\n*END FILE\n");
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error, "строка 4");
+    }
+
+    [TestMethod]
     public void MemoryImage_IgnoresPaddingAndCopiesInputAndOutput()
     {
         var raw = new byte[144];

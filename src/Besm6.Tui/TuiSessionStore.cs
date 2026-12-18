@@ -17,6 +17,7 @@ public sealed class TuiSessionStore
     private readonly List<PlotterWordData> _plotterWords = [];
     private readonly List<MediaEntry> _uploadedMedia = [];
     private readonly List<string> _queue = [];
+    private NativeJobData[] _nativeJobs = [];
 
     private string _state = "Idle";
     private string _status = "ready";
@@ -90,6 +91,7 @@ public sealed class TuiSessionStore
             _statistics = null;
             _completion = null;
             _inputPrompt = null;
+            _nativeJobs = [];
             _version++;
         }
     }
@@ -103,6 +105,7 @@ public sealed class TuiSessionStore
             _jobOptions = null;
             _queue.Clear();
             _uploadedMedia.Clear();
+            _nativeJobs = [];
             _error = "";
             _status = "ready";
             _version++;
@@ -173,6 +176,9 @@ public sealed class TuiSessionStore
                 case "machineRegisters":
                     _machineState = ev.Data as DetailedMachineState;
                     break;
+                case "nativeOsJobs":
+                    if (ev.Data is NativeJobData[] jobs) _nativeJobs = [.. jobs];
+                    break;
                 case "statistics":
                     _statistics = ev.Data as ExecutionStatistics;
                     break;
@@ -233,6 +239,7 @@ public sealed class TuiSessionStore
         _statistics = null;
         _completion = null;
         _inputPrompt = null;
+        _nativeJobs = [];
     }
 
     /// <summary>Consistent copy for rendering a frame without holding the lock.</summary>
@@ -249,7 +256,7 @@ public sealed class TuiSessionStore
                 _peripheralProfile, _registers, [.. _memory], _machineState,
                 outputs, [.. _cards], paper, new Dictionary<int, CardReaderData>(_cardReaders),
                 [.. _plotterWords], _plotter, _storage, _mediaView, [.. _uploadedMedia],
-                _statistics, _completion, _inputPrompt, [.. _queue]);
+                _statistics, _completion, _inputPrompt, [.. _queue], [.. _nativeJobs]);
         }
     }
 
@@ -294,4 +301,5 @@ public sealed record TuiSnapshot(
     ExecutionStatistics? Statistics,
     CompletionData? Completion,
     string? InputPrompt,
-    string[] Queue);
+    string[] Queue,
+    NativeJobData[] NativeJobs);

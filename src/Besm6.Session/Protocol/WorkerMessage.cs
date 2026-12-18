@@ -32,6 +32,8 @@ public sealed record OutputData(string Channel, string Text);
 public sealed record ErrorData(string Message, string? Stack);
 public sealed record InputRequestData(string Prompt);
 public sealed record CompletionData(bool Success, bool Stopped, bool LimitExceeded, long K, long Instructions, string? ErrorMessage);
+public sealed record NativeJobData(int Index, string Kind, string? Name, bool Started, bool Completed, bool Failed,
+    long StartInstruction, long EndInstruction, string? ErrorMessage);
 public sealed record RegisterData(string K, bool RightHalf, string A, string Y, string R, string C, string[] M, long Instructions, string Disassembly, ulong Ticks = 0);
 public sealed record MemoryWord(string Address, string Hex, string? Disassembly = null);
 public sealed record MemoryData(MemoryWord[] Words);

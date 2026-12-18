@@ -139,6 +139,7 @@ public sealed class NativeOsBootSession
     private bool _prepared;
     private readonly List<JobState> _jobStates = new();
     private readonly object _jobsGate = new();
+    private long _jobsRevision;
     private int _currentJobIndex = -1;
     private JobState? _currentJob;
     private int _jobConsoleStart;
@@ -220,8 +221,12 @@ public sealed class NativeOsBootSession
                     Name = seed.Name
                 });
             }
+            Interlocked.Increment(ref _jobsRevision);
         }
     }
+
+    /// <summary>Increments whenever the native job queue or a job state changes.</summary>
+    public long JobsRevision => Interlocked.Read(ref _jobsRevision);
 
     /// <summary>Append a job to a live prepared session. Jobs are attached and
     /// started sequentially by the operator loop without rebooting the guest OS.</summary>
@@ -249,6 +254,7 @@ public sealed class NativeOsBootSession
                 AlreadyAttached = false,
                 Name = job.Name
             });
+            Interlocked.Increment(ref _jobsRevision);
             return index;
         }
     }
@@ -543,6 +549,7 @@ public sealed class NativeOsBootSession
         _printerJobEnded = false;
         if (job.Kind == "card") CardJobStarted = true;
         else DispakJobStarted = true;
+        Interlocked.Increment(ref _jobsRevision);
     }
 
     private void CompleteJob(long instruction, bool failed = false, string? error = null)
@@ -557,6 +564,7 @@ public sealed class NativeOsBootSession
         _currentJob = null;
         if (job.Kind == "card" && failed) Phase = NativeOsBootPhase.Completed;
         else if (job.Kind == "paperTape" && failed) Phase = NativeOsBootPhase.Completed;
+        Interlocked.Increment(ref _jobsRevision);
     }
 
     private bool HasMoreJobs(string kind, int currentIndex) =>

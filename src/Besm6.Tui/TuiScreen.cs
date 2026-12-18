@@ -60,6 +60,8 @@ public sealed partial class TuiScreen
     private DropdownControl _numberBaseDropdown = null!;
     private PromptControl _limitPrompt = null!;
     private PromptControl _wallPrompt = null!;
+    private DropdownControl _fileExampleDropdown = null!;
+    private DropdownControl _queueExampleDropdown = null!;
     private PromptControl _filePathPrompt = null!;
     private PromptControl _queuePathPrompt = null!;
     private PromptControl _memoryAddressPrompt = null!;
@@ -74,6 +76,10 @@ public sealed partial class TuiScreen
     private MarkupControl _jobMarkup = null!;
     private MarkupControl _peripheralMarkup = null!;
     private MarkupControl _queueMarkup = null!;
+    private MarkupControl _liveStatusMarkup = null!;
+    private MarkupControl _liveJobsMarkup = null!;
+    private string _lastLiveStatus = "";
+    private string _lastLiveJobs = "";
     private MarkupControl _registersMarkup = null!;
     private MarkupControl _memoryMarkup = null!;
     private MarkupControl _panelMarkup = null!;
@@ -299,6 +305,7 @@ public sealed partial class TuiScreen
     {
         TuiSnapshot snapshot = _store.Capture();
         UpdateTopTicks(snapshot);
+        UpdateLivePanel(snapshot);
         if (snapshot.Version != _lastVersion)
         {
             _headerMarkup.SetContent(BuildHeaderLines(snapshot));
@@ -379,6 +386,60 @@ public sealed partial class TuiScreen
         else
             line2 = "[dim]Выберите файл или пример ниже, затем нажмите «▶ Запуск».[/]";
         return [line1, line2];
+    }
+
+    private void UpdateLivePanel(TuiSnapshot snapshot)
+    {
+        MachineProfile profile = _profiles.Get(SelectedProfileId());
+        string status = TuiFormatting.FormatLiveStatus(snapshot, profile, _client.LiveOsProfileId);
+        if (status != _lastLiveStatus)
+        {
+            _lastLiveStatus = status;
+            _liveStatusMarkup.SetContent([status]);
+        }
+        List<string> jobs = TuiFormatting.FormatLiveJobs(snapshot);
+        string key = string.Join("\n", jobs);
+        if (key != _lastLiveJobs)
+        {
+            _lastLiveJobs = key;
+            _liveJobsMarkup.SetContent(jobs);
+        }
+    }
+
+    private bool EnsureLiveOs(MachineProfile profile)
+    {
+        if (!profile.LiveOs)
+        {
+            _store.MarkError("Выбранный профиль не поддерживает live-задания: выберите OS Dubna.");
+            return false;
+        }
+        if (!string.Equals(_client.LiveOsProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            _store.MarkError("ОС ещё не запущена: нажмите «▶ Запуск» и дождитесь выхода на планировщик.");
+            return false;
+        }
+        return true;
+    }
+
+    private void SubmitSelectedExampleLive()
+    {
+        string id = SelectedValue(_fileExampleDropdown, "");
+        if (!id.EndsWith(".dub", StringComparison.OrdinalIgnoreCase))
+        {
+            _store.MarkError("Для работающей ОС выберите .dub-пример в списке.");
+            return;
+        }
+        MachineProfile profile = _profiles.Get(SelectedProfileId());
+        if (!EnsureLiveOs(profile)) return;
+        Act(() => _client.SubmitLiveJobAsync(id));
+    }
+
+    private void SubmitPathLive()
+    {
+        MachineProfile profile = _profiles.Get(SelectedProfileId());
+        if (!EnsureLiveOs(profile)) return;
+        string path = _filePathPrompt.Input.Trim();
+        Act(() => _client.SubmitLiveJobFileAsync(path));
     }
 
     private void UpdateTopTicks(TuiSnapshot snapshot)
@@ -565,12 +626,21 @@ public sealed partial class TuiScreen
 
     private IWindowControl JobPage() => Page(
         Section("Источник задания"),
-        _filePathPrompt,
         ControlsRow(
-            Button("Загрузить", LoadFile),
+            _fileExampleDropdown,
+            Button("Загрузить", LoadSelectedExampleFile),
             Button("Пример профиля", LoadDefaultProfile)),
-        Section("Очередь заданий ОС"),
-        ControlsRow(_queuePathPrompt, Button("В очередь", QueueJob)),
+        ControlsRow(_filePathPrompt, Button("Загрузить путь", LoadFile)),
+        Section("Работающая ОС (live-задания)"),
+        _liveStatusMarkup,
+        ControlsRow(
+            Button("Отправить пример в ОС", SubmitSelectedExampleLive),
+            Button("Отправить путь в ОС", SubmitPathLive)),
+        _liveJobsMarkup,
+        Section("Очередь на следующую загрузку ОС"),
+        Hint("[dim]Только для следующей холодной загрузки; работающую ОС не меняет.[/]"),
+        ControlsRow(_queueExampleDropdown, Button("В очередь", QueueSelectedExample)),
+        ControlsRow(_queuePathPrompt, Button("По пути", QueueJob)),
         _queueMarkup,
         Section("Параметры запуска"),
         ControlsRow(_speedDropdown, _modeDropdown),
@@ -614,10 +684,20 @@ public sealed partial class TuiScreen
             .Build();
         _limitPrompt = new PromptBuilder().WithPrompt("Лимит команд: ").WithInput("20000000").WithMaxLength(12).WithInputWidth(12).Build();
         _wallPrompt = new PromptBuilder().WithPrompt("Лимит времени, с: ").WithInput("0").WithMaxLength(12).WithInputWidth(8).Build();
-        _filePathPrompt = new PromptBuilder().WithPrompt("Путь (.dub/.json): ")
-            .WithPlaceholder("examples/fortran.dub").WithMaxLength(512).WithInputWidth(32).Build();
-        _queuePathPrompt = new PromptBuilder().WithPrompt("Файл в очередь ОС: ")
-            .WithPlaceholder("examples/ai/01_perceptron.dub").WithMaxLength(512).WithInputWidth(32).Build();
+        IReadOnlyList<ExampleEntry> entries = _client.Examples.Entries;
+        var fileExampleBuilder = new DropdownBuilder().WithPrompt("Пример: ").WithWidth(46);
+        foreach (ExampleEntry entry in entries) fileExampleBuilder.AddItem(entry.Id, entry.Id, null);
+        _fileExampleDropdown = fileExampleBuilder.SelectedIndex(PreferredExampleIndex(entries, "fortran.dub")).Build();
+        ExampleEntry[] dubEntries = entries
+            .Where(entry => entry.Id.EndsWith(".dub", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        var queueExampleBuilder = new DropdownBuilder().WithPrompt("Пример ОС: ").WithWidth(46);
+        foreach (ExampleEntry entry in dubEntries) queueExampleBuilder.AddItem(entry.Id, entry.Id, null);
+        _queueExampleDropdown = queueExampleBuilder.SelectedIndex(PreferredExampleIndex(dubEntries, "fortran.dub")).Build();
+        _filePathPrompt = new PromptBuilder().WithPrompt("Свой путь: ")
+            .WithPlaceholder(".dub или .json").WithMaxLength(512).WithInputWidth(28).Build();
+        _queuePathPrompt = new PromptBuilder().WithPrompt("Свой путь .dub: ")
+            .WithPlaceholder("файл для очереди").WithMaxLength(512).WithInputWidth(28).Build();
         _guestClockCheckbox = new CheckboxBuilder().WithLabel("Гостевые часы").Checked(false).Build();
         _jitCheckbox = new CheckboxBuilder().WithLabel("JIT").Checked(false).Build();
         _statisticsCheckbox = new CheckboxBuilder().WithLabel("Статистика").Checked(false).Build();
@@ -628,10 +708,21 @@ public sealed partial class TuiScreen
         _jobMarkup = Markup("[dim](задание не выбрано)[/]");
         _peripheralMarkup = Markup("[dim](периферия: профиль не получен)[/]");
         _queueMarkup = Markup("[dim](очередь пуста)[/]");
+        _liveStatusMarkup = Hint("[dim]Проверка готовности ОС…[/]");
+        _liveJobsMarkup = Markup("");
         _sidebarParametersMarkup = Hint("[bold cyan]Параметры[/]", "[dim]ожидание сеанса[/]");
         _sidebarRegistersMarkup = Hint("[bold cyan]Регистры[/]", "[dim]нет снимка[/]");
         _profileEventsReady = true;
         ApplyProfileDefaults(_profiles.Get(SelectedProfileId()));
+    }
+
+    private static int PreferredExampleIndex(IReadOnlyList<ExampleEntry> entries, string preferredId)
+    {
+        for (int index = 0; index < entries.Count; index++)
+            if (string.Equals(entries[index].Id, preferredId, StringComparison.OrdinalIgnoreCase)) return index;
+        for (int index = 0; index < entries.Count; index++)
+            if (string.Equals(entries[index].Name, preferredId, StringComparison.OrdinalIgnoreCase)) return index;
+        return 0;
     }
 
     private void OnProfileChanged()
@@ -654,6 +745,8 @@ public sealed partial class TuiScreen
         _statisticsCheckbox.Checked = profile.Statistics;
         _autoRefreshCheckbox.Checked = profile.AutoRefresh;
         _decodeMemoryCheckbox.Checked = profile.DecodeMemory;
+        if (profile.DefaultExample is { Length: > 0 } defaultExample)
+            SelectByValue(_fileExampleDropdown, defaultExample);
     }
 
     private async Task ApplyOptionsOnUi(JobOptions? options)
@@ -667,6 +760,30 @@ public sealed partial class TuiScreen
         string path = _filePathPrompt.Input.Trim();
         string profileId = SelectedProfileId();
         Act(async () => await ApplyOptionsOnUi(await _client.UploadFileAsync(path, profileId)));
+    }
+
+    private void LoadSelectedExampleFile()
+    {
+        string id = SelectedValue(_fileExampleDropdown, "");
+        if (id.Length == 0)
+        {
+            _store.MarkError("Выберите пример в списке.");
+            return;
+        }
+        string profileId = SelectedProfileId();
+        Act(async () => await ApplyOptionsOnUi(await _client.LoadExampleAsync(id, profileId)));
+    }
+
+    private void QueueSelectedExample()
+    {
+        string id = SelectedValue(_queueExampleDropdown, "");
+        if (id.Length == 0)
+        {
+            _store.MarkError("Выберите .dub-пример для очереди ОС.");
+            return;
+        }
+        string profileId = SelectedProfileId();
+        Act(() => _client.QueueExampleAsync(id, profileId));
     }
 
     private void LoadDefaultProfile()

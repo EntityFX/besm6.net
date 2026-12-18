@@ -404,6 +404,46 @@ public static class TuiFormatting
                $"serial: {List(profile.SerialTerminals)} · плоттер: {plotters}";
     }
 
+    public static string FormatLiveStatus(TuiSnapshot snapshot, MachineProfile profile, string? liveProfileId)
+    {
+        if (!profile.LiveOs)
+            return "[dim]Профиль не поддерживает живую ОС. Выберите OS Dubna (планировщик или карты).[/]";
+        if (snapshot.State == "Failed")
+            return "[red]✖ ОС остановлена из-за ошибки[/] [dim]— перезапустите «▶ Запуск».[/]";
+        string label = Escape(profile.ShortLabel ?? profile.Label);
+        if (!string.Equals(liveProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
+            return $"[yellow]○ ОС не запущена[/] [dim]({label}) — нажмите «▶ Запуск» до планировщика.[/]";
+        string state = snapshot.State switch
+        {
+            "Running" => "выполняется",
+            "Completed" => "готова",
+            "Paused" => "пауза",
+            "Failed" => "ошибка",
+            "Halted" => "остановлена",
+            _ => snapshot.State,
+        };
+        return $"[green]● ОС работает[/] [dim]({Escape(state)}) — .dub-задания идут по одному без перезагрузки.[/]";
+    }
+
+    public static List<string> FormatLiveJobs(TuiSnapshot snapshot)
+    {
+        if (snapshot.NativeJobs.Length == 0) return [];
+        var lines = new List<string> { "[bold cyan]Задания работающей ОС[/]" };
+        foreach (NativeJobData job in snapshot.NativeJobs)
+        {
+            string name = Escape(string.IsNullOrWhiteSpace(job.Name) ? $"job-{job.Index + 1}" : job.Name);
+            string state = job.Failed ? "[red]ошибка[/]"
+                : job.Completed ? "[green]выполнено[/]"
+                : job.Started ? "[yellow]выполняется[/]"
+                : "[dim]в очереди[/]";
+            string error = job.Failed && job.ErrorMessage is { Length: > 0 } message
+                ? " [red]— " + Escape(message) + "[/]"
+                : "";
+            lines.Add($"  [{job.Index + 1}] {name} — {state}{error}");
+        }
+        return lines;
+    }
+
     public static string FormatJobHeader(TuiSnapshot snapshot)
     {
         string job = snapshot.Uploaded ? Escape(snapshot.JobName) : "не выбрано";

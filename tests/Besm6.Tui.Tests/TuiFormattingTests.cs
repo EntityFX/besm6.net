@@ -1,5 +1,6 @@
 using Besm6.Architecture.Machine;
 using Besm6.Runtime;
+using Besm6.Session.Hosting;
 using Besm6.Session.Protocol;
 using Besm6.Tui;
 
@@ -145,6 +146,44 @@ public sealed class TuiFormattingTests
         StringAssert.Contains(text, "●");
         StringAssert.Contains(text, "○");
         StringAssert.Contains(text, "М17 control flags");
+    }
+
+    [TestMethod]
+    public void FormatLiveStatus_ShowsPlatformReadiness()
+    {
+        MachineProfileCatalog catalog = MachineProfileCatalog.Load();
+        TuiSnapshot snapshot = new TuiSessionStore().Capture() with { State = "Completed" };
+        string notLive = TuiFormatting.FormatLiveStatus(snapshot, catalog.Get("dubna"), null);
+        StringAssert.Contains(notLive, "не поддерживает");
+        string notStarted = TuiFormatting.FormatLiveStatus(snapshot, catalog.Get("os-dubna"), null);
+        StringAssert.Contains(notStarted, "ОС не запущена");
+        string ready = TuiFormatting.FormatLiveStatus(snapshot, catalog.Get("os-dubna"), "os-dubna");
+        StringAssert.Contains(ready, "ОС работает");
+        StringAssert.Contains(ready, "готова");
+        string failed = TuiFormatting.FormatLiveStatus(snapshot with { State = "Failed" }, catalog.Get("os-dubna"), "os-dubna");
+        StringAssert.Contains(failed, "остановлена из-за ошибки");
+    }
+
+    [TestMethod]
+    public void FormatLiveJobs_ShowsQueueStates()
+    {
+        var store = new TuiSessionStore();
+        store.Apply(new WorkerEvent("nativeOsJobs", new NativeJobData[]
+        {
+            new(0, "card", "first.dub", true, true, false, 10, 20, null),
+            new(1, "card", "second.dub", true, false, false, 20, 20, null),
+            new(2, "card", "third.dub", false, false, false, 0, 0, null),
+            new(3, "card", "broken.dub", true, false, true, 30, 31, "timeout"),
+        }));
+        string text = string.Join('\n', TuiFormatting.FormatLiveJobs(store.Capture()));
+        StringAssert.Contains(text, "first.dub");
+        StringAssert.Contains(text, "выполнено");
+        StringAssert.Contains(text, "second.dub");
+        StringAssert.Contains(text, "выполняется");
+        StringAssert.Contains(text, "third.dub");
+        StringAssert.Contains(text, "в очереди");
+        StringAssert.Contains(text, "broken.dub");
+        StringAssert.Contains(text, "timeout");
     }
 
     [TestMethod]

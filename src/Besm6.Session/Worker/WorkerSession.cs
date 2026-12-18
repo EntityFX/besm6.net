@@ -178,6 +178,7 @@ public sealed partial class WorkerSession : IDisposable
         _runCancellation = null;
         _standalone = false; _machineCommand = null; _standaloneStatistics = null;
         _nativeOsBoot = null;
+        await SendAsync("nativeOsJobs", Array.Empty<NativeJobData>());
         _standaloneConfiguration = null;
         _standaloneMounts = [];
         ClearInput();
@@ -417,6 +418,7 @@ public sealed partial class WorkerSession : IDisposable
         _terminal = true;
         Interlocked.Exchange(ref _snapshotRequested, 0);
         await SendSnapshotAsync();
+        await SendNativeOsJobsAsync();
         if (_standalone && _machineCommand!.Statistics) await SendAsync("statistics", _standaloneStatistics);
         else if (_loader?.CollectStatistics == true)
             await SendAsync("statistics", _standaloneStatistics ?? _loader.Statistics);

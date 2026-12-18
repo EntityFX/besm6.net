@@ -1,4 +1,5 @@
 using Besm6.Runtime.Configuration;
+using Besm6.Runtime.Devices;
 using Besm6.Session.Hosting;
 using Besm6.Tui;
 
@@ -48,20 +49,41 @@ public sealed class TuiSessionClientTests
     {
         var store = new TuiSessionStore();
         await using var client = new TuiSessionClient(new Config(), store, MachineProfileCatalog.Load());
-        string jobPath = Path.Combine(Path.GetTempPath(), "opencode-tui-queue-" + Guid.NewGuid().ToString("N") + ".dub");
-        try
+        string jobPath = Path.Combine(client.SessionDirectory, "queue-task.dub");
+        await File.WriteAllTextAsync(jobPath, TinyJob);
+        await client.QueueJobAsync(jobPath, "os-dubna-card");
+        Assert.AreEqual(1, store.Capture().Queue.Length);
+        string machine = await File.ReadAllTextAsync(Path.Combine(client.SessionDirectory, "machine.json"));
+        StringAssert.Contains(machine, "\"jobs\"");
+        StringAssert.Contains(machine, "queue-task.dub");
+    }
+
+    [TestMethod]
+    public async Task QueueExample_AddsBundledDubTaskToNativeOsConfiguration()
+    {
+        var store = new TuiSessionStore();
+        await using var client = new TuiSessionClient(new Config(), store, MachineProfileCatalog.Load());
+        await client.QueueExampleAsync("fortran.dub", "os-dubna-card");
+        Assert.AreEqual(1, store.Capture().Queue.Length);
+        string machine = await File.ReadAllTextAsync(Path.Combine(client.SessionDirectory, "machine.json"));
+        StringAssert.Contains(machine, "\"jobs\"");
+        StringAssert.Contains(machine, "fortran.dub");
+    }
+
+    [TestMethod]
+    public void BundledDubExamples_FitNativeOsPunchCards()
+    {
+        var catalog = new ExampleCatalog();
+        int checkedCount = 0;
+        foreach (ExampleEntry entry in catalog.Entries)
         {
-            await File.WriteAllTextAsync(jobPath, TinyJob);
-            await client.QueueJobAsync(jobPath, "os-dubna-card");
-            Assert.AreEqual(1, store.Capture().Queue.Length);
-            string machine = await File.ReadAllTextAsync(Path.Combine(client.SessionDirectory, "machine.json"));
-            StringAssert.Contains(machine, "\"jobs\"");
-            StringAssert.Contains(machine, "opencode-tui-queue-");
+            if (!entry.Id.EndsWith(".dub", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!catalog.TryGetPath(entry.Id, out string path)) continue;
+            string? error = NativeCardDeckText.ValidateDeck(File.ReadAllText(path));
+            Assert.IsNull(error, $"{entry.Id}: {error}");
+            checkedCount++;
         }
-        finally
-        {
-            if (File.Exists(jobPath)) File.Delete(jobPath);
-        }
+        Assert.IsTrue(checkedCount > 0);
     }
 
     [TestMethod]

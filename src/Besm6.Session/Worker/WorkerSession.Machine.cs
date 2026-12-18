@@ -93,6 +93,7 @@ public sealed partial class WorkerSession
                 nativeOs: true, dispak: _nativeOsBoot.IsDispak));
             _nativeOsBoot.Prepare();
             _standaloneMounts = BuildStandaloneStorage().Mounts;
+            await SendNativeOsJobsAsync();
             await SendStateAsync("Running");
             StartExecution();
             return;
@@ -146,6 +147,15 @@ public sealed partial class WorkerSession
         return false;
     }
 
+    private Task SendNativeOsJobsAsync()
+    {
+        if (_nativeOsBoot is null) return Task.CompletedTask;
+        NativeJobData[] jobs = _nativeOsBoot.Jobs.Select(job => new NativeJobData(
+            job.Index, job.Kind, job.Name, job.Started, job.Completed, job.Failed,
+            job.StartInstruction, job.EndInstruction, job.ErrorMessage)).ToArray();
+        return SendAsync("nativeOsJobs", jobs);
+    }
+
     private async Task SubmitNativeOsJobAsync(WorkerCommand command)
     {
         var session = _nativeOsBoot ?? throw new InvalidOperationException(
@@ -164,7 +174,11 @@ public sealed partial class WorkerSession
         if (string.IsNullOrWhiteSpace(text))
             throw new InvalidDataException("The .dub task is empty.");
         string name = string.IsNullOrWhiteSpace(command.Text) ? Path.GetFileName(fullPath) : command.Text!;
+        string? deckError = Besm6.Runtime.Devices.NativeCardDeckText.ValidateDeck(text);
+        if (deckError is not null)
+            throw new InvalidDataException("The .dub deck cannot be punched for OS Dubna: " + deckError);
         session.EnqueueJob(new NativeOsJobInput("card", text, 0, name));
+        await SendNativeOsJobsAsync();
         if (_runTask is { IsCompleted: false } && !_terminal)
             return;
         if (_runTask is not null)
@@ -183,10 +197,17 @@ public sealed partial class WorkerSession
     {
         var session = _nativeOsBoot!;
         var token = _runCancellation!.Token;
+        long sentJobsRevision = session.JobsRevision;
         var result = session.RunOperator(_machineCommand!.InstructionLimit, progress =>
         {
             Interlocked.Exchange(ref _instructions, progress.Instructions);
             ExecutionBoundary(token);
+            long revision = session.JobsRevision;
+            if (revision != sentJobsRevision)
+            {
+                sentJobsRevision = revision;
+                SendNativeOsJobsAsync().GetAwaiter().GetResult();
+            }
         });
         if (result.ErrorMessage is not null || session.Phase == NativeOsBootPhase.Failed)
             return result;

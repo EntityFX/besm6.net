@@ -82,6 +82,7 @@ public sealed partial class SupervisorIoController
     private static ushort[] BuildCard(string line)
     {
         var text = line.Length > 120 ? line[..120] : line;
+        text = NativeCardDeckText.NormalizeLine(text);
         // reference unicode_to_gost maps ASCII ' to GOST 033 (right single quote).
         text = text.Replace('\'', '\u2019');
         var card = PunchCardCodec.Encode(text, PunchCardEncoding.Upp);
