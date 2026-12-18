@@ -119,6 +119,7 @@ public sealed partial class TuiScreen
         _cardReaderMarkup = Markup("[dim](считыватель карт не активен)[/]");
         _plotterMarkup = Markup("[dim](данных плоттера нет)[/]");
         _terminalInputPrompt = new PromptBuilder().WithPrompt("Строка ввода: ").WithMaxLength(4096).WithInputWidth(40)
+            .UnfocusOnEnter(false)
             .OnEntered(new EventHandler<string>((_, _) => SendTerminalInput())).Build();
         _terminalTargetPrompt = new PromptBuilder().WithPrompt("Цель ввода: ").WithInput("terminal").WithMaxLength(64).WithInputWidth(12)
             .WithPlaceholder("terminal / console:0 / serial:1 / teletype").Build();
