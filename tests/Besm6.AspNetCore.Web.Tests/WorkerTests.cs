@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
@@ -649,5 +650,77 @@ public sealed class WorkerTests
         Assert.IsTrue(File.Exists(Path.Combine(f.DirectoryPath, "job.dub")));
         await f.SendAsync("start", "debug");
         await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Paused");
+    }
+
+    [TestMethod]
+    public async Task HostedProfileAdvertisesLoaderPeripherals()
+    {
+        await using var f = new Fixture();
+        await f.StartAsync(TwoInstructions);
+        await f.SendAsync("start");
+        var profile = Fixture.Data(await f.UntilAsync("peripherals"));
+        Assert.AreEqual("dubna", profile.GetProperty("profile").GetString());
+        var printers = profile.GetProperty("printers").EnumerateArray().ToArray();
+        Assert.AreEqual(1, printers.Length);
+        Assert.AreEqual("adpu", printers[0].GetProperty("kind").GetString());
+        Assert.AreEqual(0, printers[0].GetProperty("unit").GetInt32());
+        Assert.AreEqual("print", printers[0].GetProperty("channel").GetString());
+        CollectionAssert.AreEqual(new[] { 0 }, profile.GetProperty("cardPunches").EnumerateArray().Select(x => x.GetInt32()).ToArray());
+        CollectionAssert.AreEqual(new[] { "watanabe", "calcomp", "tektronix" },
+            profile.GetProperty("plotterTypes").EnumerateArray().Select(x => x.GetString()).ToArray());
+        Assert.IsTrue(profile.GetProperty("hostedTerminal").GetBoolean());
+        Assert.IsTrue(profile.GetProperty("teletype").GetBoolean());
+        Assert.IsTrue(profile.GetProperty("hostedStorage").GetBoolean());
+        Assert.IsFalse(profile.GetProperty("standaloneStorage").GetBoolean());
+        await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Paused");
+        await f.SendAsync("stop");
+        await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Halted");
+    }
+
+    [TestMethod]
+    public async Task StandaloneProfileAdvertisesConfiguredPeripheralsAndReadsMountedDisk()
+    {
+        const int zoneWords = Besm6.Runtime.SupervisorIoController.ZoneWords;
+        await using var f = new Fixture();
+        Directory.CreateDirectory(f.DirectoryPath);
+        string mediaName = "media-" + Guid.NewGuid().ToString("N") + ".bin";
+        byte[] bytes = new byte[zoneWords * 8];
+        for (int index = 0; index < zoneWords; index++)
+            BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(index * 8, 8),
+                (2UL << 48) | (index == 0 ? 0x123456789ABCUL : 0UL));
+        await File.WriteAllBytesAsync(Path.Combine(f.DirectoryPath, mediaName), bytes);
+        string machine = "{\"executionModel\":\"functional\",\"memoryConfiguration\":\"classical32k\"," +
+            "\"entryAddress\":8,\"controlFlags\":1027,\"instructionLimit\":10,\"memoryWords\":[]," +
+            "\"devices\":{\"printers\":[0],\"esPrinters\":[1],\"cardPunches\":[0],\"paperTapePunches\":[1]," +
+            "\"plotter\":true,\"serialTerminals\":[1,2],\"consoles\":[0,1]," +
+            "\"scratchDrums\":[0],\"scratchDisks\":[{\"unit\":2,\"volume\":2052}]," +
+            "\"media\":[{\"role\":\"disk0\",\"kind\":\"disk\",\"unit\":0,\"volumeId\":0," +
+            "\"file\":\"" + mediaName + "\",\"sha256\":\"\",\"readOnly\":true,\"allowUnwritten\":true}]}}";
+        await f.StartAsync(machine);
+        await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
+            "debug", "max", 10, MachineModel: "supervisor-functional"));
+        var profile = Fixture.Data(await f.UntilAsync("peripherals"));
+        var printers = profile.GetProperty("printers").EnumerateArray().ToArray();
+        Assert.IsTrue(printers.Any(p => p.GetProperty("kind").GetString() == "adpu" && p.GetProperty("unit").GetInt32() == 0
+            && p.GetProperty("channel").GetString() == "print"));
+        Assert.IsTrue(printers.Any(p => p.GetProperty("kind").GetString() == "es" && p.GetProperty("unit").GetInt32() == 1
+            && p.GetProperty("channel").GetString() == "esprint:1"));
+        CollectionAssert.AreEqual(new[] { 0 }, profile.GetProperty("cardPunches").EnumerateArray().Select(x => x.GetInt32()).ToArray());
+        CollectionAssert.AreEqual(new[] { 1 }, profile.GetProperty("paperTapePunches").EnumerateArray().Select(x => x.GetInt32()).ToArray());
+        CollectionAssert.AreEqual(new[] { "clc" }, profile.GetProperty("plotterTypes").EnumerateArray().Select(x => x.GetString()).ToArray());
+        CollectionAssert.AreEqual(new[] { 0, 1 }, profile.GetProperty("consoles").EnumerateArray().Select(x => x.GetInt32()).ToArray());
+        CollectionAssert.AreEqual(new[] { 1, 2 }, profile.GetProperty("serialTerminals").EnumerateArray().Select(x => x.GetInt32()).ToArray());
+        Assert.IsFalse(profile.GetProperty("hostedTerminal").GetBoolean());
+        Assert.IsTrue(profile.GetProperty("standaloneStorage").GetBoolean());
+        var storage = Fixture.Data(await f.UntilAsync("storage"));
+        var mounts = storage.GetProperty("mounts").EnumerateArray().Select(m => (m.GetProperty("kind").GetString(), m.GetProperty("unit").GetString())).ToArray();
+        CollectionAssert.Contains(mounts, ("Disk", "0"));
+        CollectionAssert.Contains(mounts, ("Disk", "2"));
+        CollectionAssert.Contains(mounts, ("Drum", "0"));
+        await f.Host.SendAsync(new WorkerCommand("readMedia", MediaId: "mounted:Disk:0", MediaOffset: 0, MediaCount: 1));
+        var view = Fixture.Data(await f.UntilAsync("mediaView"));
+        Assert.AreEqual("123456789ABC", view.GetProperty("words")[0].GetProperty("hex").GetString());
+        await f.SendAsync("stop");
+        await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Halted");
     }
 }

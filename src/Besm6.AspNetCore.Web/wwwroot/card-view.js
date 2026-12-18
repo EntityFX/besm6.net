@@ -28,7 +28,7 @@
       document.getElementById('punchFormat').addEventListener('change', () => this.render());
       document.getElementById('punchTab').addEventListener('shown.bs.tab', () => this.render());
     }
-    append(data) { this.cards.push(data.rows); if (!this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.render(); }); }
+    append(data) { this.cards.push({ rows: data.rows, unit: data.unit ?? 0 }); if (!this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.render(); }); }
     appendText(text) { this.braille += text; if (document.getElementById('punchFormat').value === 'braille') document.getElementById('punchOutput').append(document.createTextNode(text)); }
     clear() { this.cards = []; this.braille = ''; this.render(); }
     render() {
@@ -38,11 +38,12 @@
       Besm6I18n.text(document.getElementById('punchCount'), `${this.cards.length} cards`);
       if (format === 'braille') { text.textContent = this.braille; return; }
       if (format === 'card') {
-        visual.replaceChildren(...this.cards.map((rows, index) => create(rows.join('').split('').map(c => c === '1'), `БЭСМ-6 · ${index + 1}`)));
+        visual.replaceChildren(...this.cards.map((card, index) => create(card.rows.join('').split('').map(c => c === '1'),
+          card.unit === 0 ? `БЭСМ-6 · ${index + 1}` : `БЭСМ-6 · ${index + 1} · УСТ ${card.unit}`)));
       } else {
         const labels = [12, 11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-        text.textContent = this.cards.map((rows, index) => `${Besm6I18n.t('Card {number}', { number: index + 1 })}\n    ${Array.from({ length: 80 }, (_, i) => (i + 1) % 10).join('')}\n`
-          + rows.map((row, i) => `${String(labels[i]).padStart(2, ' ')} |${row.replace(/1/g, format === 'ascii' ? 'O' : '□').replace(/0/g, '.')}|`).join('\n')).join('\n\n');
+        text.textContent = this.cards.map((card, index) => `${Besm6I18n.t('Card {number}', { number: index + 1 })}\n    ${Array.from({ length: 80 }, (_, i) => (i + 1) % 10).join('')}\n`
+          + card.rows.map((row, i) => `${String(labels[i]).padStart(2, ' ')} |${row.replace(/1/g, format === 'ascii' ? 'O' : '□').replace(/0/g, '.')}|`).join('\n')).join('\n\n');
       }
     }
   };

@@ -123,6 +123,7 @@ public sealed class NativeOsBootSession
     private readonly uint _fallbackEntry;
     private readonly List<NativeOsBootStep> _completedSteps = new();
     private readonly IReadOnlyList<(int Reader, string Text)> _paperTapes;
+    private readonly MachineDeviceConfiguration? _deviceConfiguration;
     private readonly StringBuilder _consoleBuilder = new();
     private readonly StringBuilder _dispakConsoleBuilder = new();
     private int _decodedConsoleBytes;
@@ -165,11 +166,13 @@ public sealed class NativeOsBootSession
         string? readyMarker = null, uint fallbackEntry = 8,
         HardwareClockBasis clockBasis = HardwareClockBasis.Book110,
         NativeOsDeviceTimingPreset deviceTimingPreset = NativeOsDeviceTimingPreset.Transcript,
-        IReadOnlyList<(int Reader, string Text)>? paperTapes = null)
+        IReadOnlyList<(int Reader, string Text)>? paperTapes = null,
+        MachineDeviceConfiguration? deviceConfiguration = null)
     {
         Boot = boot ?? throw new ArgumentNullException(nameof(boot));
         Machine = boot.Machine;
         _options = options ?? new NativeOsBootOptions();
+        _deviceConfiguration = deviceConfiguration;
         ClockBasis = clockBasis;
         DeviceTimingPreset = deviceTimingPreset;
         if (_options.PrinterUnits is < 0 or > 2)
@@ -367,7 +370,8 @@ public sealed class NativeOsBootSession
         NativeOsBootSession session;
         if (!dispak)
             session = new NativeOsBootSession(boot, options, card, clockBasis: clockBasis,
-                deviceTimingPreset: devicePreset, paperTapes: paperTapes);
+                deviceTimingPreset: devicePreset, paperTapes: paperTapes,
+                deviceConfiguration: configuration.Devices);
         else
         {
             if (configuration.BootImage is null)
@@ -377,7 +381,7 @@ public sealed class NativeOsBootSession
             string bootText = System.Text.Encoding.UTF8.GetString(ReadBootImage(configuration));
             session = new NativeOsBootSession(boot, options, false, true, bootText,
                 configuration.ReadyMarker, configuration.EntryAddress, clockBasis, devicePreset,
-                paperTapes);
+                paperTapes, configuration.Devices);
         }
         session.SetJobs(seeds);
         return session;
@@ -502,6 +506,8 @@ public sealed class NativeOsBootSession
             Machine.SupervisorIo.PrinterSlowStartTicks = 100_000;
             Machine.SupervisorIo.PrinterFastStartTicks = 1_000;
         }
+        _deviceConfiguration?.ConfigurePeripherals(Machine.SupervisorIo!, Machine.ExecutionModel,
+            includeClocks: false);
         _completedSteps.Add(new("dispatcher", true, false, 0, Machine.Cpu.K, null));
         if (_jobStates.Count > 0) EnsureJobAttached(_jobStates[0]);
 
@@ -601,6 +607,8 @@ public sealed class NativeOsBootSession
             Machine.SupervisorIo.PrinterSlowStartTicks = 100_000;
             Machine.SupervisorIo.PrinterFastStartTicks = 1_000;
         }
+        _deviceConfiguration?.ConfigurePeripherals(Machine.SupervisorIo!, Machine.ExecutionModel,
+            includeClocks: false);
 
         _prepared = true;
         Phase = NativeOsBootPhase.Operator;

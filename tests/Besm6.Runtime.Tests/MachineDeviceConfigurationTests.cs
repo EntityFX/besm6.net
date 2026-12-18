@@ -76,6 +76,9 @@ public sealed class MachineDeviceConfigurationTests
         {
             new() { ScratchDrums = new() { 0, 0 } }, new() { Printers = new() { 2 } },
             new() { EsPrinters = new() { 2 } }, new() { EsPrinters = new() { 0, 0 } },
+            new() { CardPunches = new() { 2 } }, new() { CardPunches = new() { 0, 0 } },
+            new() { PaperTapePunches = new() { 2 } }, new() { PaperTapePunches = new() { 1, 1 } },
+            new() { Consoles = new() { 2 } }, new() { Consoles = new() { 0, 0 } },
             new() { ConsoleTerminal = "bogus" },
             new() { SerialTerminals = new() { 0 } }, new() { ScratchDisks = new() { new() { Unit = 16 } } },
             new() { ScratchDisks = new() { new() { Unit = 0 }, new() { Unit = 0 } } },
@@ -141,6 +144,50 @@ public sealed class MachineDeviceConfigurationTests
         var machine = Job(false).CreateMachine(); admit(machine.SupervisorIo!);
         machine.Scheduler.AdvanceTo(10);
         Assert.AreNotEqual(0UL, machine.SupervisorIo!.ExternalInterrupts & SupervisorIoController.TimerInterrupt);
+    }
+
+    [TestMethod]
+    public void PeripheralSelectionsAttachPunchesPlotterAndConsoles()
+    {
+        var job = Job(false);
+        job.Devices = new()
+        {
+            Printers = new() { 0 }, EsPrinters = new() { 1 },
+            CardPunches = new() { 0 }, PaperTapePunches = new() { 1 },
+            Plotter = true, Consoles = new() { 0, 1 }, SerialTerminals = new() { 1, 2 }
+        };
+        var io = job.CreateMachine().SupervisorIo!;
+        Assert.IsTrue(io.PlotterAttached);
+        Assert.AreEqual(0UL, io.ReadDevice(2155).Value); // attached plotter clears E20
+        ulong ready = io.ReadDevice(2114).Value;
+        Assert.AreNotEqual(0UL, ready & (1UL << 15)); // PI1_READY
+        Assert.AreNotEqual(0UL, ready & (1UL << 10)); // PL2_READY
+        Assert.AreNotEqual(0x200UL, io.ReadDevice(2105).Value); // ES printer 1 attached
+        io.ReceiveConsole(0, (byte)'A');
+        io.ReceiveConsole(1, (byte)'B');
+        io.ReceiveSerial(2, new byte[] { 65 });
+        Assert.ThrowsExactly<InvalidOperationException>(() => io.ReceiveSerial(3, new byte[] { 65 }));
+    }
+
+    [TestMethod]
+    public void ConfigurePeripheralsAppliesOptionsWithoutAttachingMediaOrClocks()
+    {
+        var io = Job(false).CreateMachine().SupervisorIo!;
+        var devices = new MachineDeviceConfiguration
+        {
+            CardPunches = new() { 1 }, PaperTapePunches = new() { 0 }, Plotter = true,
+            Consoles = new() { 1 }, SerialTerminals = new() { 3 },
+            StartTimer = true, TimerPeriodTicks = 10
+        };
+        devices.ConfigurePeripherals(io, MachineExecutionModel.Functional, includeClocks: false);
+        Assert.IsTrue(io.PlotterAttached);
+        ulong ready = io.ReadDevice(2114).Value;
+        Assert.AreNotEqual(0UL, ready & (1UL << 13)); // PI2_READY
+        Assert.AreNotEqual(0UL, ready & (1UL << 11)); // PL1_READY
+        io.ReceiveConsole(1, (byte)'A');
+        io.ReceiveSerial(3, new byte[] { 65 });
+        Assert.ThrowsExactly<InvalidOperationException>(() => io.ReceiveConsole(0, (byte)'A'));
+        Assert.ThrowsExactly<InvalidOperationException>(() => io.ReceiveSerial(4, new byte[] { 65 }));
     }
 
     private static MachineJobConfiguration Job(bool hardware) => new()

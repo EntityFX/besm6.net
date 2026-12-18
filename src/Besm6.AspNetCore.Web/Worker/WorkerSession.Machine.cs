@@ -12,11 +12,11 @@ public sealed partial class WorkerSession
 {
     private bool _standalone;
     private bool _hardwareDub;
+    private bool _hostedDubDevices = true;
     private NativeOsBootSession? _nativeOsBoot;
     private WorkerCommand? _machineCommand;
     private ExecutionStatistics? _standaloneStatistics;
     private bool _decodeMemory = true;
-    private int _nativePrinterPrinted;
 
     private (MachineCore Machine, DubnaLoader Loader) CreateHardwareSupervisorSession(
         WorkerCommand command, ExecutionSpeed speed, bool hostedServices = false)
@@ -69,8 +69,9 @@ public sealed partial class WorkerSession
                     throw new InvalidDataException("Native OS boot media must be uploaded session media-<id>.bin files or images from the configured OS media directory.");
         }
         _standalone = true; _machineCommand = command; _standaloneStatistics = null; _loader = null;
+        _standaloneConfiguration = configuration;
+        _standaloneMounts = [];
         _nativeOsBoot = null;
-        _nativePrinterPrinted = 0;
         if (osBoot)
         {
             ExecutionSpeedNames.TryParse(command.Speed ?? configuration.Speed, out var speed);
@@ -88,8 +89,10 @@ public sealed partial class WorkerSession
             _machine = _nativeOsBoot.Machine;
             AttachJitHook(command);
             AttachDeviceSinks();
-            AttachOsBootSinks();
+            await SendPeripheralProfileAsync(CreateStandaloneProfile(command.MachineModel, configuration,
+                nativeOs: true, dispak: _nativeOsBoot.IsDispak));
             _nativeOsBoot.Prepare();
+            _standaloneMounts = BuildStandaloneStorage().Mounts;
             await SendStateAsync("Running");
             StartExecution();
             return;
@@ -97,8 +100,9 @@ public sealed partial class WorkerSession
         _machine = configuration.CreateMachine(command.MachineModel is "supervisor-hardware" or "native" ? MachineExecutionModel.Hardware : MachineExecutionModel.Functional);
         AttachJitHook(command);
         AttachDeviceSinks();
-        _machine.SupervisorIo!.ConsoleOutput += (_, value) => _output.Append("terminal", ((char)value).ToString());
-        _machine.SupervisorIo.SerialOutput += (_, value) => _output.Append("terminal", ((char)value).ToString());
+        _standaloneMounts = BuildStandaloneStorage().Mounts;
+        await SendPeripheralProfileAsync(CreateStandaloneProfile(command.MachineModel, configuration,
+            nativeOs: false, dispak: false));
         if (_debug) { _resume.Reset(); await SendSnapshotAsync(); await SendStateAsync("Paused"); }
         else { await SendStateAsync("Running"); StartExecution(); }
     }
@@ -142,20 +146,6 @@ public sealed partial class WorkerSession
         return false;
     }
 
-    private void AttachOsBootSinks()
-    {
-        _machine!.SupervisorIo!.ConsoleOutput += (channel, value) =>
-        {
-            if (channel == 0)
-                _output.Append("terminal", CosyCodec.Koi7ToUnicode((byte)(value & 0x7F)).ToString());
-        };
-        _machine.SupervisorIo.SerialOutput += (unit, value) =>
-        {
-            if (unit == 1)
-                _output.Append("terminal", CosyCodec.Koi7ToUnicode((byte)(value & 0x7F)).ToString());
-        };
-    }
-
     private async Task SubmitNativeOsJobAsync(WorkerCommand command)
     {
         var session = _nativeOsBoot ?? throw new InvalidOperationException(
@@ -193,19 +183,11 @@ public sealed partial class WorkerSession
     {
         var session = _nativeOsBoot!;
         var token = _runCancellation!.Token;
-        void FlushPrinter()
-        {
-            while (_nativePrinterPrinted < session.PrinterLines.Count)
-                _output.Append("print", session.PrinterLines[_nativePrinterPrinted++]);
-        }
-        FlushPrinter();
         var result = session.RunOperator(_machineCommand!.InstructionLimit, progress =>
         {
             Interlocked.Exchange(ref _instructions, progress.Instructions);
-            FlushPrinter();
             ExecutionBoundary(token);
         });
-        FlushPrinter();
         if (result.ErrorMessage is not null || session.Phase == NativeOsBootPhase.Failed)
             return result;
         if (session.RunDispakJob && session.PlannerReached && !session.DispakJobCompleted)

@@ -1,7 +1,7 @@
 (() => {
 const t = Besm6I18n.t, ui = (id, value) => Besm6I18n.text(document.getElementById(id), value);
 window.Besm6Media = class {
-  entries = []; mounts = []; view = null; ready = false; state = 'Idle'; radix = 8; uploading = false;
+  entries = []; mounts = []; view = null; ready = false; state = 'Idle'; radix = 8; uploading = false; canMount = true;
   constructor(send, upload, report) {
     this.send = send; this.report = report; const $ = id => document.getElementById(id);
     $('mediaSource').addEventListener('change', () => {
@@ -49,13 +49,21 @@ window.Besm6Media = class {
   }
   uploaded(entry) { this.entries.push(entry); this.options(entry.id); document.getElementById('mediaVolume').value = entry.volume; }
   storage(data) { this.mounts = data.mounts; this.options(); }
+  setProfile(profile) {
+    this.canMount = profile?.hostedStorage ?? true;
+    this.updateState(this.ready, this.state);
+  }
   updateState(ready, state) {
     this.ready = ready; this.state = state;
     const safe = ready && ['Idle', 'Paused', 'Completed', 'Halted', 'Failed'].includes(state), selected = !!document.getElementById('mediaSource').value;
-    for (const id of ['mediaRead', 'mediaLoad', 'mediaMount']) document.getElementById(id).disabled = !safe || !selected || this.uploading;
-    document.getElementById('mediaUnmount').disabled = !safe || this.uploading;
-    document.getElementById('mediaFile').disabled = !ready || this.uploading;
-    document.getElementById('mediaHelp').textContent = safe ? 'Чтение и монтирование доступны. Образ: 6 байт big-endian на слово, 1024 слова в зоне.' : 'Для чтения и монтирования поставьте машину на паузу или остановите её.';
+    for (const id of ['mediaRead', 'mediaLoad']) document.getElementById(id).disabled = !safe || !selected || this.uploading;
+    document.getElementById('mediaMount').disabled = !safe || !selected || this.uploading || !this.canMount;
+    document.getElementById('mediaUnmount').disabled = !safe || this.uploading || !this.canMount;
+    document.getElementById('mediaFile').disabled = !ready || this.uploading || !this.canMount;
+    const help = !safe ? 'Для чтения и монтирования поставьте машину на паузу или остановите её.'
+      : !this.canMount ? 'Reading configured media is available; mounting is defined by machine.json.'
+      : 'Чтение и монтирование доступны. Образ: 6 байт big-endian на слово, 1024 слова в зоне.';
+    Besm6I18n.text(document.getElementById('mediaHelp'), help);
   }
   setBase(radix) {
     for (const id of ['mediaUnit', 'mediaOffset', 'mediaAddress']) {

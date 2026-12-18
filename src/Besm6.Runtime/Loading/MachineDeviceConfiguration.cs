@@ -26,6 +26,14 @@ public sealed class MachineDeviceConfiguration
     /// units not listed here stay regular. Empty by default.
     /// </summary>
     public List<int> EsPrinters { get; set; } = new();
+    /// <summary>PI card-punch units 0..1 (033 0100/0101). Empty by default.</summary>
+    public List<int> CardPunches { get; set; } = new();
+    /// <summary>PL80 paper-tape punch units 0..1 (033 0170/0171). Empty by default.</summary>
+    public List<int> PaperTapePunches { get; set; } = new();
+    /// <summary>Parallel console channels 0..1 (033 0124/0125) to connect. Empty by default.</summary>
+    public List<int> Consoles { get; set; } = new();
+    /// <summary>Attach the single CalComp CLC plotter (002 035 / 033 0152).</summary>
+    public bool Plotter { get; set; }
     /// <summary>
     /// Parallel operator-console terminal: "vidi" (Videoton-340, the state that
     /// reference <c>attach ttyN console</c> selects, and the reference card-run.ini
@@ -47,7 +55,8 @@ public sealed class MachineDeviceConfiguration
         ArgumentNullException.ThrowIfNull(ScratchDrums); ArgumentNullException.ThrowIfNull(SerialTerminals);
         ArgumentNullException.ThrowIfNull(Printers); ArgumentNullException.ThrowIfNull(PaperTapes);
         ArgumentNullException.ThrowIfNull(Media);
-        ArgumentNullException.ThrowIfNull(EsPrinters);
+        ArgumentNullException.ThrowIfNull(EsPrinters); ArgumentNullException.ThrowIfNull(CardPunches);
+        ArgumentNullException.ThrowIfNull(PaperTapePunches); ArgumentNullException.ThrowIfNull(Consoles);
         // A job may define both calendars for CLI owner selection. Hardware uses
         // only timing.devices nanoseconds; these independent tick rates are dormant.
         if (model == MachineExecutionModel.Functional &&
@@ -68,13 +77,9 @@ public sealed class MachineDeviceConfiguration
             if (disk is null || disk.Unit is < 0 or > 15 || !units.Add(disk.Unit) || disk.Volume is < 2048 or > 4095)
                 throw new ArgumentException("Scratch disk unit/volume is invalid or duplicated.");
         ValidateUnits(ScratchDrums, 0, 1); ValidateUnits(SerialTerminals, 1, 24); ValidateUnits(Printers, 0, 1);
-        ValidateUnits(EsPrinters, 0, 1);
-        ConsoleTerminalMode consoleTerminal = (ConsoleTerminal ?? "").Trim().ToLowerInvariant() switch
-        {
-            "vidi" or "vt" or "videoton" or "videoton-340" => ConsoleTerminalMode.Vidi,
-            "consul" or "consul-254" => ConsoleTerminalMode.Consul,
-            _ => throw new ArgumentException("consoleTerminal must be 'vidi' or 'consul'.")
-        };
+        ValidateUnits(EsPrinters, 0, 1); ValidateUnits(CardPunches, 0, 1); ValidateUnits(PaperTapePunches, 0, 1);
+        ValidateUnits(Consoles, 0, 1);
+        var peripherals = CreatePeripheralPlan();
         var readers = new HashSet<int>();
         var tapes = new List<(int Reader, string Text)>();
         foreach (var tape in PaperTapes)
@@ -87,33 +92,90 @@ public sealed class MachineDeviceConfiguration
         var media = ResolveMedia(directory);
         // Capture startup values so mutation of the DTO cannot change an admitted plan.
         var scratch = ScratchDisks.Select(disk => (disk.Unit, disk.Volume)).ToArray();
-        var drums = ScratchDrums.ToArray(); var terminals = SerialTerminals.ToArray(); var printers = Printers.ToArray();
-        var esPrinters = EsPrinters.ToArray();
-        bool authbs = ConsoleAuthenticBackspace;
-        bool timer = StartTimer, slow = IncludeSlowClock, serial = StartSerialClock;
-        ulong timerPeriod = TimerPeriodTicks, serialPeriod = SerialPeriodTicks;
+        var drums = ScratchDrums.ToArray();
         return io =>
         {
             foreach (var disk in disks) io.AttachDiskImage(disk.Unit, disk.Bytes, disk.ReadOnly);
             foreach (var disk in scratch) io.CreateScratchDisk(disk.Unit, disk.Volume);
             foreach (int drum in drums) io.CreateScratchDrum(drum);
             AttachResolved(io, media);
-            foreach (int terminal in terminals) io.ConfigureSerialTerminal(terminal);
-            io.ConfigureConsoleTerminal(0, consoleTerminal, authbs);
-            foreach (int printer in printers) io.ConfigurePrinter(printer);
-            foreach (int printer in esPrinters) io.ConfigurePrinter(printer, es: true);
             foreach (var tape in tapes) io.AttachPaperTapeText(tape.Reader, tape.Text);
+            peripherals.Apply(io, model);
+        };
+    }
+
+    /// <summary>
+    /// Apply only the non-media peripheral selections (terminals, consoles,
+    /// printers, punches, plotter and optionally clocks). Native OS sessions call
+    /// this after their boot defaults so profile JSON can add or replace devices.
+    /// </summary>
+    public void ConfigurePeripherals(SupervisorIoController io, MachineExecutionModel model,
+        bool includeClocks = true)
+    {
+        ArgumentNullException.ThrowIfNull(io);
+        ArgumentNullException.ThrowIfNull(SerialTerminals); ArgumentNullException.ThrowIfNull(Printers);
+        ArgumentNullException.ThrowIfNull(EsPrinters); ArgumentNullException.ThrowIfNull(CardPunches);
+        ArgumentNullException.ThrowIfNull(PaperTapePunches); ArgumentNullException.ThrowIfNull(Consoles);
+        if (includeClocks && model == MachineExecutionModel.Functional &&
+            (StartTimer && TimerPeriodTicks == 0 || StartSerialClock && SerialPeriodTicks == 0))
+            throw new ArgumentException("Enabled functional clocks require positive tick periods.");
+        ValidateUnits(SerialTerminals, 1, 24); ValidateUnits(Printers, 0, 1);
+        ValidateUnits(EsPrinters, 0, 1); ValidateUnits(CardPunches, 0, 1);
+        ValidateUnits(PaperTapePunches, 0, 1); ValidateUnits(Consoles, 0, 1);
+        CreatePeripheralPlan(includeClocks).Apply(io, model);
+    }
+
+    private PeripheralPlan CreatePeripheralPlan(bool includeClocks = true)
+    {
+        ConsoleTerminalMode consoleTerminal = (ConsoleTerminal ?? "").Trim().ToLowerInvariant() switch
+        {
+            "vidi" or "vt" or "videoton" or "videoton-340" => ConsoleTerminalMode.Vidi,
+            "consul" or "consul-254" => ConsoleTerminalMode.Consul,
+            _ => throw new ArgumentException("consoleTerminal must be 'vidi' or 'consul'.")
+        };
+        var consoles = new bool[2];
+        foreach (int channel in Consoles) consoles[channel] = true;
+        return new PeripheralPlan(consoleTerminal, ConsoleAuthenticBackspace, consoles,
+            SerialTerminals.ToArray(), Printers.ToArray(), EsPrinters.ToArray(),
+            CardPunches.ToArray(), PaperTapePunches.ToArray(), Plotter,
+            includeClocks && StartTimer, includeClocks && IncludeSlowClock, includeClocks && StartSerialClock,
+            TimerPeriodTicks, SerialPeriodTicks);
+    }
+
+    private sealed record PeripheralPlan(
+        ConsoleTerminalMode ConsoleTerminal, bool AuthBackspace, bool[] Consoles,
+        int[] SerialTerminals, int[] Printers, int[] EsPrinters,
+        int[] CardPunches, int[] PaperTapePunches, bool Plotter,
+        bool StartTimer, bool IncludeSlowClock, bool StartSerialClock,
+        ulong TimerPeriodTicks, ulong SerialPeriodTicks)
+    {
+        public void Apply(SupervisorIoController io, MachineExecutionModel model)
+        {
+            foreach (int terminal in SerialTerminals) io.ConfigureSerialTerminal(terminal);
+            for (int channel = 0; channel < Consoles.Length; channel++)
+            {
+                // Channel 0 keeps its historical mode selection even when no
+                // console is connected; configured channels are also connected.
+                if (channel == 0 || Consoles[channel])
+                    io.ConfigureConsoleTerminal(channel, ConsoleTerminal, AuthBackspace);
+                if (Consoles[channel]) io.ConfigureConsole(channel);
+            }
+            foreach (int printer in Printers) io.ConfigurePrinter(printer);
+            foreach (int printer in EsPrinters) io.ConfigurePrinter(printer, es: true);
+            foreach (int unit in CardPunches) io.ConfigureCardPunch(unit);
+            foreach (int unit in PaperTapePunches) io.ConfigurePaperTapePunch(unit);
+            if (Plotter) io.ConfigurePlotter();
             if (model == MachineExecutionModel.Hardware)
             {
-                if (serial) io.StartHardwareSerialClock();
-                if (timer) io.StartHardwareTimer(slow);
+                if (StartSerialClock) io.StartHardwareSerialClock();
+                if (StartTimer) io.StartHardwareTimer(IncludeSlowClock);
             }
             else
             {
-                if (serial) io.StartSerialClock(serialPeriod);
-                if (timer) io.StartTimer(timerPeriod, slow);
+                if (StartSerialClock) io.StartSerialClock(SerialPeriodTicks);
+                if (StartTimer) io.StartTimer(TimerPeriodTicks, IncludeSlowClock);
             }
-        };
+        }
     }
 
     /// <summary>

@@ -422,7 +422,7 @@ await Check("lamp-panel-registers", async (page, _) =>
     }
     await page.SelectOptionAsync("#languageSelect", "ru");
     if (await page.Locator("#panelTab").InnerTextAsync() != "Пульт") throw new Exception("Panel label was not translated");
-    await page.WaitForFunctionAsync("document.querySelector('#lampPanel [data-bank=cpu] h6').textContent==='Основные регистры [?]'");
+    await page.WaitForFunctionAsync("document.querySelector('#lampPanel [data-bank=cpu] h6').textContent==='Основные регистры'");
     await page.WaitForFunctionAsync("document.querySelector('#lampPanel [data-register=\"БРЗ[0]\"] .lamp-register-label')?.textContent==='БРЗ[0]'");
     if (await page.Locator("#lampPanel [data-rack=brus] > .lamp-rack-heading").InnerTextAsync() != "БРУС")
         throw new Exception("Rack heading was not translated to Russian");
@@ -1642,6 +1642,74 @@ await Check("profiles-modes-and-example-dub", async (page, _) =>
             throw new Exception("DISPAK job tape content differs");
     }
     if (!string.IsNullOrWhiteSpace(await page.Locator("#error").TextContentAsync())) throw new Exception("DISPAK .dub example load reported an error");
+});
+
+await Check("web-peripherals-by-profile", async (page, _) =>
+{
+    await Upload(page, tiny); await page.CheckAsync("input[value=full]");
+    await page.ClickAsync("#run"); await Status(page, "Completed");
+    await page.WaitForFunctionAsync("document.getElementById('paperTapeTab').closest('li').hidden && document.getElementById('cardReaderTab').closest('li').hidden");
+    foreach (string tab in new[] { "printTab", "punchTab", "plotterTab", "terminalTab", "storageTab" })
+        if (await page.Locator("#" + tab).IsVisibleAsync() == false) throw new Exception("Hosted profile hid " + tab);
+
+    var config = JsonSerializer.Deserialize<Besm6.Runtime.Loading.MachineJobConfiguration>(
+        File.ReadAllText("examples/machines/supervisor-functional.json"),
+        new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+    config.MemoryWords = new()
+    {
+        new() { Address = 8, Raw50 = Besm6.Architecture.Memory.MemoryWord50.Form(new(Asm("stop, stop")), false, false).RawValue }
+    };
+    config.InstructionLimit = 20;
+    config.Devices = new Besm6.Runtime.Loading.MachineDeviceConfiguration
+    {
+        Printers = new() { 0 }, EsPrinters = new() { 1 }, CardPunches = new() { 0 },
+        PaperTapePunches = new() { 1 }, Plotter = true, Consoles = new() { 0 },
+        SerialTerminals = new() { 1, 2 }, ScratchDrums = new() { 0 },
+        ScratchDisks = new() { new() { Unit = 2, Volume = 2052 } }
+    };
+    string json = JsonSerializer.Serialize(config, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+    await Upload(page, json, "peripherals.json");
+    await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='supervisor-functional'");
+    await page.ClickAsync("#run"); await Status(page, "Completed");
+    await page.WaitForFunctionAsync("""
+    (() => {
+      const visible = id => !document.getElementById(id).closest('li').hidden;
+      return !document.getElementById('printerSection').hidden && !document.getElementById('esPrinterSection').hidden
+        && visible('paperTapeTab') && visible('plotterTab') && visible('terminalTab') && visible('storageTab')
+        && document.getElementById('cardReaderTab').closest('li').hidden
+        && !document.getElementById('plotterClcSection').hidden && document.getElementById('plotterCanvasSection').hidden
+        && document.getElementById('storageMounts').textContent.includes('Drum')
+        && document.getElementById('storageMounts').textContent.includes('Disk');
+    })()
+    """);
+    var state = await page.EvaluateAsync<JsonElement>("""
+    (() => ({
+      printer: [...document.getElementById('printerUnit').options].map(o => o.value),
+      es: [...document.getElementById('esPrinterUnit').options].map(o => o.value),
+      paperPunch: [...document.getElementById('paperPunchUnit').options].map(o => o.value),
+      lines: [...document.getElementById('terminalLine').options].map(o => o.value),
+      targets: [...document.getElementById('terminalTarget').options].map(o => o.value),
+      help: document.getElementById('mediaHelp').textContent,
+      mountDisabled: document.getElementById('mediaMount').disabled
+    }))()
+    """);
+    if (!state.GetProperty("printer").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "0" })
+        || !state.GetProperty("es").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "1" })
+        || !state.GetProperty("paperPunch").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "1" })
+        || !state.GetProperty("lines").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "terminal", "serial:2" })
+        || !state.GetProperty("targets").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "console:0", "serial:1", "serial:2" })
+        || !state.GetProperty("help").GetString()!.Contains("machine.json")
+        || !state.GetProperty("mountDisabled").GetBoolean())
+        throw new Exception("Standalone profile devices were not applied: " + state);
+    await page.ClickAsync("#storageTab");
+    await page.WaitForFunctionAsync("document.querySelector('#mediaSource option[value=\"mounted:Disk:2\"]')");
+    await page.SelectOptionAsync("#mediaSource", "mounted:Disk:2");
+    await page.ClickAsync("#mediaRead");
+    await page.WaitForFunctionAsync("document.getElementById('mediaDisassembly').textContent.length > 0");
+    await page.ClickAsync("#terminalTab"); await page.Locator("#terminalPane.show").WaitForAsync();
+    await page.ClickAsync("#paperTapeTab"); await page.Locator("#paperTapePane.show").WaitForAsync();
+    await page.ClickAsync("#plotterTab"); await page.Locator("#plotterPane.show").WaitForAsync();
+    await page.ScreenshotAsync(new() { Path = Path.Combine(output, "web-peripherals-by-profile.png"), FullPage = true, Animations = ScreenshotAnimations.Disabled });
 });
 
 await Check("os-profiles-live", async (page, _) =>

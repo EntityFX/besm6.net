@@ -149,7 +149,105 @@ body { background: #f3f5f7; font-size: .875rem; }
 @container (min-width: 700px) {
   .lamp-racks { grid-template-columns: repeat(var(--lamp-rack-count, 3), minmax(0, 1fr)); }
 }
-@container (max-width: 1100px) {
+@container (max-width: 720px) {
   .lamp-row { grid-template-columns: minmax(0, 1fr); }
-  .lamp-register-label, .lamp-track { grid-column: 1; }
+  .lamp-register-labels, .lamp-register-label, .lamp-track { grid-column: 1; }
+}
+
+/* Web console usability pass: clearer hierarchy, compact job panel and readable instruments. */
+:root { --ink: #1b2733; --muted: #5d6b7a; --line: #d6dee7; --accent: #0b5ed7; --accent-soft: #eaf2ff; }
+body { background: linear-gradient(180deg, #f7f9fc 0, #eef2f6 100%); color: var(--ink); }
+.navbar { background: linear-gradient(90deg, #16222f, #243448) !important; box-shadow: 0 1px 4px rgba(10, 20, 30, .18); }
+.navbar-brand { font-weight: 700; letter-spacing: .035em; }
+#connection { padding: .14rem .55rem; border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; font-size: .75rem; }
+#connection[data-state="Connected"] { color: #c8f7d6; background: #193c29; border-color: #4f9168; }
+#connection[data-state="Reconnecting…"], #connection[data-state="Connecting session…"] { color: #ffe6a8; background: #443713; border-color: #8a7436; }
+#connection[data-state="Disconnected"] { color: #ffd0d0; background: #4a1e1e; border-color: #9a4a4a; }
+.card { border-color: var(--line); border-radius: .55rem; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
+.card-header { background: #f8fafc; border-bottom-color: var(--line); }
+.control-panel { scrollbar-width: thin; }
+.job-panel .card-body { padding: .15rem .4rem; }
+.job-panel .mb-1 { margin-bottom: .06rem !important; }
+.job-heading h2 { color: var(--ink); letter-spacing: .02em; }
+.job-heading select { font-weight: 600; }
+.dropzone { border-color: #8aa2bd; background: linear-gradient(180deg, #fbfdff, #f1f6fc); color: #27405c; font-size: .8rem; padding: .16rem .5rem; transition: border-color .15s, background .15s; }
+.dropzone:hover { border-color: var(--accent); background: #eef5ff; }
+#fileName { min-height: 1.05rem; line-height: 1.15; margin-bottom: .1rem !important; }
+.job-options { padding: .08rem .3rem; gap: .04rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: .4rem; }
+.job-options > div { grid-template-columns: 112px minmax(0, 1fr); }
+.job-options .form-label { color: #3f4d5c; font-size: .78rem; }
+.job-toggles { padding: .04rem .25rem; background: #f8fafc; border: 1px solid #e8eef4; border-radius: .35rem; align-items: center; column-gap: .35rem; font-size: .72rem; }
+.job-toggles .form-check, .auto-step-controls .form-check { margin: 0; padding-top: 0; }
+.auto-step-controls { padding: .04rem .25rem; background: #f8fafc; border: 1px solid #e8eef4; border-radius: .35rem; }
+.execution-controls { padding-top: .1rem; margin-top: .06rem; border-top: 1px solid #e5ebf1; gap: .25rem; }
+.execution-controls .btn { padding: .12rem .32rem; font-size: .78rem; }
+.execution-controls #run { min-width: 2.6rem; font-weight: 600; }
+.inspector-panel .card-header { background: #f8fafc; }
+.panel-heading { gap: .4rem; }
+.register-grid { font-variant-numeric: tabular-nums; }
+.register { transition: background .12s; }
+.register:hover { background: #eef5ff !important; }
+.register dt { color: #5a6877; }
+.register dd { font-weight: 600; }
+.memory-view { background: #fbfcfe; line-height: 1.45; }
+#extendedState summary { cursor: pointer; color: #334155; font-weight: 600; }
+#extendedState summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.output-card > .card-header { padding: .35rem .5rem .2rem; overflow: visible; background: #fff; }
+.output-tabs { flex-wrap: wrap; white-space: normal; border-bottom: 0; gap: .1rem .15rem; }
+.output-tabs .nav-link { border: 1px solid transparent; border-radius: .4rem .4rem 0 0; color: #40526a; font-weight: 500; padding: .3rem .45rem; }
+.output-tabs .nav-link:hover { background: #eef4fb; color: #0b4ea8; }
+.output-tabs .nav-link.active { color: #0b4fc0; background: #eaf2ff; border-color: #c9dcfa #c9dcfa #fff; font-weight: 650; }
+.output-card .tab-content { background: #fff; }
+.device-view { padding: .65rem; }
+.pane-title { margin: 0 0 .55rem; font-weight: 650; color: #1f2d3d; letter-spacing: .01em; }
+.pane-note { color: #5c6b7a; line-height: 1.45; }
+.pane-toolbar { gap: .35rem .55rem; align-items: center; }
+.pane-toolbar label, .media-fields label, .example-controls label { color: #435264; font-size: .78rem; margin-bottom: 0; }
+.pane-section { padding: .1rem 0 .75rem; }
+.pane-section + .pane-section { border-top: 1px solid #e6edf4; margin-top: .15rem; padding-top: .75rem; }
+.example-source { background: #f8fbff; border-color: #cfdae7; line-height: 1.45; }
+.editor-view textarea { line-height: 1.45; }
+.terminal-input { border-top: 1px solid #e3ebf3; background: #f8fafc; }
+.statusbar { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .6rem; background: #eaf0f7; border-color: #cbd8e5; padding: .45rem .7rem !important; }
+.status-chip { display: inline-flex; align-items: center; gap: .4rem; }
+.status-caption { font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; color: #5b6b7c; font-weight: 700; }
+#status { display: inline-block; padding: .12rem .55rem; border-radius: 999px; background: #e2e8f0; color: #26374a; font-weight: 700; }
+#status[data-state="Running"] { background: #d7f5e2; color: #0a5c2e; }
+#status[data-state="Completed"] { background: #dbeafe; color: #124a9a; }
+#status[data-state="Paused"] { background: #fff0c2; color: #755000; }
+#status[data-state="WaitingInput"] { background: #ede9fe; color: #4c1d95; }
+#status[data-state="Failed"] { background: #fee2e2; color: #8b1d1d; }
+#status[data-state="Halted"] { background: #e2e8f0; color: #334155; }
+#error { min-width: 0; overflow-wrap: anywhere; flex: 1 1 220px; }
+#error:empty { display: none; }
+.lamp-panel { border: 1px solid #26383a; border-radius: .35rem; background: linear-gradient(145deg, #202c2f, #111a1d); }
+.lamp-panel-heading { border-bottom-color: #6b7b70; }
+.lamp-glossary { margin: .35rem 0 .5rem; border: 1px solid #3a514d; border-radius: .3rem; background: #142124; }
+.lamp-glossary-summary { cursor: pointer; padding: .28rem .45rem; color: #e8dfc7; font: bold .66rem Consolas, monospace; letter-spacing: .02em; }
+.lamp-glossary-summary:focus-visible { outline: 2px solid #ffcb63; outline-offset: -2px; }
+.lamp-glossary-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .15rem .55rem; margin: 0; padding: .3rem .5rem .45rem; border-top: 1px solid #33443f; font-size: .62rem; line-height: 1.35; }
+.lamp-glossary-term { color: #ffd28a; font: bold .62rem Consolas, monospace; }
+.lamp-glossary-definition { margin: 0; color: #b8c4bd; overflow-wrap: anywhere; }
+.lamp-bank { border-left: 2px solid #293b39; padding-left: .3rem; }
+.lamp-bank-heading { color: #f0d79d; font-weight: 700; }
+.lamp-bank-help { margin: 0 0 .25rem; color: #9db0a6; font: .55rem/1.3 Consolas, monospace; overflow-wrap: anywhere; }
+.lamp-row { grid-template-columns: 7.1rem minmax(0, 1fr); gap: .06rem .4rem; padding: .12rem 0; align-items: center; }
+.lamp-register-labels { grid-column: 1; display: flex; flex-direction: column; min-width: 0; }
+.lamp-register-label { grid-column: auto; color: #f0e6c8; font: 600 .6rem/1.12 Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lamp-register-role { color: #91a39a; font: .5rem/1.12 Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lamp-track { grid-column: 2; }
+.lamp-row[data-known="false"] .lamp-register-role { opacity: .75; }
+.lamp-tier-heading { color: #f1e7cd; }
+.printer-section { padding: 0; }
+.printer-section + .printer-section { border-top: 1px solid #e6edf4; }
+.printer-section .console { border-radius: 0; }
+.terminal-toolbar { border-bottom: 1px solid #e3ebf3; background: #f8fafc; }
+#paperPunchOutput, #plotterClcOutput { min-height: 120px; }
+#paperReaders td, #cardReaders td { vertical-align: middle; overflow-wrap: anywhere; }
+@media (max-width: 767.98px) {
+  .device-view { padding: .45rem; }
+  .output-card > .card-header { padding-left: .25rem; padding-right: .25rem; }
+  .statusbar { align-items: flex-start; }
+  .lamp-glossary-list { grid-template-columns: minmax(0, 1fr); gap: .05rem; }
+  .lamp-glossary-definition { margin-bottom: .25rem; }
 }

@@ -40,4 +40,24 @@ public sealed record SessionFileData(string Name, long Bytes);
 public sealed record StorageData(StorageDeviceData[] Mounts, SessionFileData[] Files);
 public sealed record MediaWord(int Offset, string Hex, string Disassembly, string Text);
 public sealed record MediaViewData(string Id, int TotalWords, MediaWord[] Words, int? LoadedAddress = null);
-public sealed record PunchCardData(string[] Rows);
+public sealed record PunchCardData(string[] Rows, int Unit = 0);
+public sealed record PaperTapePunchData(int Unit, int Value);
+public sealed record PlotterWordData(bool Move, ulong Value);
+public sealed record CardReaderData(int Unit, string Event, int? Cards = null, int? Column = null,
+    int? Register = null, int? Command = null);
+public sealed record PeripheralUnitData(string Kind, int Unit, string Channel, string? Detail = null);
+/// <summary>Peripherals actually attached by the selected profile/machine JSON.</summary>
+public sealed record PeripheralProfileData(
+    string Profile,
+    PeripheralUnitData[] Printers,
+    int[] CardPunches,
+    int[] PaperTapePunches,
+    int[] PaperTapeReaders,
+    int[] CardReaders,
+    int[] Consoles,
+    int[] SerialTerminals,
+    string[] PlotterTypes,
+    bool Teletype,
+    bool HostedTerminal,
+    bool HostedStorage,
+    bool StandaloneStorage);

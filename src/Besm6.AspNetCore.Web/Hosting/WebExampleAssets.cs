@@ -82,6 +82,18 @@ public static class WebExampleAssets
                 changed = true;
             }
 
+        if (document["devices"] is JsonObject deviceObject && deviceObject["paperTapes"] is JsonArray paperTapes)
+            foreach (JsonNode? node in paperTapes)
+            {
+                if (node is not JsonObject entry) continue;
+                string? file = ReadString(entry["file"]);
+                if (string.IsNullOrWhiteSpace(file)) continue;
+                string? full = ResolveMediaFile(file);
+                if (full is null) continue;
+                entry["file"] = await StageFileAsync(full);
+                changed = true;
+            }
+
         if (document["bootImage"] is JsonObject bootImage)
         {
             string? file = ReadString(bootImage["file"]);

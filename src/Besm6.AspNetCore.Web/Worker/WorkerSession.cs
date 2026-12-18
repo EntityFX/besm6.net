@@ -177,7 +177,8 @@ public sealed partial class WorkerSession : IDisposable
         _runCancellation = null;
         _standalone = false; _machineCommand = null; _standaloneStatistics = null;
         _nativeOsBoot = null;
-        _nativePrinterPrinted = 0;
+        _standaloneConfiguration = null;
+        _standaloneMounts = [];
         ClearInput();
         _instructions = 0;
         _stepBudget = -1;
@@ -223,8 +224,10 @@ public sealed partial class WorkerSession : IDisposable
         _debug = command.Mode == "debug";
         _standalone = false;
         _hardwareDub = false;
+        _hostedDubDevices = true;
         _nativeOsBoot = null;
-        _nativePrinterPrinted = 0;
+        _standaloneConfiguration = null;
+        _standaloneMounts = [];
         _decodeMemory = command.DecodeMemory;
         _jobPath = command.JobPath;
         _instructions = 0;
@@ -274,6 +277,7 @@ public sealed partial class WorkerSession : IDisposable
             if (command.MachineModel is "supervisor-hardware" or "native")
             {
                 bool hostedHardware = DubnaLoader.RequiresHostedSupervisorToolchain(command.JobPath!);
+                _hostedDubDevices = hostedHardware;
                 var hardware = CreateHardwareSupervisorSession(command, speed, hostedHardware);
                 _machine = hardware.Machine;
                 _loader = hardware.Loader;
@@ -304,6 +308,7 @@ public sealed partial class WorkerSession : IDisposable
             _loader.Input = ReadTerminalInput;
             AttachDeviceSinks();
             foreach (var attachment in _attachments.Values) ApplyAttachment(attachment);
+            await SendPeripheralProfileAsync(BuildHostedProfile(command.MachineModel, _hostedDubDevices));
             var token = _runCancellation.Token;
             _stepObserver = opcode => InstructionBoundary(opcode, token);
             _loader.ExecutionCheckpoint = count =>
@@ -487,13 +492,16 @@ public sealed partial class WorkerSession : IDisposable
             _plotterPositions[channel] = length;
         }
         await SendAsync("plotter", new PlotterData(plotter.PageNumber, plotter.WatanabeLength, plotter.CalcompLength, plotter.TektronixLength));
-        if (_loader is not null)
+        if (_standalone)
+        {
+            if (IsExecutionSafelyStopped()) _standaloneMounts = BuildStandaloneStorage().Mounts;
+            await SendAsync("storage", new StorageData(_standaloneMounts, SessionFiles()));
+        }
+        else if (_loader is not null)
         {
             var mounts = _loader.StorageMounts.Select(x => new StorageDeviceData(x.Kind, Convert.ToString(x.Unit, 8),
                 x.VolumeId.ToString("X12"), x.ReadOnly, x.Words)).ToArray();
-            var files = Directory.GetFiles(_directory).OrderBy(x => x)
-                .Select(x => new FileInfo(x)).Select(x => new SessionFileData(x.Name, x.Length)).ToArray();
-            await SendAsync("storage", new StorageData(mounts, files));
+            await SendAsync("storage", new StorageData(mounts, SessionFiles()));
         }
         else await SendAsync("storage", new StorageData([], []));
     }

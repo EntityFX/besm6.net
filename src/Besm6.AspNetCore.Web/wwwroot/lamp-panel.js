@@ -18,7 +18,8 @@
   };
   const label = name => Besm6I18n.language === 'ru' ? name : name
     .replace(/БРЗ/g, 'BRZ').replace(/БРС/g, 'BRS').replace(/БРЧ/g, 'BRCh')
-    .replace(/РГПр/g, 'RGP').replace(/РСП/g, 'RSP').replace(/МСП/g, 'MSP')
+    .replace(/БАС/g, 'BAS').replace(/БАЗ/g, 'BAZ').replace(/БАК/g, 'BAK')
+    .replace(/РГПр/g, 'RGPr').replace(/РСП/g, 'RSP').replace(/МСП/g, 'MSP')
     .replace(/ГРП/g, 'GRP').replace(/РП/g, 'RP').replace(/РЗ/g, 'RZ').replace(/Маска/g, 'Mask')
     .replace(/^РИ$/, 'RI')
     .replace(/СчАК/g, 'SchAK').replace(/РгВ/g, 'RgV').replace(/РгМ/g, 'RgM')
@@ -37,10 +38,19 @@
       this.registers = null; this.detail = null; this.state = 'Idle'; this.base = 8; this.frame = 0;
       this.lastPaint = -Infinity; this.repaintTimer = 0;
       this.rows = new Map(); this.groups = new Map(); this.racks = new Map(); this.tiers = new Map();
-      this.columns = new Map();
+      this.columns = new Map(); this.glossaryLanguage = null;
       const host = root.querySelector('.lamp-banks');
       this.rackHost = host;
       host.replaceChildren(); host.className = 'lamp-banks lamp-racks';
+      let glossary = root.querySelector('.lamp-glossary');
+      if (!glossary) {
+        glossary = element('details', 'lamp-glossary');
+        host.before(glossary);
+      }
+      const glossarySummary = element('summary', 'lamp-glossary-summary');
+      const glossaryList = element('dl', 'lamp-glossary-list');
+      glossary.replaceChildren(glossarySummary, glossaryList);
+      this.glossary = { node: glossary, summary: glossarySummary, list: glossaryList };
       for (const definition of config.racks) {
         const columnId = definition.column || definition.id;
         let column = this.columns.get(columnId)?.node;
@@ -64,17 +74,25 @@
       for (const definition of config.banks) {
         const section = element('section', 'lamp-bank');
         Object.assign(section.dataset, { bank: definition.id, line: definition.line || 'single' });
-        const title = element('h6', 'lamp-bank-heading'), rows = element('div', 'lamp-rows');
-        section.append(title, rows); this.tiers.get(`${definition.rack}:${definition.tier}`).node.append(section);
-        this.groups.set(definition.id, { definition, title, rows, node: section });
+        const title = element('h6', 'lamp-bank-heading');
+        const help = element('p', 'lamp-bank-help');
+        const rows = element('div', 'lamp-rows');
+        section.append(title, help, rows);
+        this.tiers.get(`${definition.rack}:${definition.tier}`).node.append(section);
+        this.groups.set(definition.id, { definition, title, help, rows, node: section });
       }
       for (const definition of config.registers) this.addRow(definition);
       for (const buffer of config.buffers) {
         for (let slot = 0; slot < buffer.count; slot++) {
           const id = `${buffer.prefix}[${slot}]`;
-          this.addRow({ id, bank: buffer.bank, bits: 48, controlBits: 2, buffer, slot });
-          if (buffer.addressBits) this.addRow({ id: `${id}:address`, label: `${buffer.prefix} адр.[${slot}]`,
-            bank: buffer.bank, bits: buffer.addressBits, buffer, slot, address: true });
+          this.addRow({ id, bank: buffer.bank, bits: 48, controlBits: 2, buffer, slot,
+            role: buffer.role, description: buffer.description, fields: buffer.fields });
+          if (buffer.addressBits) {
+            const prefix = buffer.addressPrefix || buffer.prefix;
+            this.addRow({ id: `${id}:address`, label: `${prefix}[${slot}]`,
+              bank: buffer.bank, bits: buffer.addressBits, buffer, slot, address: true,
+              role: buffer.addressRole, description: buffer.addressDescription });
+          }
         }
       }
       this.render();
@@ -93,7 +111,10 @@
           : definition.buffer ? 'detail.buffers' : '—' });
       if (definition.address) node.dataset.kind = 'address';
       node.setAttribute('role', 'img');
+      const labels = element('div', 'lamp-register-labels');
       const name = element('span', 'lamp-register-label');
+      const role = element('span', 'lamp-register-role');
+      labels.append(name, role);
       const track = element('div', 'lamp-track'); track.setAttribute('aria-hidden', 'true');
       const lamps = [];
       {
@@ -114,8 +135,8 @@
           track.append(correction);
         }
       }
-      node.append(name, track); group.rows.append(node);
-      this.rows.set(definition.id, { definition, node, name, lamps, signature: null });
+      node.append(labels, track); group.rows.append(node);
+      this.rows.set(definition.id, { definition, node, name, role, lamps, signature: null });
     }
 
     visible() {
@@ -187,29 +208,65 @@
         control: parse(entry?.raw50, 10, 50), note: notes.join(' · ') };
     }
 
+    fieldHint(definition, bit) {
+      if (definition.controlBits && bit > definition.bits)
+        return t('Correction bit {bit}', { bit });
+      if (definition.fields) {
+        const field = definition.fields.find(entry => bit >= entry.from && bit <= entry.to);
+        if (field) return t(field.label);
+      }
+      if (definition.groupRegisters && definition.fieldBits) {
+        const index = Math.floor((bit - 1) / definition.fieldBits);
+        const register = definition.groupRegisters[index];
+        return register ? `${t('Page assignment field')} ${register.replace(/^RP/, '')}` : '';
+      }
+      return '';
+    }
+
     paint(row) {
-      const { definition, node, name, lamps } = row;
+      const { definition, node, name, role, lamps } = row;
       const { value, control, note } = this.sample(definition);
       const signature = `${value}:${control}:${note}:${this.base}:${Besm6I18n.language}`;
       if (row.signature === signature) return;
       row.signature = signature;
       const display = label(definition.label || definition.id);
+      const roleText = definition.role ? t(definition.role) : '';
+      const description = definition.description ? t(definition.description) : '';
       const formatted = value == null ? t('No snapshot') : value.toString(this.base).toUpperCase()
         .padStart(this.base === 10 ? 1 : Math.ceil(definition.bits / (this.base === 8 ? 3 : 4)), '0')
           + ' ' + ({ 8: 'OCT', 10: 'DEC', 16: 'HEX' }[this.base]);
-      text(name, display); name.title = display;
+      text(name, display); name.title = description || display;
+      text(role, roleText);
+      role.hidden = !roleText;
+      role.title = description || roleText;
       node.dataset.known = String(value != null);
       node.dataset.value = value == null ? '' : value.toString(16).toUpperCase();
-      node.title = `${display}: ${formatted}, ${definition.bits ?? '?'} ${t('bits')}${note ? ' · ' + t(note) : ''}`;
+      node.dataset.role = definition.role || '';
+      node.title = `${display}${description ? ' — ' + description : ''}: ${formatted}, ${definition.bits ?? '?'} ${t('bits')}${note ? ' · ' + t(note) : ''}`;
       node.setAttribute('aria-label', node.title + (definition.controlBits ? ', ' + t('Control bits 50/49')
         + ': ' + (control == null ? t('No snapshot') : `${Number((control >> 49n) & 1n)}/${Number((control >> 48n) & 1n)}`) : ''));
       for (const lamp of lamps) {
         const bit = Number(lamp.dataset.bit), sample = bit > definition.bits ? control : value;
         const on = sample != null && ((sample >> BigInt(bit - 1)) & 1n) !== 0n;
+        const hint = this.fieldHint(definition, bit);
         lamp.classList.toggle('is-on', on);
         lamp.dataset.on = String(on);
-        lamp.title = `${display} · ${t('Bit')} ${bit}: ${sample == null ? '—' : on ? '1' : '0'}${note ? ' · ' + t(note) : ''}`;
+        lamp.title = `${display}${description ? ' — ' + description : ''} — ${t('Bit')} ${bit}${hint ? ' (' + hint + ')' : ''}: ${sample == null ? '—' : on ? '1' : '0'}${note ? ' · ' + t(note) : ''}`;
       }
+    }
+
+    renderGlossary() {
+      const language = Besm6I18n.language;
+      if (this.glossaryLanguage === language) return;
+      this.glossaryLanguage = language;
+      const items = this.config.glossary || [];
+      text(this.glossary.summary, t('Register notation and documentation'));
+      this.glossary.list.replaceChildren(...items.flatMap(item => {
+        const term = element('dt', 'lamp-glossary-term', language === 'ru' ? item.term : item.en);
+        const definition = element('dd', 'lamp-glossary-definition', t(item.key));
+        return [term, definition];
+      }));
+      this.glossary.node.hidden = items.length === 0;
     }
 
     render() {
@@ -219,9 +276,19 @@
       if (this.root.dataset.state !== this.state) this.root.dataset.state = this.state;
       const snapshot = String(this.registers != null);
       if (this.root.dataset.snapshot !== snapshot) this.root.dataset.snapshot = snapshot;
-      for (const rack of this.racks.values()) text(rack.heading, t(rack.definition.title));
+      this.renderGlossary();
+      for (const rack of this.racks.values()) {
+        text(rack.heading, t(rack.definition.title));
+        const description = rack.definition.description ? t(rack.definition.description) : '';
+        if (rack.heading.title !== description) rack.heading.title = description;
+      }
       for (const tier of this.tiers.values()) text(tier.title, `${t('Tier')} ${tier.number}`);
-      for (const group of this.groups.values()) text(group.title, t(group.definition.title));
+      for (const group of this.groups.values()) {
+        text(group.title, t(group.definition.title));
+        const help = group.definition.help ? t(group.definition.help) : '';
+        text(group.help, help);
+        if (group.help.hidden !== !help) group.help.hidden = !help;
+      }
       for (const row of this.rows.values()) this.paint(row);
       for (const group of this.groups.values()) {
         const hidden = [...group.rows.children].every(row => row.hidden);
@@ -230,6 +297,9 @@
       for (const tier of this.tiers.values()) {
         const hidden = [...tier.node.querySelectorAll('.lamp-bank')].every(group => group.hidden);
         if (tier.node.hidden !== hidden) tier.node.hidden = hidden;
+        const names = [...tier.node.querySelectorAll('.lamp-bank:not([hidden]) .lamp-bank-heading')]
+          .map(heading => heading.textContent).join(' · ');
+        if (tier.title.title !== names) tier.title.title = names;
       }
       for (const rack of this.racks.values()) {
         const hidden = [...rack.node.querySelectorAll('.lamp-tier')].every(tier => tier.hidden);

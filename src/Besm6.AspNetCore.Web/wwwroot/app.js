@@ -72,6 +72,12 @@
   let lastDetailedState = null, lastStatistics = null;
   const pendingOutput = new Map();
   let outputFrame = 0;
+  const printerBuffers = new Map();
+  const terminalBuffers = new Map([['terminal', []]]);
+  const paperPunchBytes = new Map();
+  const cardReaderState = new Map();
+  let peripheralProfile = null;
+  let plotterClcWords = [];
   let sessionId = null, panelChannel = null, panelWatchUntil = 0;
   const panelPost = (type, data) => {
     try { panelChannel?.postMessage({ type, data }); }
@@ -167,23 +173,65 @@
     } catch (error) { showError(error); }
     finally { uploading = false; refreshButtons(); }
   };
+  const appendText = (element, text) => {
+    pendingOutput.set(element, (pendingOutput.get(element) || '') + text);
+    if (!outputFrame) outputFrame = requestAnimationFrame(() => {
+      outputFrame = 0;
+      for (const [target, chunk] of pendingOutput) {
+        target.append(document.createTextNode(chunk));
+        if (target.closest('.tab-pane').classList.contains('active')) target.scrollTop = target.scrollHeight;
+      }
+      pendingOutput.clear();
+    });
+  };
+  const channelUnit = (channel, prefix) => {
+    if (channel === prefix) return 0;
+    if (!channel.startsWith(prefix + ':')) return null;
+    const unit = Number(channel.slice(prefix.length + 1));
+    return Number.isInteger(unit) && unit >= 0 ? unit : null;
+  };
+  const printerChannel = (kind, unit) => kind === 'es'
+    ? (unit === 0 ? 'esprint' : `esprint:${unit}`)
+    : (unit === 0 ? 'print' : `print:${unit}`);
+  const terminalChannel = (kind, unit) => {
+    if (kind === 'console') return unit === 0 ? 'terminal' : `console:${unit}`;
+    if (kind === 'serial') return unit === 1 ? 'terminal' : `serial:${unit}`;
+    return 'terminal';
+  };
+  const appendChunk = (map, channel, text) => {
+    const chunks = map.get(channel);
+    if (chunks) chunks.push(text); else map.set(channel, [text]);
+  };
+  const bufferText = (map, channel) => (map.get(channel) || []).join('');
+  const showBuffer = (element, map, channel) => {
+    element.textContent = bufferText(map, channel);
+    element.scrollTop = element.scrollHeight;
+  };
   const appendOutput = (channel, text) => {
     if (channel === 'punch') { punch.appendText(text); return; }
+    if (channel === 'terminal' || channel.startsWith('console:') || channel.startsWith('serial:')) {
+      appendChunk(terminalBuffers, channel, text);
+      if ($('terminalLine').value === channel) appendText($('terminalOutput'), text);
+      return;
+    }
+    const printUnit = channelUnit(channel, 'print');
+    if (printUnit != null) {
+      appendChunk(printerBuffers, channel, text);
+      if ($('printerUnit').value === String(printUnit)) appendText($('printOutput'), text);
+      return;
+    }
+    const esUnit = channelUnit(channel, 'esprint');
+    if (esUnit != null) {
+      appendChunk(printerBuffers, channel, text);
+      if ($('esPrinterUnit').value === String(esUnit)) appendText($('esPrintOutput'), text);
+      return;
+    }
     if (Object.hasOwn(plotter.buffers, channel)) {
       if (!Object.values(plotter.buffers).some(value => value.length)) $('plotterType').value = channel;
       plotter.append(channel, text);
       schedulePlotter(); return;
     }
-    const target = $({ punch: 'punchOutput', terminal: 'terminalOutput', print: 'printOutput' }[channel] || 'printOutput');
-    pendingOutput.set(target, (pendingOutput.get(target) || '') + text);
-    if (!outputFrame) outputFrame = requestAnimationFrame(() => {
-      outputFrame = 0;
-      for (const [element, chunk] of pendingOutput) {
-        element.append(document.createTextNode(chunk));
-        if (element.closest('.tab-pane').classList.contains('active')) element.scrollTop = element.scrollHeight;
-      }
-      pendingOutput.clear();
-    });
+    appendText($('printOutput'), text);
   };
   const renderPlotter = () => {
     const type = $('plotterType').value;
@@ -199,6 +247,126 @@
     row.append(...values.map(value => { const cell = document.createElement('td'); cell.textContent = t(value); return cell; }));
     return row;
   }));
+  const fillSelect = (id, entries, preferred) => {
+    const select = $(id);
+    select.replaceChildren(...entries.map(([value, label]) => {
+      const option = document.createElement('option'); option.value = value; option.textContent = label; return option;
+    }));
+    if (!entries.length) return null;
+    select.value = entries.some(([value]) => value === preferred) ? preferred : entries[0][0];
+    return select.value;
+  };
+  const paperPunchText = bytes => bytes.map((value, index) =>
+    value.toString(16).toUpperCase().padStart(2, '0') + ((index + 1) % 16 === 0 ? '\n' : ' ')).join('').trim();
+  const updatePaperPunch = () => {
+    const unit = Number($('paperPunchUnit').value || 0);
+    const bytes = paperPunchBytes.get(unit) || [];
+    $('paperPunchOutput').textContent = paperPunchText(bytes);
+    $('paperPunchCount').textContent = t('{count} bytes', { count: bytes.length });
+  };
+  const appendPaperPunch = data => {
+    const bytes = paperPunchBytes.get(data.unit) || [];
+    bytes.push(Number(data.value) & 0xFF);
+    paperPunchBytes.set(data.unit, bytes);
+    if (Number($('paperPunchUnit').value || 0) !== data.unit) return;
+    const index = bytes.length - 1;
+    const separator = index === 0 ? '' : ((index + 1) % 16 === 0 ? '\n' : ' ');
+    $('paperPunchOutput').append(separator + bytes[index].toString(16).toUpperCase().padStart(2, '0'));
+    $('paperPunchCount').textContent = t('{count} bytes', { count: bytes.length });
+  };
+  const renderPaperReaders = () => {
+    const readers = peripheralProfile?.paperTapeReaders || [];
+    renderRows('paperReaders', readers.map(unit => [String(unit), t('Attached'), t('Paper tape')]));
+  };
+  const renderCardReaders = () => {
+    const units = new Set([...(peripheralProfile?.cardReaders || []), ...cardReaderState.keys()]);
+    const rows = [...units].sort((left, right) => left - right).map(unit => {
+      const item = cardReaderState.get(unit) || { state: 'Attached' };
+      return [String(unit), t(item.state), item.cards == null ? '' : String(item.cards),
+        item.column == null ? '' : String(item.column), item.data || ''];
+    });
+    renderRows('cardReaders', rows);
+  };
+  const updateCardReader = data => {
+    const current = cardReaderState.get(data.unit) || { state: 'Attached', cards: null, column: null, data: '' };
+    if (data.event === 'attached') {
+      current.state = 'Attached'; current.cards = data.cards; current.column = null; current.data = '';
+    } else if (data.event === 'control') {
+      current.state = `${t('Control')} ${Number(data.command).toString(8).toUpperCase()}`;
+    } else if (data.event === 'column') {
+      current.state = 'Reading';
+      current.column = data.column < 0 ? '' : data.column;
+      current.data = data.column < 0 ? '' : Number(data.register || 0).toString(8).padStart(8, '0');
+    }
+    cardReaderState.set(data.unit, current);
+    renderCardReaders();
+  };
+  const appendPlotterWord = data => {
+    plotterClcWords.push(data);
+    const output = $('plotterClcOutput');
+    const line = `${data.move ? t('Move') : t('Output')}  ${Number(data.value).toString(16).toUpperCase().padStart(12, '0')}`;
+    output.append((output.childNodes.length ? '\n' : '') + line);
+    $('plotterClcInfo').textContent = t('{count} words', { count: plotterClcWords.length });
+  };
+  const applyPeripheralProfile = profile => {
+    peripheralProfile = profile;
+    const printers = profile.printers || [];
+    const regular = printers.filter(printer => printer.kind !== 'es');
+    const es = printers.filter(printer => printer.kind === 'es');
+    $('printerSection').hidden = regular.length === 0;
+    $('esPrinterSection').hidden = es.length === 0;
+    const printerValue = fillSelect('printerUnit', regular.map(printer => [String(printer.unit), String(printer.unit)]), $('printerUnit').value);
+    const esValue = fillSelect('esPrinterUnit', es.map(printer => [String(printer.unit), String(printer.unit)]), $('esPrinterUnit').value);
+    if (printerValue != null) showBuffer($('printOutput'), printerBuffers, printerChannel('adpu', Number(printerValue)));
+    if (esValue != null) showBuffer($('esPrintOutput'), printerBuffers, printerChannel('es', Number(esValue)));
+    const readers = profile.paperTapeReaders || [];
+    const punches = profile.paperTapePunches || [];
+    renderPaperReaders();
+    fillSelect('paperPunchUnit', punches.map(unit => [String(unit), String(unit)]), $('paperPunchUnit').value);
+    updatePaperPunch();
+    renderCardReaders();
+    const outputLines = [];
+    const addLine = channel => {
+      if (outputLines.some(([value]) => value === channel)) return;
+      let label = t('Primary terminal');
+      if (channel.startsWith('console:')) label = t('Console 1');
+      else if (channel.startsWith('serial:')) label = t('Serial {line}', { line: Number(channel.slice(7)) });
+      outputLines.push([channel, label]);
+    };
+    if (profile.hostedTerminal || (profile.consoles || []).includes(0) || (profile.serialTerminals || []).includes(1)) addLine('terminal');
+    for (const unit of profile.consoles || []) if (unit !== 0) addLine(`console:${unit}`);
+    for (const line of profile.serialTerminals || []) if (line !== 1) addLine(`serial:${line}`);
+    const line = fillSelect('terminalLine', outputLines, $('terminalLine').value);
+    if (line != null) showBuffer($('terminalOutput'), terminalBuffers, line);
+    const inputs = [];
+    if (profile.hostedTerminal) inputs.push(['terminal', t('Guest terminal (*71)')]);
+    if (profile.teletype) inputs.push(['teletype', t('Teletype')]);
+    for (const unit of profile.consoles || [])
+      inputs.push([`console:${unit}`, unit === 0 ? t('Console 0 (tty25)') : t('Console 1')]);
+    for (const serial of profile.serialTerminals || [])
+      inputs.push([`serial:${serial}`, t('Serial {line}', { line: serial })]);
+    if (inputs.length) fillSelect('terminalTarget', inputs, $('terminalTarget').value);
+    else $('terminalTarget').replaceChildren();
+    const plotterTypes = profile.plotterTypes || [];
+    $('plotterCanvasSection').hidden = !plotterTypes.some(type => ['watanabe', 'calcomp', 'tektronix'].includes(type));
+    $('plotterClcSection').hidden = !plotterTypes.includes('clc');
+    media?.setProfile(profile);
+    const visibility = {
+      printTab: printers.length > 0,
+      punchTab: (profile.cardPunches || []).length > 0,
+      plotterTab: plotterTypes.length > 0,
+      terminalTab: inputs.length > 0,
+      storageTab: profile.hostedStorage || profile.standaloneStorage,
+      paperTapeTab: readers.length > 0 || punches.length > 0,
+      cardReaderTab: (profile.cardReaders || []).length > 0
+    };
+    for (const [id, visible] of Object.entries(visibility)) {
+      const button = $(id);
+      if (button) button.closest('li').hidden = !visible;
+    }
+    const active = document.querySelector('.output-card .nav-link.active');
+    if (active && active.closest('li')?.hidden) bootstrap.Tab.getOrCreateInstance($('manualTab')).show();
+  };
   const requestSnapshot = async (includeMachineState = true) => {
     if (!ready || snapshotPending) return;
     const now = performance.now();
@@ -281,8 +449,14 @@
     terminalPending = false;
     renderRegisters(null);
     $('memory').textContent = '';
-    $('printOutput').textContent = ''; $('punchOutput').textContent = '';
-    $('terminalOutput').textContent = '';
+    printerBuffers.clear(); terminalBuffers.clear(); terminalBuffers.set('terminal', []);
+    paperPunchBytes.clear(); cardReaderState.clear(); plotterClcWords = [];
+    $('printOutput').textContent = ''; $('esPrintOutput').textContent = '';
+    $('punchOutput').textContent = ''; $('terminalOutput').textContent = '';
+    $('paperPunchOutput').textContent = ''; $('plotterClcOutput').textContent = '';
+    $('paperPunchCount').textContent = t('{count} bytes', { count: 0 });
+    $('plotterClcInfo').textContent = t('{count} words', { count: 0 });
+    renderPaperReaders(); renderCardReaders();
     snapshotPending = false; memoryAddress = -1; $('address').value = '';
     lastRunningSnapshotRequest = -Infinity;
     plotterPage = 0; plotter.reset(); renderPlotter();
@@ -317,16 +491,24 @@
     const d = event.data;
     switch (event.type) {
       case 'state': setState(d.status); break;
+      case 'peripherals': applyPeripheralProfile(d); break;
       case 'output': appendOutput(d.channel, d.text); break;
       case 'punchcard': punch.append(d); break;
+      case 'paperPunch': appendPaperPunch(d); break;
+      case 'cardReader': updateCardReader(d); break;
+      case 'plotterWord': appendPlotterWord(d); break;
       case 'mediaView':
         media.display(d);
         if (d.loadedAddress != null) { memoryAddress = d.loadedAddress; $('address').value = memoryAddress.toString(numberBase).toUpperCase(); }
         break;
-      case 'inputRequest':
-        $('terminalTarget').value = 'terminal'; ui('terminalMessage', 'Программа ждёт строку ввода.');
+      case 'inputRequest': {
+        const target = $('terminalTarget');
+        if ([...target.options].some(option => option.value === 'terminal')) target.value = 'terminal';
+        else if (target.options.length) target.value = target.options[0].value;
+        ui('terminalMessage', 'Программа ждёт строку ввода.');
         bootstrap.Tab.getOrCreateInstance($('terminalTab')).show(); $('terminalInput').focus();
         break;
+      }
       case 'inputAccepted': terminalPending = false; $('terminalInput').value = ''; ui('terminalMessage', 'Строка передана устройству.'); refreshButtons(); break;
       case 'registers': {
         hasSnapshot = true;
@@ -519,6 +701,14 @@
   $('address').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inspect(); } });
   $('plotterType').addEventListener('change', renderPlotter);
   $('plotterTab').addEventListener('shown.bs.tab', renderPlotter);
+  $('printerUnit').addEventListener('change', () =>
+    showBuffer($('printOutput'), printerBuffers, printerChannel('adpu', Number($('printerUnit').value))));
+  $('esPrinterUnit').addEventListener('change', () =>
+    showBuffer($('esPrintOutput'), printerBuffers, printerChannel('es', Number($('esPrinterUnit').value))));
+  $('paperPunchUnit').addEventListener('change', updatePaperPunch);
+  $('terminalLine').addEventListener('change', () =>
+    showBuffer($('terminalOutput'), terminalBuffers, $('terminalLine').value));
+  window.addEventListener('languagechange', () => { if (peripheralProfile) applyPeripheralProfile(peripheralProfile); });
   $('numberBase').addEventListener('change', () => {
     const draft = $('address').value.trim(), oldBase = numberBase;
     numberBase = Number($('numberBase').value);
