@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using Besm6.Session.Jobs;
+using Besm6.Session.Launch;
 using Besm6.Session.Protocol;
 using Besm6.Session.Sessions;
 using Besm6.Session.Worker;
@@ -69,6 +70,33 @@ public sealed class CoordinatorWorkerSessionTests
         Assert.AreEqual(session.SessionId, snapshot.SessionId);
         Assert.AreEqual(JobQueueState.Running, snapshot.QueueState);
         Assert.AreEqual(0, snapshot.Jobs.Count);
+    }
+
+    [TestMethod]
+    public void WorkerCommandCarriesHostQuotaPolicyClampedToDesignDefaults()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var command = new WorkerCommand("start",
+            Quotas: new HostQuotaPolicy(MaxPendingJobs: 2, MaxJobBytes: 50,
+                MaxStagedInputBytesPerSession: 100));
+        string json = JsonSerializer.Serialize(command, options);
+        WorkerCommand? roundTrip = JsonSerializer.Deserialize<WorkerCommand>(json, options);
+        Assert.IsNotNull(roundTrip?.Quotas);
+        Assert.AreEqual(2, roundTrip.Quotas.MaxPendingJobs);
+        Assert.AreEqual(50, roundTrip.Quotas.MaxJobBytes);
+        Assert.AreEqual(100, roundTrip.Quotas.MaxStagedInputBytesPerSession);
+
+        SessionCoordinatorOptions tightened = SessionCoordinatorOptions.FromHostPolicy(roundTrip.Quotas);
+        Assert.AreEqual(2, tightened.MaxPendingJobs);
+        Assert.AreEqual(50, tightened.MaxJobBytes);
+        Assert.AreEqual(100, tightened.MaxSessionContentBytes);
+
+        SessionCoordinatorOptions loose = SessionCoordinatorOptions.FromHostPolicy(new HostQuotaPolicy(
+            MaxPendingJobs: 100_000, MaxJobBytes: 999_999_999,
+            MaxStagedInputBytesPerSession: 9_999_999_999));
+        Assert.AreEqual(LaunchQuotas.DefaultMaxPendingJobs, loose.MaxPendingJobs);
+        Assert.AreEqual(LaunchQuotas.DefaultMaxJobBytes, loose.MaxJobBytes);
+        Assert.AreEqual(LaunchQuotas.DefaultMaxStagedInputBytesPerSession, loose.MaxSessionContentBytes);
     }
 
     [TestMethod]

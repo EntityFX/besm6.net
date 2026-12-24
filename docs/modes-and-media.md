@@ -276,6 +276,14 @@ operator path: FS0 `AttachPaperTapeText`, front-panel FS8, serial `WCPP`, printe
 `ONL A0` and `HOMB`/`HET` completion, with the MD4=ES-5017 configuration and the
 same `extended512k` geometry.
 
+Known issue: with the host local hour `00:xx`, the DISPAK guest prints
+`BPEMЯ:00.xx.00` but may not reach `CM1` before the instruction budget expires,
+while the same run at `01:xx` completes. `SupervisorIoController.CheckInitialSetup`
+packs the date/time exactly like the SIMH reference (`00:xx` → valid BCD
+`0x00MM`), so the host time semantics were not changed (U8); the likely cause
+is guest-side handling after the `BPEMЯ` banner. A deterministic test needs a
+controllable clock (`TimeProvider`) and/or guest tracing.
+
 **Card reader (VU).** Two readers follow the documented VU protocol: control on
 `033 0150/0151`, two columns per GRP sync on `04150/04154`, READY2 bits on
 `04102`, wired PRP end-of-card bits, and UPP text→80×12 encoding. A deck is

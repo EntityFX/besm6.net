@@ -1,6 +1,7 @@
 using Besm6.Architecture.Isa;
-using Besm6.Session.Hosting;
 using Besm6.Session.Jobs;
+using Besm6.Session.Launch;
+using Besm6.Session.Hosting;
 using Besm6.Session.Protocol;
 using Besm6.Session.Sessions;
 using Besm6.Assembler.Disassembly;
@@ -260,6 +261,11 @@ public sealed partial class WorkerSession : IDisposable
         _keepOsReady = command.KeepOsReady;
         _keepOsReadyIdle = false;
         _nativeBootDone = false;
+        // Host policy can tighten queue/staging quotas, but FromHostPolicy clamps to design defaults.
+        SessionCoordinatorOptions coordinatorOptions = SessionCoordinatorOptions.FromHostPolicy(
+            command.Quotas ?? new HostQuotaPolicy(), ValidateJobContent);
+        _coordinator = new SessionCoordinator(_coordinator.SessionId,
+            new StagedFileJobContentSource(_directory, coordinatorOptions.MaxJobBytes), coordinatorOptions);
         SessionSnapshot queueSnapshot = _coordinator.Reset();
         _standaloneConfiguration = null;
         _standaloneMounts = [];

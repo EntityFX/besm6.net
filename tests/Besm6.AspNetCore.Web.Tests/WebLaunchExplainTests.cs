@@ -258,4 +258,63 @@ public sealed class WebLaunchExplainTests
             }
         }
     }
+
+    [TestMethod]
+    public void LegacyStartCommandMapsToTrustedLaunchRequest()
+    {
+        WebLaunchService service = CreateService();
+        var command = new WorkerCommand("start", Mode: "full", Speed: "original", InstructionLimit: 1234,
+            WallClockLimitMs: 500, GuestClock: true, Statistics: true, DecodeMemory: false, Jit: false,
+            KeepOsReady: true, MachineModel: "os-boot");
+        WebLaunchRequest request = service.FromLegacyStartCommand(command, "os-dubna");
+        Assert.AreEqual("os-dubna", request.ProfileId);
+        Assert.AreEqual("original", request.Speed);
+        Assert.AreEqual(1234, request.InstructionLimit);
+        Assert.IsNull(request.WallClockLimitMs,
+            "Legacy native-OS runs ignored the host wall-clock timeout.");
+        Assert.IsTrue(request.GuestClock);
+        Assert.IsTrue(request.Statistics);
+        Assert.IsFalse(request.DecodeMemory);
+        Assert.IsTrue(request.KeepOsReady);
+
+        WebLaunchExplanation explanation = service.Explain(request);
+        Assert.IsTrue(explanation.Succeeded, explanation.Text);
+        Assert.AreEqual("OsDubna", explanation.Plan!.Scenario);
+        Assert.AreEqual("NativeOsSession", explanation.Plan.Environment);
+        Assert.AreEqual(1234, explanation.Plan.InstructionLimit);
+        Assert.IsTrue(explanation.Plan.KeepOsReady);
+
+        var hostedCommand = command with { MachineModel = "dubna", KeepOsReady = false };
+        WebLaunchRequest hostedRequest = service.FromLegacyStartCommand(hostedCommand, "dubna");
+        Assert.AreEqual(500, hostedRequest.WallClockLimitMs);
+        WebLaunchExplanation hosted = service.Explain(hostedRequest);
+        Assert.IsTrue(hosted.Succeeded, hosted.Text);
+        Assert.AreEqual("HostedDubna", hosted.Plan!.Scenario);
+        Assert.AreEqual(500, hosted.Plan.WallClockTimeoutMs);
+    }
+
+    [TestMethod]
+    public async Task MediaUploadStagesThroughWorkspaceWithQuota()
+    {
+        var worker = new NullWorker();
+        string directory = TestWorkspace.NewPath("web-media-staging");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var state = new SessionState(Guid.NewGuid().ToString("N"), directory, worker);
+            byte[] image = new byte[12];
+            string staged = await state.StageMediaAsync(image, "dense.bin", maxBytes: 12);
+            Assert.IsTrue(staged.StartsWith("media-", StringComparison.Ordinal), staged);
+            Assert.IsTrue(staged.EndsWith(".bin", StringComparison.Ordinal), staged);
+            Assert.AreEqual(12, new FileInfo(Path.Combine(directory, staged)).Length);
+        }
+        finally
+        {
+            for (int attempt = 0; attempt < 10 && Directory.Exists(directory); attempt++)
+            {
+                try { Directory.Delete(directory, recursive: true); }
+                catch (IOException) when (attempt < 9) { await Task.Delay(25); }
+            }
+        }
+    }
 }

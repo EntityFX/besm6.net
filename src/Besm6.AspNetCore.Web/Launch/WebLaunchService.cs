@@ -7,6 +7,7 @@ using Besm6.Runtime.Machine;
 using Besm6.Session.Hosting;
 using Besm6.Session.Jobs;
 using Besm6.Session.Launch;
+using Besm6.Session.Protocol;
 using Besm6.Session.Sessions;
 
 namespace Besm6.AspNetCore.Web.Launch;
@@ -42,6 +43,30 @@ public sealed class WebLaunchService
 
     public WebLaunchExplanation Explain(WebLaunchRequest? request, SessionState? session = null) =>
         Resolve(request, session).Explanation;
+
+    /// <summary>Maps a legacy Command("start") shape onto the trusted launch request.</summary>
+    public WebLaunchRequest FromLegacyStartCommand(WorkerCommand command, string? profileId = null)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        bool nativeOsProfile = !string.IsNullOrWhiteSpace(profileId) &&
+            _profiles.TryGet(profileId, out MachineProfile? profile) &&
+            ProfileScenario(profile) is LaunchScenario.OsDubna or LaunchScenario.OsDispak;
+        return new WebLaunchRequest
+        {
+            ProfileId = profileId,
+            Mode = command.Mode,
+            Speed = command.Speed,
+            InstructionLimit = command.InstructionLimit,
+            // Legacy Worker ignored the wall-clock timeout for native OS runs; keep that behavior
+            // instead of turning an old idle form value into a strict planner error.
+            WallClockLimitMs = nativeOsProfile ? null : command.WallClockLimitMs,
+            GuestClock = command.GuestClock,
+            Statistics = command.Statistics,
+            DecodeMemory = command.DecodeMemory,
+            Jit = command.Jit,
+            KeepOsReady = command.KeepOsReady,
+        };
+    }
 
     public WebLaunchEvaluation Resolve(WebLaunchRequest? request, SessionState? session = null)
     {

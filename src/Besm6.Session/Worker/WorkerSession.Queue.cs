@@ -9,7 +9,7 @@ namespace Besm6.Session.Worker;
 
 public sealed partial class WorkerSession
 {
-    private readonly SessionCoordinator _coordinator;
+    private SessionCoordinator _coordinator;
     private readonly NativeOsJobSubmitter _nativeJobSubmitter;
     private readonly object _nativeQueueGate = new();
     private bool _nativeBootDone;

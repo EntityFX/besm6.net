@@ -235,6 +235,37 @@ UI-каркас на `LaunchPresetService` до завершения C.
 Критерии: чистый diff по задаче, финальный отчёт с командами, результатами,
 блокерами (Android workload, testhost, DISPAK 00:xx) и способом отката.
 
+## Быстрая очередь (quick wins)
+
+Статус на 2026-12-24: **QW1–QW4 выполнены** (workspace/квоты для прямых upload/media-путей Web/TUI, host-tightening квот в Worker, legacy `Command("start")` через доверенный план, known issues в документации). **QW5** (полный тяжёлый `Besm6.Web.UiChecks` и полный `dotnet test` одним процессом) остаётся.
+
+Не требуют внешних блокеров (Android workload, исходник гостя DISPAK, тяжёлые прогоны):
+
+- **QW1. Прямые upload-пути Web/TUI → workspace/квоты.**
+  `EmulatorHub` (`SubmitLiveJob`, `QueueJob`, `UploadMedia`) и `TuiSessionClient`
+  (`SubmitLiveJobFileAsync`, `UploadMedia`) сейчас пишут `media-*.bin` напрямую;
+  перевести на `SessionResourceWorkspace`/квоты и фиксацию контента, не ломая
+  legacy-сигнатуры. Тесты: квота `.dub`/staged, очистка только своих файлов,
+  исходный файл не меняется. Зона: `src/Besm6.AspNetCore.Web/**`, `src/Besm6.Tui/**`,
+  соответствующие тесты.
+- **QW2. Host-tightening квот в Worker.**
+  Пробросить `HostQuotaPolicy`/`SessionCoordinatorOptions.FromHostPolicy` в
+  `WorkerSession` (новое поле `WorkerCommand` с дефолтом), проверить, что host
+  может ужесточить, но не ослабить default-квоты; тесты в `Besm6.Session.Tests`.
+  Зона: `src/Besm6.Session/Worker/**`, `Protocol/WorkerMessage.cs`, тесты.
+- **QW3. Legacy `EmulatorHub.Command("start")` через доверенный путь.**
+  Оставить совместимый адаптер, но провести старт через `SessionState.StartAsync`/
+  объяснение плана, чтобы не было обходной клиентской сборки; тест адаптера.
+  Зона: `src/Besm6.AspNetCore.Web/Hubs/EmulatorHub.cs`, `Sessions/**`, тесты Web.
+- **QW4. Known issues и финальная документация.**
+  Зафиксировать в README/`docs/modes-and-media.md`/разделе 15: DISPAK при часе
+  хоста `00:xx` (гость; хост-упаковка корректна), Android workload-блокер,
+  полный список проверок/непроверенного; актуализировать статусы G/H.
+  Зона: только `README.md`, `docs/**`.
+- **QW5 (запуск, не код).** Полный `Besm6.Web.UiChecks` (тяжёлые сценарии) и
+  `dotnet test` по проектам в эксклюзивном запуске; зафиксировать точные
+  результаты в разделе 15.
+
 ## Порядок запуска
 
 1. Сейчас: **A** (`general`) + **B** (`researcher`) параллельно.

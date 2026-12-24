@@ -1,4 +1,5 @@
 using Besm6.Session.Jobs;
+using Besm6.Session.Launch;
 
 namespace Besm6.Session.Protocol;
 
@@ -31,7 +32,8 @@ public sealed record WorkerCommand(
     string? CommandId = null,
     string? ClientJobId = null,
     JobRequestItem[]? Jobs = null,
-    string? JobId = null);
+    string? JobId = null,
+    HostQuotaPolicy? Quotas = null);
 
 public sealed record WorkerEvent(string Type, object? Data);
 

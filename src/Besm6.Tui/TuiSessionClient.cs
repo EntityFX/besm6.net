@@ -5,6 +5,7 @@ using Besm6.Session.Hosting;
 using Besm6.Session.Jobs;
 using Besm6.Session.Launch;
 using Besm6.Session.Protocol;
+using Besm6.Session.Resources;
 using Besm6.Session.Worker;
 
 namespace Besm6.Tui;
@@ -104,6 +105,9 @@ public sealed class TuiSessionClient : IAsyncDisposable
         try { await _session.HandleAsync(command); }
         finally { _commandGate.Release(); }
     }
+
+    private SessionResourceWorkspace OpenResourceWorkspace() => SessionResourceWorkspace.Open(_directory,
+        new SessionResourceWorkspaceOptions { DeleteOwnedResourcesOnDispose = false });
 
     public async Task<JobOptions?> LoadExampleAsync(string id, string profileId)
     {
@@ -324,9 +328,13 @@ public sealed class TuiSessionClient : IAsyncDisposable
             if (deckError is not null)
                 throw new ArgumentException("Файл не помещается в перфокарты OS Dubna: " + deckError);
         }
-        string mediaPath = Path.Combine(_directory, "media-" + Guid.NewGuid().ToString("N") + ".bin");
-        await File.WriteAllBytesAsync(mediaPath, content);
         string name = Path.GetFileName(full);
+        string mediaPath;
+        await using (SessionResourceWorkspace workspace = OpenResourceWorkspace())
+        {
+            StagedResource staged = await workspace.StageBytesAsync(content, name, maxBytes: 10_000_000);
+            mediaPath = Path.Combine(_directory, staged.Name);
+        }
         await SendCoreAsync(new WorkerCommand("submitJob", JobPath: mediaPath, Text: name));
         _store.SetJob(name, null);
     }
@@ -346,6 +354,7 @@ public sealed class TuiSessionClient : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(paths);
         if (paths.Count == 0) throw new ArgumentException("Укажите хотя бы один .dub-файл.", nameof(paths));
         var staged = new List<(string StagedName, string DisplayName)>(paths.Count);
+        await using SessionResourceWorkspace workspace = OpenResourceWorkspace();
         foreach (string path in paths)
         {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Укажите путь к .dub-файлу.");
@@ -356,9 +365,18 @@ public sealed class TuiSessionClient : IAsyncDisposable
             long length = new FileInfo(full).Length;
             if (length is 0 or > 10_000_000) throw new ArgumentException("Файл должен быть от 1 байта до 10 MB.");
             byte[] content = await File.ReadAllBytesAsync(full, cancellationToken);
-            string stagedName = "live-" + Guid.NewGuid().ToString("N") + ".dub";
-            await File.WriteAllBytesAsync(Path.Combine(_directory, stagedName), content, cancellationToken);
-            staged.Add((stagedName, Path.GetFileName(full)));
+            string displayName = Path.GetFileName(full);
+            try
+            {
+                StagedResource resource = await workspace.StageBytesAsync(content, displayName,
+                    maxBytes: 10_000_000, cancellationToken: cancellationToken);
+                staged.Add((resource.Name, displayName));
+            }
+            catch
+            {
+                await RemoveStagedAsync(workspace, staged.Select(item => item.StagedName));
+                throw;
+            }
         }
         string commandId = "tui-" + Guid.NewGuid().ToString("N");
         JobRequestItem[] items = staged.Select((item, index) => new JobRequestItem(
@@ -369,13 +387,22 @@ public sealed class TuiSessionClient : IAsyncDisposable
         _pendingReceipts[commandId] = completion;
         try
         {
-            await SendCoreAsync(new WorkerCommand("enqueueJobs",
-                SessionId: SessionId,
-                CommandId: commandId,
-                Jobs: items));
+            try
+            {
+                await SendCoreAsync(new WorkerCommand("enqueueJobs",
+                    SessionId: SessionId,
+                    CommandId: commandId,
+                    Jobs: items));
+            }
+            catch
+            {
+                await RemoveStagedAsync(workspace, staged.Select(item => item.StagedName));
+                throw;
+            }
             QueueReceiptData receipt = await completion.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             if (receipt.Status is not (EnqueueJobsStatus.Accepted or EnqueueJobsStatus.Replayed))
             {
+                await RemoveStagedAsync(workspace, staged.Select(item => item.StagedName));
                 string details = receipt.Issues.Length > 0
                     ? string.Join("; ", receipt.Issues.Select(issue => issue.Code + ": " + issue.Message))
                     : "команда отклонена " + receipt.Status;
@@ -386,6 +413,15 @@ public sealed class TuiSessionClient : IAsyncDisposable
         finally
         {
             _pendingReceipts.TryRemove(commandId, out _);
+        }
+    }
+
+    private static async Task RemoveStagedAsync(SessionResourceWorkspace workspace, IEnumerable<string> names)
+    {
+        foreach (string name in names)
+        {
+            try { await workspace.RemoveOwnedAsync(name, CancellationToken.None); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 
@@ -432,8 +468,14 @@ public sealed class TuiSessionClient : IAsyncDisposable
         long length = new FileInfo(full).Length;
         if (length is 0 or > 8_000_000 || length % 6 != 0)
             throw new ArgumentException("Use a dense image of 48-bit words (6 bytes each), up to 8 MB.");
-        string id = Guid.NewGuid().ToString("N");
-        await File.WriteAllBytesAsync(Path.Combine(_directory, "media-" + id + ".bin"), await File.ReadAllBytesAsync(full));
+        byte[] content = await File.ReadAllBytesAsync(full);
+        await using SessionResourceWorkspace workspace = OpenResourceWorkspace();
+        StagedResource staged = await workspace.StageBytesAsync(content, Path.GetFileName(full),
+            maxBytes: 8_000_000);
+        string id = staged.Name.StartsWith("media-", StringComparison.Ordinal) &&
+                    staged.Name.EndsWith(".bin", StringComparison.Ordinal)
+            ? staged.Name[6..^4]
+            : Guid.NewGuid().ToString("N");
         var entry = new MediaEntry("upload:" + id, Path.GetFileName(full), "000000000000", (int)(length / 6));
         _store.AddUploadedMedia(entry);
         return entry;

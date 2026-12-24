@@ -51,11 +51,9 @@ public sealed class EmulatorHub(
         var session = sessions.Get(Context.ConnectionId);
         if (command.Type == "start")
         {
-            command = command with { JobPath = Path.Combine(session.Directory, "job.dub") };
-            bool native = command.MachineModel is "os-boot" or "native-boot";
-            WebActiveLaunch? active = native ? LegacyActiveLaunch(command) : null;
-            await session.StartAsync(command, native, active);
-            await Clients.Caller.SendAsync("launchState", active);
+            // Legacy compatibility adapter: validate/start through the same trusted launch path as StartMachine.
+            string profileId = await ResolveLegacyProfileIdAsync(session, command.MachineModel, Context.ConnectionAborted);
+            await StartMachine(launch.FromLegacyStartCommand(command, profileId));
             return;
         }
         if (command.Type == "reset")
@@ -204,7 +202,8 @@ public sealed class EmulatorHub(
             MachineModel: machineModel,
             DecodeMemory: plan.Presentation.DecodeMemory,
             Jit: plan.JitEnabled,
-            KeepOsReady: plan.KeepOsReady);
+            KeepOsReady: plan.KeepOsReady,
+            Quotas: session.Quotas);
         Func<CancellationToken, Task>? prepare = nativeOs
             ? cancellationToken => EnsureNativeOsMachineConfigurationAsync(session, evaluation.Profile, cancellationToken)
             : null;
@@ -260,22 +259,26 @@ public sealed class EmulatorHub(
         };
     }
 
-    private static WebActiveLaunch LegacyActiveLaunch(WorkerCommand command) => new(
-        "LegacyNativeOs",
-        null,
-        nameof(LaunchEnvironment.NativeOsSession),
-        nameof(LaunchExecutionPath.NativeOsBoot),
-        nameof(LaunchOsFamily.Dubna),
-        IsNativeOs: true,
-        command.KeepOsReady,
-        command.Mode == "debug" ? nameof(LaunchWorkMode.Debug) : nameof(LaunchWorkMode.Full),
-        command.Speed ?? "max",
-        command.Jit,
-        "Legacy",
-        "Legacy",
-        "Legacy",
-        false,
-        false);
+    private async Task<string> ResolveLegacyProfileIdAsync(SessionState session, string machineModel,
+        CancellationToken cancellationToken)
+    {
+        if (profiles.TryGet(machineModel, out _)) return machineModel;
+        if (machineModel is "os-boot" or "native-boot")
+        {
+            string machinePath = Path.Combine(session.Directory, "machine.json");
+            if (File.Exists(machinePath))
+            {
+                try
+                {
+                    byte[] machineContent = await File.ReadAllBytesAsync(machinePath, cancellationToken);
+                    if (WebExampleAssets.IsDispakConfiguration(machineContent)) return "dispak";
+                }
+                catch (Exception ex) when (ex is IOException or JsonException or ArgumentException) { }
+            }
+            return "os-dubna-card";
+        }
+        return machineModel;
+    }
 
     private static string FormatLaunchErrors(WebLaunchExplanation explanation)
     {
@@ -384,9 +387,24 @@ public sealed class EmulatorHub(
     {
         if (content.Length is 0 or > 8_000_000 || content.Length % 6 != 0)
             throw new HubException("Use a dense image of 48-bit words (6 bytes each), up to 8 MB.");
-        string id = Guid.NewGuid().ToString("N");
         var session = sessions.Get(Context.ConnectionId);
-        await File.WriteAllBytesAsync(Path.Combine(session.Directory, "media-" + id + ".bin"), content);
+        string stagedName;
+        try
+        {
+            stagedName = await session.StageMediaAsync(content, fileName, cancellationToken: Context.ConnectionAborted);
+        }
+        catch (Besm6.Session.Resources.ResourceQuotaExceededException ex)
+        {
+            throw new HubException(ex.Message);
+        }
+        catch (IOException ex)
+        {
+            throw new HubException("Cannot stage the image: " + ex.Message);
+        }
+        string id = stagedName.StartsWith("media-", StringComparison.Ordinal) &&
+                    stagedName.EndsWith(".bin", StringComparison.Ordinal)
+            ? stagedName[6..^4]
+            : Guid.NewGuid().ToString("N");
         await Clients.Caller.SendAsync("mediaUploaded", new MediaEntry("upload:" + id, Path.GetFileName(fileName), "000000000000", content.Length / 6));
     }
 }

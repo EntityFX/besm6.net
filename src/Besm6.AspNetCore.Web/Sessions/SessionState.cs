@@ -471,6 +471,27 @@ public sealed class SessionState
         }
     }
 
+    /// <summary>Stages an uploaded dense image through the session resource workspace and quotas.</summary>
+    public async Task<string> StageMediaAsync(byte[] content, string fileName, long maxBytes = 8_000_000,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+        await _queueGate.WaitAsync(cancellationToken);
+        try
+        {
+            await using SessionResourceWorkspace workspace = OpenWorkspace();
+            StagedResource staged = await workspace.StageBytesAsync(content, Path.GetFileName(fileName),
+                maxBytes, cancellationToken: cancellationToken);
+            return staged.Name;
+        }
+        finally
+        {
+            _queueGate.Release();
+        }
+    }
+
     public async Task<WebQueueOperation> RequestSnapshotAsync(CancellationToken cancellationToken = default)
     {
         await _queueGate.WaitAsync(cancellationToken);
