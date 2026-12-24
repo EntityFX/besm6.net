@@ -1022,15 +1022,17 @@
       showError({message: 'Use 0–1,000,000,000 instructions (0 = unlimited) and a time limit from 0 to 3,600 seconds.'}); return;
     }
     clearTimeout(explainTimer); explainTimer = 0;
+    const previousState = state;
+    setState('Loading');
     const explanation = await refreshLaunchExplanation();
     if (!explanation || !explanation.succeeded) {
       const errors = (explanation?.issues || []).filter(issue => issue.severity === 'Error');
       showError({ message: errors.length ? errors.map(issueText).join('; ') : t('Cannot explain launch.') });
+      if (state === 'Loading') setState(previousState);
       return;
     }
     activeMode = document.querySelector('input[name=mode]:checked').value;
     clearMachine(); ui('error', '');
-    setState('Loading');
     try {
       const result = await connection.invoke('StartMachine', launchRequest());
       if (!result?.succeeded) {

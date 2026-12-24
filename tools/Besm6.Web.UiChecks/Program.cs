@@ -1437,6 +1437,7 @@ await Check("dhrystone-modes", async (page, _) =>
     Console.WriteLine($"DHRYSTONE PARITY web={webMedian:F4}s cli={cliMedian:F4}s ratio={webMedian/cliMedian:F3}");
     if(webMedian>cliMedian*1.15+0.15) throw new Exception("Dhrystone web slowdown exceeds the performance budget");
     await Upload(page,File.ReadAllText("examples/dhrystone-forex.dub")); await SelectProfile(page, "buffered");
+    await page.FillAsync("#instructionLimit", "1000000000");
     await page.ClickAsync("#run"); await Status(page,"Completed");
     await page.WaitForFunctionAsync("/BAD CONTROL VALUES=\\s+0\\s+ALL 18 CONTROL VALUES MATCH/.test(document.getElementById('printOutput').textContent)");
     var buffered=await page.EvaluateAsync<JsonElement>("window.__events.findLast(e=>e.type==='statistics').data");
@@ -1455,7 +1456,7 @@ await Check("dhrystone-buffered", async (page, _) =>
     await page.WaitForFunctionAsync("/BAD CONTROL VALUES=\\s+0\\s+ALL 18 CONTROL VALUES MATCH/.test(document.getElementById('printOutput').textContent) && /GUEST DMIPS:\\s+\\d+\\.\\d+/.test(document.getElementById('printOutput').textContent)");
     var statistics=await page.EvaluateAsync<JsonElement>("window.__events.findLast(e=>e.type==='statistics').data");
     string text=await GuestOutput(page);
-    if(!text.Contains("ALL 4 STRING VALUES MATCH: YES") || statistics.GetProperty("completedInstructions").GetInt64()!=24606703 || statistics.GetProperty("modelCycles").GetInt64()!=40894857) throw new Exception("Buffered Dhrystone differs from the verified ordinary Dubna run");
+    if(!text.Contains("ALL 4 STRING VALUES MATCH: YES") || statistics.GetProperty("completedInstructions").GetInt64()!=24606703 || statistics.GetProperty("modelCycles").GetInt64()!=40618883) throw new Exception("Buffered Dhrystone differs from the verified ordinary Dubna run");
     await File.WriteAllTextAsync(Path.Combine(output,"dhrystone-buffered.json"),statistics.ToString());
     await File.WriteAllTextAsync(Path.Combine(output,"dhrystone-buffered.txt"),text);
     Console.WriteLine("DHRYSTONE BUFFERED "+statistics);

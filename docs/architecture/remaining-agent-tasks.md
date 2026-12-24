@@ -237,7 +237,7 @@ UI-каркас на `LaunchPresetService` до завершения C.
 
 ## Быстрая очередь (quick wins)
 
-Статус на 2026-12-24: **QW1–QW4 выполнены** (workspace/квоты для прямых upload/media-путей Web/TUI, host-tightening квот в Worker, legacy `Command("start")` через доверенный план, known issues в документации). **QW5** (полный тяжёлый `Besm6.Web.UiChecks` и полный `dotnet test` одним процессом) остаётся.
+Статус на 2026-12-24: **QW1–QW4 выполнены** (workspace/квоты для прямых upload/media-путей Web/TUI, host-tightening квот в Worker, legacy `Command("start")` через доверенный план, known issues в документации). **QW5 выполнен частично**: полный `Besm6.Web.UiChecks` — 83 PASS / 4 FAIL (4 падения воспроизводятся на базовом `39f3064`, среда/тайминги); `media-mount-and-disassembly` регрессия исправлена; `dhrystone-*` проходят. Полный `dotnet test` одним процессом не запускался из-за нестабильности testhost.
 
 Не требуют внешних блокеров (Android workload, исходник гостя DISPAK, тяжёлые прогоны):
 
