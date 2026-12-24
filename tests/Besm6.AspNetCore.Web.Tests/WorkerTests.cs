@@ -260,6 +260,31 @@ public sealed class WorkerTests
     }
 
     [TestMethod]
+    public async Task ManualSnapshotBypassesBackgroundRefreshBudgetButKeepsItsOwnLimit()
+    {
+        string job = "*assem\nuj 1000\n*end file\n";
+        await using var f = new Fixture(); await f.StartAsync(job);
+        await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"), "debug",
+            InstructionLimit: 0, MachineModel: "dubna"));
+        await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Paused");
+        await f.SendAsync("resume");
+        await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Running");
+        await Task.Delay(1100);
+        int before = f.EventCounts.GetValueOrDefault("registers");
+        await f.Host.SendAsync(new WorkerCommand("snapshot"));
+        await f.UntilAsync("storage");
+        Assert.AreEqual(before + 1, f.EventCounts.GetValueOrDefault("registers"));
+        await f.Host.SendAsync(new WorkerCommand("snapshot", ForceSnapshot: true));
+        await f.UntilAsync("storage");
+        Assert.AreEqual(before + 2, f.EventCounts.GetValueOrDefault("registers"));
+        await f.Host.SendAsync(new WorkerCommand("snapshot", ForceSnapshot: true));
+        await f.UntilAsync("storage");
+        Assert.AreEqual(before + 2, f.EventCounts.GetValueOrDefault("registers"));
+        await f.SendAsync("stop");
+        await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Halted");
+    }
+
+    [TestMethod]
     public async Task MemoryDecodeIsOnlyIncludedWhenRequested()
     {
         await using var f = new Fixture(); await f.StartAsync(TwoInstructions);

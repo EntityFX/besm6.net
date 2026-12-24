@@ -33,7 +33,8 @@ public sealed record WorkerCommand(
     string? ClientJobId = null,
     JobRequestItem[]? Jobs = null,
     string? JobId = null,
-    HostQuotaPolicy? Quotas = null);
+    HostQuotaPolicy? Quotas = null,
+    bool ForceSnapshot = false);
 
 public sealed record WorkerEvent(string Type, object? Data);
 

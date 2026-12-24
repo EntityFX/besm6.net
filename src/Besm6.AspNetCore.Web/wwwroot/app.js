@@ -668,15 +668,16 @@
     const active = document.querySelector('.output-card .nav-link.active');
     if (active && active.closest('li')?.hidden) bootstrap.Tab.getOrCreateInstance($('manualTab')).show();
   };
-  const requestSnapshot = async (includeMachineState = true) => {
+  const requestSnapshot = async (includeMachineState = true, force = false) => {
     if (!ready || snapshotPending) return;
     const now = performance.now();
     if (state === 'Running') {
-      if (now - lastRunningSnapshotRequest < 1000) return;
+      if (!force && now - lastRunningSnapshotRequest < 1000) return;
       lastRunningSnapshotRequest = now;
     }
     snapshotPending = true; snapshotStarted = now;
-    if (!await command(includeMachineState ? 'snapshot' : 'devices', { memoryAddress, memoryCount: 32, decodeMemory: $('decodeMemory').checked })) snapshotPending = false;
+    if (!await command(includeMachineState ? 'snapshot' : 'devices',
+      { memoryAddress, memoryCount: 32, decodeMemory: $('decodeMemory').checked, forceSnapshot: force })) snapshotPending = false;
   };
   const formatNumber = (value, sourceBase, bits = 15) => {
     const text = parseInt(value, sourceBase).toString(numberBase).toUpperCase();
@@ -1064,7 +1065,7 @@
     if (text && (!valid.test(text) || address > 32767)) { showError({message: `Enter a ${addressName()} address from 0 to ${(32767).toString(numberBase).toUpperCase()}.`}); return; }
     memoryAddress = address;
     snapshotPending = false;
-    requestSnapshot();
+    requestSnapshot(true, true);
   };
   $('inspect').addEventListener('click', inspect);
   $('address').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inspect(); } });
@@ -1094,13 +1095,13 @@
   });
   $('autoRefresh').addEventListener('change', () => {
     $('panelLive').checked = $('autoRefresh').checked;
-    if ($('autoRefresh').checked && state === 'Running') requestSnapshot();
+    if ($('autoRefresh').checked && state === 'Running') requestSnapshot(true, true);
   });
   $('panelLive').addEventListener('change', () => {
     $('autoRefresh').checked = $('panelLive').checked;
     $('autoRefresh').dispatchEvent(new Event('change'));
   });
-  $('panelRefresh').addEventListener('click', () => requestSnapshot());
+  $('panelRefresh').addEventListener('click', () => requestSnapshot(true, true));
   $('panelTab').addEventListener('shown.bs.tab', () => {
     lamps.render();
     if (ready && (hasSnapshot || ['Running', 'Paused'].includes(state))) requestSnapshot();
@@ -1143,12 +1144,31 @@
 
   // При смене профиля/режима машины — перефильтровать примеры.
 
+  // Accessible keyboard navigation across the visible device output tabs.
+  document.querySelectorAll('.output-tabs [role="tab"]').forEach(tab => {
+    tab.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      const tabs = [...document.querySelectorAll('.output-tabs [role="tab"]')]
+        .filter(item => !item.disabled && !item.closest('li')?.hidden);
+      const current = tabs.indexOf(tab);
+      if (current < 0 || tabs.length === 0) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const next = event.key === 'Home' ? 0
+        : event.key === 'End' ? tabs.length - 1
+        : (current + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
+      const target = tabs[next];
+      bootstrap.Tab.getOrCreateInstance(target).show();
+      target.focus();
+    }, true);
+  });
+
   const refreshTimer = setInterval(() => {
     if (ready && state === 'Running') {
       if (snapshotPending && performance.now() - snapshotStarted > 1500) snapshotPending = false;
       requestSnapshot($('autoRefresh').checked || performance.now() < panelWatchUntil);
     }
-  }, 1000);
+  }, 1050);
   // Console and mirror share the same one-second diagnostic budget during RUN.
   window.addEventListener('pagehide', () => {
     stopAutoStep(); closePanelChannel(); clearInterval(refreshTimer);

@@ -934,6 +934,8 @@ await Check("drop-upload-and-tabs", async (page, _) =>
     await page.ClickAsync("#punchTab");
     if (!await page.Locator("#punchPane").IsVisibleAsync()) throw new Exception("Punch tab not visible");
     await page.PressAsync("#punchTab", "ArrowLeft");
+    await page.WaitForFunctionAsync("document.getElementById('panelTab').getAttribute('aria-selected') === 'true'");
+    await page.Keyboard.PressAsync("ArrowLeft");
     await page.WaitForFunctionAsync("document.getElementById('printTab').getAttribute('aria-selected') === 'true'");
 });
 await Check("parallel-source-jobs", async (first, _) =>
@@ -1028,7 +1030,7 @@ foreach (string mode in new[] { "full", "debug" })
         (()=>{const e=window.__events.filter(e=>e.type==='memory'&&e.data.words[0].address==='1004').slice(-4);return {intervals:e.slice(1).map((v,i)=>v.at-e[i].at),values:e.map(v=>v.data.words[0].hex)}})()
         """);
         var intervals = measurements.GetProperty("intervals").EnumerateArray().Select(x => x.GetDouble()).ToArray();
-        if (intervals.Average() is < 150 or > 700) throw new Exception("Unexpected refresh interval: " + measurements);
+        if (intervals.Average() is < 800 or > 1800) throw new Exception("Unexpected refresh interval: " + measurements);
         if (measurements.GetProperty("values").EnumerateArray().Select(x => x.GetString()).Distinct().Count() < 2)
             throw new Exception("Memory is not changing during execution");
         await page.ClickAsync("#pause"); await Status(page, "Paused");
@@ -1044,7 +1046,7 @@ await Check("auto-refresh-toggle", async (page, _) =>
     if (await page.IsCheckedAsync("#autoRefresh")) throw new Exception("Auto-refresh should default to off");
     string job = Raw(new[] { Asm("xta 1002, *61 77777"), Asm("uj 1001"), 515UL }.Concat(Bytes("M0,0\nD100,100\n")));
     await Upload(page, job);
-    await page.CheckAsync("input[value=full]"); await page.FillAsync("#instructionLimit", "1000000000");
+    await page.CheckAsync("input[value=full]"); await page.FillAsync("#instructionLimit", "0");
     await page.ClickAsync("#plotterTab"); await page.ClickAsync("#run"); await Status(page, "Running");
     await page.WaitForFunctionAsync("Number(document.getElementById('plotterCanvas').dataset.segments)>0");
     await Task.Delay(650);

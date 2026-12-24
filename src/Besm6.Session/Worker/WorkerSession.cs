@@ -41,6 +41,7 @@ public sealed partial class WorkerSession : IDisposable
     private Action<Opcode>? _stepObserver;
     private int _snapshotRequested;
     private long _lastMachineSnapshotAt;
+    private long _lastForcedSnapshotAt;
     private int _memoryAddress = -1;
     private int _memoryCount = 32;
     private long _punchPosition;
@@ -169,9 +170,10 @@ public sealed partial class WorkerSession : IDisposable
                 _memoryAddress = command.MemoryAddress;
                 _memoryCount = Math.Clamp(command.MemoryCount, 1, 128);
                 if (!_terminal && _resume.IsSet && _runTask is { IsCompleted: false })
-                    Interlocked.Or(ref _snapshotRequested, command.Type == "snapshot" ? 1 : 2);
+                    Interlocked.Or(ref _snapshotRequested,
+                        (command.Type == "snapshot" ? 1 : 2) | (command.ForceSnapshot ? 4 : 0));
                 else
-                    await SendSnapshotAsync(command.Type == "snapshot");
+                    await SendSnapshotAsync(command.Type == "snapshot", command.ForceSnapshot);
                 break;
             default: throw new InvalidDataException($"Unknown command: {command.Type}");
         }
@@ -455,7 +457,7 @@ public sealed partial class WorkerSession : IDisposable
         if (Volatile.Read(ref _snapshotRequested) != 0)
         {
             int requested = Interlocked.Exchange(ref _snapshotRequested, 0);
-            SendSnapshotAsync((requested & 1) != 0).GetAwaiter().GetResult();
+            SendSnapshotAsync((requested & 1) != 0, (requested & 4) != 0).GetAwaiter().GetResult();
         }
         if (!_resume.IsSet)
         {
@@ -494,7 +496,7 @@ public sealed partial class WorkerSession : IDisposable
         await SendStateAsync("Completed");
     }
 
-    private async Task SendSnapshotAsync(bool includeMachineState = true)
+    private async Task SendSnapshotAsync(bool includeMachineState = true, bool force = false)
     {
         if (_machine is null) return;
         await _snapshotLock.WaitAsync();
@@ -503,10 +505,15 @@ public sealed partial class WorkerSession : IDisposable
             // Limit before disassembly, memory reads, register inspection and
             // serialization. A fast/misbehaving client cannot slow RUN by
             // requesting more diagnostic snapshots. Pause/step/stop are immediate.
+            // Explicit user snapshots may override a recent background refresh, but
+            // keep their own one-per-second budget so the run cannot be flooded.
             bool running = !_terminal && !_waitingForInput && _resume.IsSet
                 && _stepBudget < 0 && _runTask is { IsCompleted: false };
+            bool forcedAllowed = force && (_lastForcedSnapshotAt == 0
+                || Stopwatch.GetElapsedTime(_lastForcedSnapshotAt) >= TimeSpan.FromSeconds(1));
             if (includeMachineState && running && _lastMachineSnapshotAt != 0
-                && Stopwatch.GetElapsedTime(_lastMachineSnapshotAt) < TimeSpan.FromSeconds(1))
+                && Stopwatch.GetElapsedTime(_lastMachineSnapshotAt) < TimeSpan.FromSeconds(1)
+                && !forcedAllowed)
                 includeMachineState = false;
             await _output.FlushAsync();
             if (includeMachineState)
@@ -536,6 +543,7 @@ public sealed partial class WorkerSession : IDisposable
                 await SendAsync("memory", new MemoryData(words));
                 await SendAsync("machineRegisters", machineState);
                 _lastMachineSnapshotAt = Stopwatch.GetTimestamp();
+                if (force && forcedAllowed) _lastForcedSnapshotAt = _lastMachineSnapshotAt;
             }
             await SendDeviceOutputAsync();
         }
