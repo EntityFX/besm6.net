@@ -154,12 +154,28 @@ writes the merged configuration to `job.dub`. If the worker starts a `.dub`
 for `os-boot` without the staged sidecar configuration, it stages the bundled
 `native-dubna-card.json` itself and attaches the deck. The worker runs the
 same `NativeOsBootSession` and streams the decoded operator console and printer
-listings to the terminal and print panels. After an OS Dubna profile reaches
-the planner prompt (or finishes a job), the worker keeps that booted machine
-alive; selecting a `.dub` example and clicking **Run example** submits it into
-the live OS via the `A1P`/`01В` operator order without rebooting. A standalone machine `.json` with
-`"nativeOs": "dubna"` or `"dispak"` still selects the cold-boot worker when
-uploaded explicitly.
+listings to the terminal and print panels.
+
+Both OS Dubna and DISPAK accept one queue of `.dub` tasks: before boot (staged
+in the machine JSON), during boot/busy execution, and after the queue drains.
+The queue belongs to the active `SessionId`, not to the dropdown selection;
+changing a profile only updates the settings of the next run and does not load
+an example or reset the active session. Live tasks are validated and encoded on
+the trusted worker side (card deck for Dubna, `DispakJobTape` for DISPAK) and
+are never compiled by the host. Keeping the same guest machine alive after the
+queue requires the explicit **Keep OS ready** checkbox
+(`KeepOsReady`, profile `keepOsReady`; legacy `os-dubna`/`os-dubna-card`
+profiles default to on, `dispak` defaults to off). Without it the worker sends
+the final `Completed` state and rejects later submissions with an explicit
+error instead of silently starting a new machine. The CLI equivalent is
+`besm6 launch --preset os-dubna|dispak --keep-os` with `add FILE`,
+`pause-queue`, `resume-queue`, `queue`, `status` and `exit` commands.
+
+A standalone machine `.json` with `"nativeOs": "dubna"` or `"dispak"` still
+selects the cold-boot worker when uploaded explicitly. Strict `OsDubna` /
+`OsDispak` plans never fall back to hosted execution; legacy `native` and
+`supervisor-hardware` keep the existing hosted-toolchain heuristic for
+`.dub` and report that resolution as a visible warning.
 
 For DISPAK the selected `.dub` is not a card deck. The Web layer wraps it with
 `DispakJobTape.Encode` in the reference paper-tape envelope (preamble with GS
@@ -170,7 +186,11 @@ that tape to FS0, boots to `CM1`, then runs the reference operator sequence:
 panel request `FS8`, periodic `WCPP` polls until the job-completion marker,
 `ONL A0` to bring the printer online, and `HOMB` polls until the standalone
 `HET` completion response. Printer lines stream to the Web Print panel while the
-job runs. Without a paper tape the DISPAK profile only boots to `CM1`.
+job runs. Without a paper tape the DISPAK profile only boots to `CM1`. The
+DISPAK operator dialog state (stage, poll deadlines, console/ready search
+positions, `HET` marker boundary and cumulative instruction count) persists
+across `RunOperator` calls, so later live tasks resume the same dialog without
+re-boot, re-scanning old markers, or resetting counters.
 
 OS profiles preset `speed=max`, `full` mode and an instruction limit, and
 disable `decodeMemory`, `statistics`, `jit` and `autoRefresh` (they add tracing

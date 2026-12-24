@@ -33,6 +33,8 @@ namespace Besm6.Cli
             var commandList = new List<ICommand>
             {
                 new RunCommand(),
+                new LaunchCommand(),
+                new PresetsCommand(),
                 new MachineCommand(),
                 new OsCommand(),
                 new AsmCommand(),

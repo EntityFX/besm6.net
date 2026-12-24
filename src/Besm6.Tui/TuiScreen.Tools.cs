@@ -198,7 +198,7 @@ public sealed partial class TuiScreen
         MachineProfile profile = _profiles.Get(profileId);
         Act(async () =>
         {
-            if (profile.LiveOs && _client.LiveOsProfileId == profileId &&
+            if (profile.OsProfile && _client.LiveOsProfileId == profileId &&
                 id.EndsWith(".dub", StringComparison.OrdinalIgnoreCase))
             {
                 await _client.SubmitLiveJobAsync(id);

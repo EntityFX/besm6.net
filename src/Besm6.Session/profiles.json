@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 1,
   "profiles": [
     {
       "id": "hosted",
@@ -16,7 +17,14 @@
       "decodeMemory": true,
       "jit": false,
       "osProfile": false,
-      "liveOs": false
+      "liveOs": false,
+      "scenario": "HostedDubna",
+      "environment": "HostedSession",
+      "osFamily": "None",
+      "executionModel": "Functional",
+      "keepOsReady": false,
+      "aliases": ["hosted-dubna"],
+      "configurableFields": ["speed", "mode", "instructionLimit", "wallClockLimitMs", "guestClock", "statistics", "jit", "autoRefresh", "decodeMemory"]
     },
     {
       "id": "dubna",
@@ -34,7 +42,14 @@
       "decodeMemory": true,
       "jit": false,
       "osProfile": false,
-      "liveOs": false
+      "liveOs": false,
+      "scenario": "HostedDubna",
+      "environment": "HostedSession",
+      "osFamily": "None",
+      "executionModel": "Functional",
+      "keepOsReady": false,
+      "aliases": [],
+      "configurableFields": ["speed", "mode", "instructionLimit", "wallClockLimitMs", "guestClock", "statistics", "jit", "autoRefresh", "decodeMemory"]
     },
     {
       "id": "buffered",
@@ -52,7 +67,14 @@
       "decodeMemory": true,
       "jit": false,
       "osProfile": false,
-      "liveOs": false
+      "liveOs": false,
+      "scenario": "HostedDubna",
+      "environment": "HostedSession",
+      "osFamily": "None",
+      "executionModel": "Functional",
+      "keepOsReady": false,
+      "aliases": ["dubna-buffered"],
+      "configurableFields": ["speed", "mode", "instructionLimit", "wallClockLimitMs", "guestClock", "statistics", "jit", "autoRefresh", "decodeMemory"]
     },
     {
       "id": "supervisor-functional",
@@ -70,7 +92,14 @@
       "decodeMemory": true,
       "jit": false,
       "osProfile": false,
-      "liveOs": false
+      "liveOs": false,
+      "scenario": "HostedDubna",
+      "environment": "Hybrid",
+      "osFamily": "None",
+      "executionModel": "Functional",
+      "keepOsReady": false,
+      "aliases": ["supervisor-hosted"],
+      "configurableFields": ["speed", "mode", "instructionLimit", "wallClockLimitMs", "guestClock", "statistics", "jit", "autoRefresh", "decodeMemory"]
     },
     {
       "id": "supervisor-hardware",
@@ -88,7 +117,14 @@
       "decodeMemory": true,
       "jit": false,
       "osProfile": false,
-      "liveOs": false
+      "liveOs": false,
+      "scenario": "StandaloneMachine",
+      "environment": "StandaloneMachine",
+      "osFamily": "None",
+      "executionModel": "Hardware",
+      "keepOsReady": false,
+      "aliases": [],
+      "configurableFields": ["speed", "mode", "instructionLimit", "wallClockLimitMs", "guestClock", "statistics", "jit", "autoRefresh", "decodeMemory"]
     },
     {
       "id": "native",
@@ -106,7 +142,14 @@
       "decodeMemory": true,
       "jit": false,
       "osProfile": false,
-      "liveOs": false
+      "liveOs": false,
+      "scenario": "StandaloneMachine",
+      "environment": "StandaloneMachine",
+      "osFamily": "None",
+      "executionModel": "Hardware",
+      "keepOsReady": false,
+      "aliases": ["native-hardware"],
+      "configurableFields": ["speed", "mode", "instructionLimit", "wallClockLimitMs", "guestClock", "statistics", "jit", "autoRefresh", "decodeMemory"]
     },
     {
       "id": "os-dubna",
@@ -125,7 +168,14 @@
       "decodeMemory": false,
       "jit": false,
       "osProfile": true,
-      "liveOs": true
+      "liveOs": true,
+      "scenario": "OsDubna",
+      "environment": "NativeOsSession",
+      "osFamily": "Dubna",
+      "executionModel": "Functional",
+      "keepOsReady": false,
+      "aliases": [],
+      "configurableFields": ["speed", "mode", "instructionLimit", "wallClockLimitMs", "guestClock", "statistics", "jit", "autoRefresh", "decodeMemory"]
     },
     {
       "id": "os-dubna-card",
@@ -144,7 +194,14 @@
       "decodeMemory": false,
       "jit": false,
       "osProfile": true,
-      "liveOs": true
+      "liveOs": true,
+      "scenario": "OsDubna",
+      "environment": "NativeOsSession",
+      "osFamily": "Dubna",
+      "executionModel": "Functional",
+      "keepOsReady": false,
+      "aliases": [],
+      "configurableFields": ["speed", "mode", "instructionLimit", "wallClockLimitMs", "guestClock", "statistics", "jit", "autoRefresh", "decodeMemory"]
     },
     {
       "id": "dispak",
@@ -163,7 +220,14 @@
       "decodeMemory": false,
       "jit": false,
       "osProfile": true,
-      "liveOs": false
+      "liveOs": false,
+      "scenario": "OsDispak",
+      "environment": "NativeOsSession",
+      "osFamily": "Dispak",
+      "executionModel": "Functional",
+      "keepOsReady": false,
+      "aliases": ["os-dispak"],
+      "configurableFields": ["speed", "mode", "instructionLimit", "wallClockLimitMs", "guestClock", "statistics", "jit", "autoRefresh", "decodeMemory"]
     }
   ]
 }

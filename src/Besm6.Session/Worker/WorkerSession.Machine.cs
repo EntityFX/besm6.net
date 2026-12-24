@@ -15,6 +15,9 @@ public sealed partial class WorkerSession
     private bool _hostedDubDevices = true;
     private NativeOsBootSession? _nativeOsBoot;
     private WorkerCommand? _machineCommand;
+    private bool _keepOsReady;
+    private bool _jobsClosed;
+    private bool _keepOsReadyIdle;
     private ExecutionStatistics? _standaloneStatistics;
     private bool _decodeMemory = true;
 
@@ -160,10 +163,11 @@ public sealed partial class WorkerSession
     {
         var session = _nativeOsBoot ?? throw new InvalidOperationException(
             "Boot a native OS profile before submitting a .dub task.");
-        if (session.IsDispak)
-            throw new InvalidOperationException("Live task submission is available for OS Dubna card jobs.");
-        if (!session.IsLive)
-            throw new InvalidOperationException("Native OS is not ready at the planner prompt yet.");
+        if (_jobsClosed)
+            throw new InvalidOperationException(
+                "The native OS session is closed. Start it with Keep OS ready to submit further tasks.");
+        if (session.Phase == NativeOsBootPhase.Failed)
+            throw new InvalidOperationException("The native OS session failed and cannot accept jobs.");
         if (command.JobPath is null) throw new InvalidDataException("A live task requires a staged .dub file.");
         string fullPath = Path.GetFullPath(command.JobPath);
         string sessionRoot = Path.GetFullPath(_directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
@@ -174,16 +178,35 @@ public sealed partial class WorkerSession
         if (string.IsNullOrWhiteSpace(text))
             throw new InvalidDataException("The .dub task is empty.");
         string name = string.IsNullOrWhiteSpace(command.Text) ? Path.GetFileName(fullPath) : command.Text!;
-        string? deckError = Besm6.Runtime.Devices.NativeCardDeckText.ValidateDeck(text);
-        if (deckError is not null)
-            throw new InvalidDataException("The .dub deck cannot be punched for OS Dubna: " + deckError);
-        session.EnqueueJob(new NativeOsJobInput("card", text, 0, name));
+        string kind;
+        string payload;
+        if (session.IsDispak)
+        {
+            try { payload = DispakJobTape.Encode(text); }
+            catch (ArgumentException ex) { throw new InvalidDataException(ex.Message, ex); }
+            kind = "paperTape";
+        }
+        else
+        {
+            string? deckError = Besm6.Runtime.Devices.NativeCardDeckText.ValidateDeck(text);
+            if (deckError is not null)
+                throw new InvalidDataException("The .dub deck cannot be punched for OS Dubna: " + deckError);
+            payload = text;
+            kind = "card";
+        }
+        session.EnqueueJob(new NativeOsJobInput(kind, payload, 0, name));
         await SendNativeOsJobsAsync();
         if (_runTask is { IsCompleted: false } && !_terminal)
-            return;
-        if (_runTask is not null)
+        {
+            // While the operator loop is still running it will pick up the new job
+            // at its safe boundary; only wait when it is already finalizing the kept-ready state.
+            if (!_keepOsReadyIdle) return;
+            await _runTask.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        if (_runTask is not null && !_runTask.IsCompleted)
             await _runTask.WaitAsync(TimeSpan.FromSeconds(5));
         _runTask = null;
+        _keepOsReadyIdle = false;
         _pauseReached = null;
         _terminal = false;
         _runCancellation?.Dispose();

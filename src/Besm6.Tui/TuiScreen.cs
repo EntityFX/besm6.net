@@ -72,6 +72,7 @@ public sealed partial class TuiScreen
     private CheckboxControl _decodeMemoryCheckbox = null!;
     private CheckboxControl _autoRefreshCheckbox = null!;
     private CheckboxControl _autoStepCheckbox = null!;
+    private CheckboxControl _keepOsCheckbox = null!;
     private PromptControl _stepDelayPrompt = null!;
     private MarkupControl _jobMarkup = null!;
     private MarkupControl _peripheralMarkup = null!;
@@ -408,14 +409,14 @@ public sealed partial class TuiScreen
 
     private bool EnsureLiveOs(MachineProfile profile)
     {
-        if (!profile.LiveOs)
+        if (!profile.OsProfile)
         {
-            _store.MarkError("Выбранный профиль не поддерживает live-задания: выберите OS Dubna.");
+            _store.MarkError("Выбранный профиль не поддерживает гостевую ОС: выберите OS Dubna или OS Диспак.");
             return false;
         }
         if (!string.Equals(_client.LiveOsProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
         {
-            _store.MarkError("ОС ещё не запущена: нажмите «▶ Запуск» и дождитесь выхода на планировщик.");
+            _store.MarkError("ОС ещё не запущена или не удерживается: включите «Оставлять ОС загруженной» и нажмите «▶ Запуск».");
             return false;
         }
         return true;
@@ -616,7 +617,9 @@ public sealed partial class TuiScreen
         bool statistics = _statisticsCheckbox.Checked;
         bool jit = _jitCheckbox.Checked;
         bool decode = _decodeMemoryCheckbox.Checked;
-        Act(() => _client.StartAsync(profileId, mode, speed, limit, wallMs, guestClock, statistics, jit, decode));
+        bool keepOsReady = _keepOsCheckbox.Checked;
+        Act(() => _client.StartAsync(profileId, mode, speed, limit, wallMs, guestClock, statistics, jit, decode,
+            keepOsReady));
     }
 
     private static string SelectedValue(DropdownControl dropdown, string fallback) =>
@@ -646,7 +649,7 @@ public sealed partial class TuiScreen
         ControlsRow(_speedDropdown, _modeDropdown),
         ControlsRow(_limitPrompt, _wallPrompt),
         ControlsRow(_guestClockCheckbox, _jitCheckbox, _statisticsCheckbox),
-        ControlsRow(_decodeMemoryCheckbox, _autoRefreshCheckbox),
+        ControlsRow(_decodeMemoryCheckbox, _autoRefreshCheckbox, _keepOsCheckbox),
         ControlsRow(_autoStepCheckbox, _stepDelayPrompt),
         Section("Текущее задание"),
         _jobMarkup,
@@ -704,6 +707,7 @@ public sealed partial class TuiScreen
         _decodeMemoryCheckbox = new CheckboxBuilder().WithLabel("Декодировать память").Checked(true).Build();
         _autoRefreshCheckbox = new CheckboxBuilder().WithLabel("Автообновление (1 с)").Checked(false).Build();
         _autoStepCheckbox = new CheckboxBuilder().WithLabel("Автошаг (debug)").Checked(false).Build();
+        _keepOsCheckbox = new CheckboxBuilder().WithLabel("Оставлять ОС загруженной").Checked(false).Build();
         _stepDelayPrompt = new PromptBuilder().WithPrompt("Задержка шага, с: ").WithInput("1").WithMaxLength(6).WithInputWidth(5).Build();
         _jobMarkup = Markup("[dim](задание не выбрано)[/]");
         _peripheralMarkup = Markup("[dim](периферия: профиль не получен)[/]");
@@ -730,8 +734,7 @@ public sealed partial class TuiScreen
         if (!_profileEventsReady) return;
         MachineProfile profile = _profiles.Get(SelectedProfileId());
         ApplyProfileDefaults(profile);
-        if (profile.OsProfile && profile.DefaultExample is not null)
-            Act(async () => await ApplyOptionsOnUi(await _client.LoadExampleAsync(profile.DefaultExample, profile.Id)));
+        // Selecting a profile only updates launch settings; loading an example is an explicit action.
     }
 
     private void ApplyProfileDefaults(MachineProfile profile)
@@ -745,6 +748,7 @@ public sealed partial class TuiScreen
         _statisticsCheckbox.Checked = profile.Statistics;
         _autoRefreshCheckbox.Checked = profile.AutoRefresh;
         _decodeMemoryCheckbox.Checked = profile.DecodeMemory;
+        _keepOsCheckbox.Checked = profile.KeepOsReady ?? profile.LiveOs;
         if (profile.DefaultExample is { Length: > 0 } defaultExample)
             SelectByValue(_fileExampleDropdown, defaultExample);
     }

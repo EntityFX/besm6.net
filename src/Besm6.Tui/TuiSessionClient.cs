@@ -22,6 +22,7 @@ public sealed class TuiSessionClient : IAsyncDisposable
     private readonly object _profileGate = new();
     private string? _startedProfileId;
     private string? _liveOsProfileId;
+    private bool _keepOsRequested;
     private bool _disposed;
 
     public TuiSessionClient(Config config, TuiSessionStore store, MachineProfileCatalog profiles, ExampleCatalog? examples = null)
@@ -62,13 +63,13 @@ public sealed class TuiSessionClient : IAsyncDisposable
         {
             lock (_profileGate)
             {
-                if (completion.Success && _startedProfileId is "os-dubna" or "os-dubna-card")
+                if (completion.Success && _startedProfileId is not null && _keepOsRequested)
                     _liveOsProfileId = _startedProfileId;
                 else if (!completion.Success)
                     _liveOsProfileId = null;
             }
         }
-        else if (ev.Type == "error")
+        else if (ev.Type is "error" or "reset")
         {
             lock (_profileGate) _liveOsProfileId = null;
         }
@@ -222,10 +223,22 @@ public sealed class TuiSessionClient : IAsyncDisposable
         long length = new FileInfo(full).Length;
         if (length is 0 or > 10_000_000) throw new ArgumentException("Файл должен быть от 1 байта до 10 MB.");
         byte[] content = await File.ReadAllBytesAsync(full);
-        string? deckError = Besm6.Runtime.Devices.NativeCardDeckText.ValidateDeck(
-            System.Text.Encoding.UTF8.GetString(content).TrimStart('\uFEFF'));
-        if (deckError is not null)
-            throw new ArgumentException("Файл не помещается в перфокарты OS Dubna: " + deckError);
+        string text = System.Text.Encoding.UTF8.GetString(content).TrimStart('\uFEFF');
+        string? startedProfileId;
+        lock (_profileGate) startedProfileId = _startedProfileId;
+        bool isDispak = startedProfileId is not null &&
+            string.Equals(_profiles.Get(startedProfileId).OsFamily, "Dispak", StringComparison.OrdinalIgnoreCase);
+        if (isDispak)
+        {
+            try { Besm6.Runtime.Loading.DispakJobTape.Encode(text); }
+            catch (ArgumentException ex) { throw new ArgumentException(ex.Message, ex); }
+        }
+        else
+        {
+            string? deckError = Besm6.Runtime.Devices.NativeCardDeckText.ValidateDeck(text);
+            if (deckError is not null)
+                throw new ArgumentException("Файл не помещается в перфокарты OS Dubna: " + deckError);
+        }
         string mediaPath = Path.Combine(_directory, "media-" + Guid.NewGuid().ToString("N") + ".bin");
         await File.WriteAllBytesAsync(mediaPath, content);
         string name = Path.GetFileName(full);
@@ -249,13 +262,16 @@ public sealed class TuiSessionClient : IAsyncDisposable
     }
 
     public async Task StartAsync(string profileId, string mode, string speed, long instructionLimit,
-        long wallClockLimitMs, bool guestClock, bool statistics, bool jit, bool decodeMemory)
+        long wallClockLimitMs, bool guestClock, bool statistics, bool jit, bool decodeMemory,
+        bool keepOsReady = false)
     {
         MachineProfile profile = _profiles.Get(profileId);
+        bool effectiveKeepOs = profile.OsProfile && (keepOsReady || profile.LiveOs || profile.KeepOsReady == true);
         lock (_profileGate)
         {
-            _startedProfileId = profile.LiveOs ? profile.Id : null;
+            _startedProfileId = profile.OsProfile ? profile.Id : null;
             _liveOsProfileId = null;
+            _keepOsRequested = effectiveKeepOs;
         }
         _store.ClearMachine();
         _store.ClearError();
@@ -269,7 +285,8 @@ public sealed class TuiSessionClient : IAsyncDisposable
             Statistics: statistics,
             MachineModel: profile.MachineModel,
             DecodeMemory: decodeMemory,
-            Jit: jit));
+            Jit: jit,
+            KeepOsReady: effectiveKeepOs));
     }
 
     public Task PauseAsync() => SendCoreAsync(new WorkerCommand("pause"));
@@ -286,6 +303,7 @@ public sealed class TuiSessionClient : IAsyncDisposable
         {
             _startedProfileId = null;
             _liveOsProfileId = null;
+            _keepOsRequested = false;
         }
         await SendCoreAsync(new WorkerCommand("reset"));
     }

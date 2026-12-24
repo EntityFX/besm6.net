@@ -32,6 +32,9 @@ namespace Besm6.Cli
                 Console.Error.WriteLine($"Usage: {Usage}");
                 return 1;
             }
+            if (args.Any(argument => argument == "--preset" ||
+                    argument.StartsWith("--preset=", StringComparison.Ordinal)))
+                return new LaunchCommand().Execute(args, fromRun: true);
 
             if (!RunOptions.TryParse(args, out var options, out string? error))
             {

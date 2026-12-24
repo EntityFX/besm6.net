@@ -20,9 +20,14 @@ public sealed class SessionRegistry : IHostedService
     {
         string id = Guid.NewGuid().ToString("N");
         string directory = Path.Combine(_root, id);
+        SessionState? session = null;
         var worker = new WorkerProcessHost(new WorkerOptions(directory, "besm6-" + id),
-            value => _hub.Clients.Client(connectionId).SendAsync("workerEvent", value));
-        var session = new SessionState(id, directory, worker);
+            value =>
+            {
+                session?.Observe(value);
+                return _hub.Clients.Client(connectionId).SendAsync("workerEvent", value);
+            });
+        session = new SessionState(id, directory, worker);
         if (!_sessions.TryAdd(connectionId, session)) throw new InvalidOperationException("Session exists.");
         try
         {

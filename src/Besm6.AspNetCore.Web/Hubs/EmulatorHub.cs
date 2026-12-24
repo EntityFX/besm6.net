@@ -108,7 +108,7 @@ public sealed class EmulatorHub(SessionRegistry sessions, ExampleCatalog example
         return string.IsNullOrWhiteSpace(config.DispakImages) ? null : config.ResolvePath(config.DispakImages);
     }
 
-    /// <summary>Submit a catalog .dub example to an already booted native OS Dubna session.</summary>
+    /// <summary>Submit a catalog .dub example to a live native OS session (Dubna or Dispak).</summary>
     public async Task SubmitLiveJob(string exampleId)
     {
         if (!examples.TryGetPath(exampleId, out string path) ||
@@ -133,6 +133,17 @@ public sealed class EmulatorHub(SessionRegistry sessions, ExampleCatalog example
         if (content.Length is 0 or > 10_000_000)
             throw new HubException("File must be between 1 byte and 10 MB.");
         var session = sessions.Get(Context.ConnectionId);
+        if (session.CanQueueLive)
+        {
+            // The same guest OS instance accepts more tasks before boot, while booting,
+            // while busy and after the previous queue has drained.
+            string mediaPath = Path.Combine(session.Directory, "media-" + Guid.NewGuid().ToString("N") + ".bin");
+            await File.WriteAllBytesAsync(mediaPath, content);
+            await session.Worker.SendAsync(new WorkerCommand("submitJob", JobPath: mediaPath,
+                Text: Path.GetFileName(fileName)));
+            await Clients.Caller.SendAsync("jobQueued", Path.GetFileName(fileName));
+            return;
+        }
         string machinePath = Path.Combine(session.Directory, "machine.json");
         byte[] machineContent;
         if (File.Exists(machinePath))

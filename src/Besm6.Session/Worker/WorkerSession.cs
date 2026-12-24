@@ -132,6 +132,7 @@ public sealed partial class WorkerSession : IDisposable
                 break;
             case "stop":
                 _terminal = true;
+                if (_nativeOsBoot is not null) _jobsClosed = true;
                 if (_runCancellation is not null) _ = _runCancellation.CancelAsync();
                 _resume.Set();
                 if (_runTask is not null) await _runTask.WaitAsync(TimeSpan.FromSeconds(5));
@@ -178,6 +179,9 @@ public sealed partial class WorkerSession : IDisposable
         _runCancellation = null;
         _standalone = false; _machineCommand = null; _standaloneStatistics = null;
         _nativeOsBoot = null;
+        _keepOsReady = false;
+        _jobsClosed = false;
+        _keepOsReadyIdle = false;
         await SendAsync("nativeOsJobs", Array.Empty<NativeJobData>());
         _standaloneConfiguration = null;
         _standaloneMounts = [];
@@ -228,6 +232,9 @@ public sealed partial class WorkerSession : IDisposable
         _hardwareDub = false;
         _hostedDubDevices = true;
         _nativeOsBoot = null;
+        _keepOsReady = command.KeepOsReady;
+        _jobsClosed = false;
+        _keepOsReadyIdle = false;
         _standaloneConfiguration = null;
         _standaloneMounts = [];
         _decodeMemory = command.DecodeMemory;
@@ -371,6 +378,12 @@ public sealed partial class WorkerSession : IDisposable
                     : _standalone ? RunStandalone()
                     : _debug ? _loader!.RunLoaded() : _loader!.RunScript(_jobPath!);
                 _instructions = result.Instructions;
+                if (_nativeOsBoot is not null && _keepOsReady && result.Success && !_terminal)
+                {
+                    _keepOsReadyIdle = true;
+                    await KeepNativeOsAsync();
+                    return;
+                }
                 await CompleteAsync(result);
             }
             catch (OperationCanceledException) { }
@@ -422,10 +435,24 @@ public sealed partial class WorkerSession : IDisposable
         if (_standalone && _machineCommand!.Statistics) await SendAsync("statistics", _standaloneStatistics);
         else if (_loader?.CollectStatistics == true)
             await SendAsync("statistics", _standaloneStatistics ?? _loader.Statistics);
+        if (_nativeOsBoot is not null && !_keepOsReady) _jobsClosed = true;
         await SendAsync("completed", new CompletionData(result.Success, result.Stopped,
             result.LimitExceeded, result.K, _instructions, result.ErrorMessage
                 ?? (result.LimitExceeded ? "Instruction or wall clock limit reached." : null)));
         await SendStateAsync(result.Success ? "Completed" : "Failed");
+    }
+
+    /// <summary>Complete the current queue but keep the SAME guest machine alive for more jobs.</summary>
+    private async Task KeepNativeOsAsync()
+    {
+        if (_terminal) return;
+        _keepOsReadyIdle = true;
+        Interlocked.Exchange(ref _snapshotRequested, 0);
+        await SendSnapshotAsync();
+        await SendNativeOsJobsAsync();
+        if (_standalone && _machineCommand!.Statistics) await SendAsync("statistics", _standaloneStatistics);
+        await SendAsync("completed", new CompletionData(true, true, false, _machine!.Cpu.K, _instructions, null));
+        await SendStateAsync("Completed");
     }
 
     private async Task SendSnapshotAsync(bool includeMachineState = true)

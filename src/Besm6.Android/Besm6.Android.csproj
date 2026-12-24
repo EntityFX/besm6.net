@@ -24,6 +24,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Besm6.Runtime\Besm6.Runtime.csproj" />
     <ProjectReference Include="..\Besm6.Assembler\Besm6.Assembler.csproj" />
+    <ProjectReference Include="..\Besm6.Session\Besm6.Session.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -37,6 +38,8 @@
                   Link="tapes\%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="..\..\examples\**\*.dub"
                   Link="examples\%(RecursiveDir)%(Filename)%(Extension)" />
+    <AndroidAsset Include="..\Besm6.Session\profiles.json"
+                  Link="profiles.json" />
   </ItemGroup>
 
   <ItemGroup>

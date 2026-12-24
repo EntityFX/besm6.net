@@ -40,6 +40,7 @@
     $('statistics').checked = !!profile.statistics;
     $('autoRefresh').checked = !!profile.autoRefresh;
     $('decodeMemory').checked = !!profile.decodeMemory;
+    if ($('keepOsReady')) $('keepOsReady').checked = !!(profile.keepOsReady || profile.liveOs);
   };
   const currentMachineModel = () => profilesById[$('machineModel').value]?.machineModel || $('machineModel').value;
   const selectJobFormat = format => {
@@ -51,13 +52,13 @@
   let terminalPending = false;
   let activeMode = 'full', state = 'Idle';
   let jobQueue = [];
-  // A completed OS Dubna boot stays live in the worker and accepts new card
-  // jobs from Examples without a reboot.
-  let liveOsProfile = null, startedProfile = null;
-  const isLiveOs = () => liveOsProfile && liveOsProfile === $('machineModel').value
-    && profilesById[liveOsProfile]?.liveOs === true;
+  // A kept native OS session (Dubna or Dispak) stays live in the worker and
+  // accepts queued .dub jobs without a reboot. The queue belongs to the session,
+  // not to the currently selected dropdown item.
+  let liveOsProfile = null, startedProfile = null, startedKeepOs = false;
+  const isLiveOs = () => liveOsProfile && profilesById[liveOsProfile]?.osProfile === true;
   const renderJobQueue = () => {
-    const isOsProfile = profilesById[$('machineModel').value]?.osProfile === true;
+    const isOsProfile = profilesById[$('machineModel').value]?.osProfile === true || isLiveOs();
     $('jobQueuePanel').hidden = !isOsProfile;
     $('jobQueueList').hidden = jobQueue.length === 0;
     $('jobQueueList').replaceChildren(...jobQueue.map((name, index) => {
@@ -161,8 +162,8 @@
     $('stop').disabled = !ready || !['Running', 'WaitingInput', 'Paused', 'Stepping', 'Loading'].includes(state);
     $('file').disabled = !ready || uploading || active;
     $('dropzone').setAttribute('aria-disabled', String($('file').disabled));
-    const osProfile = Object.hasOwn(osProfiles, $('machineModel').value);
-    $('queueAdd').disabled = !ready || uploading || active || !osProfile;
+    const osProfile = Object.hasOwn(osProfiles, $('machineModel').value) || isLiveOs();
+    $('queueAdd').disabled = !ready || uploading || !osProfile;
     $('queueFile').disabled = $('queueAdd').disabled;
     renderJobQueue();
     document.querySelectorAll('input[name=mode], #speed, #machineModel, #instructionLimit, #wallClockLimit, #guestClock, #jit, #statistics')
@@ -180,17 +181,12 @@
   const applyOsProfile = async id => {
     const profile = osProfiles[id];
     if (!profile || !ready) return;
-    liveOsProfile = null;
+    // Choosing a profile only updates launch settings; it never loads an example
+    // or replaces the uploaded file, queue or active session.
     $('machineModel').value = id;
     applyProfileDefaults(profile);
     ui('error', '');
-    uploading = true; refreshButtons();
-    try {
-      await connection.invoke('LoadExampleWithModel', profile.defaultExample, profile.machineModel);
-      $('file').value = ''; ui('error', '');
-      $('machineModel').value = id;
-    } catch (error) { showError(error); }
-    finally { uploading = false; refreshButtons(); }
+    refreshButtons();
   };
   const appendText = (element, text) => {
     pendingOutput.set(element, (pendingOutput.get(element) || '') + text);
@@ -555,20 +551,22 @@
       case 'commandError':
         stopAutoStep(); terminalPending = false; refreshButtons(); showError(d); break;
       case 'error': stopAutoStep(); refreshButtons(); showError(d); break;
-      case 'reset': liveOsProfile = null; clearMachine(); ui('error', ''); break;
+      case 'reset':
+        liveOsProfile = null; startedProfile = null; startedKeepOs = false;
+        clearMachine(); ui('error', ''); break;
       case 'statistics': renderStatistics(d); break;
       case 'completed':
         stopAutoStep();
-        if (d.success && startedProfile && profilesById[startedProfile]?.liveOs)
+        if (d.success && startedProfile && profilesById[startedProfile]?.osProfile && startedKeepOs)
           liveOsProfile = startedProfile;
-        else if (!d.success) liveOsProfile = null;
+        else liveOsProfile = null;
         refreshButtons();
         if (!d.success) showError({message: d.errorMessage || (d.limitExceeded ? 'Instruction or time limit reached.' : 'Execution failed.')});
         break;
     }
   });
   connection.onreconnecting(() => {
-    ready = false; uploaded = false; liveOsProfile = null; startedProfile = null;
+    ready = false; uploaded = false; liveOsProfile = null; startedProfile = null; startedKeepOs = false;
     closePanelChannel();
     media.sessionLost();
     $('file').value = '';
@@ -603,7 +601,7 @@
   $('queueAdd').addEventListener('click', () => { if (!$('queueAdd').disabled) $('queueFile').click(); });
   $('queueFile').addEventListener('change', async e => {
     const files = [...e.target.files]; e.target.value = '';
-    if (!files.length || !ready || uploading || activeStates.has(state)) return;
+    if (!files.length || !ready || uploading) return;
     if (files.some(file => !/\.dub$/i.test(file.name) || !file.size || file.size > 10_000_000)) {
       showError({ message: t('Select .dub task files up to 10 MB.') }); return;
     }
@@ -621,8 +619,7 @@
     finally { uploading = false; refreshButtons(); }
   });
   $('machineModel').addEventListener('change', async () => {
-    if (!ready || uploading || activeStates.has(state)) return;
-    liveOsProfile = null; startedProfile = null;
+    if (!ready || uploading) return;
     const selected = $('machineModel').value;
     if (osProfiles[selected]) { await applyOsProfile(selected); return; }
     applyProfileDefaults(profilesById[selected]);
@@ -695,9 +692,10 @@
     const selectedProfile = $('machineModel').value;
     liveOsProfile = null;
     startedProfile = Object.hasOwn(osProfiles, selectedProfile) ? selectedProfile : null;
+    startedKeepOs = $('keepOsReady').checked;
     clearMachine(); ui('error', '');
     setState('Loading');
-    if (!await command('start', { mode: activeMode, speed, guestClock, statistics, jit, instructionLimit, wallClockLimitMs, machineModel: currentMachineModel(), decodeMemory: $('decodeMemory').checked })) setState('Idle');
+    if (!await command('start', { mode: activeMode, speed, guestClock, statistics, jit, instructionLimit, wallClockLimitMs, machineModel: currentMachineModel(), decodeMemory: $('decodeMemory').checked, keepOsReady: startedKeepOs })) setState('Idle');
   });
   for (const [id, nextState] of [['pause', 'Pausing'], ['resume', 'Running'], ['step', 'Stepping'], ['stop', 'Stopping'], ['reset', 'Resetting']])
     $(id).addEventListener('click', async () => {

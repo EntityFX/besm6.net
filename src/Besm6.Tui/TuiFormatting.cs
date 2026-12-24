@@ -164,6 +164,7 @@ public static class TuiFormatting
         "Running" => "Выполняется",
         "Paused" => "Пауза",
         "Completed" => "Готово",
+        "Ready" => "Готова",
         "Failed" => "Ошибка",
         "Halted" => "Остановлено",
         "WaitingInput" => "Ожидание ввода",
@@ -406,8 +407,8 @@ public static class TuiFormatting
 
     public static string FormatLiveStatus(TuiSnapshot snapshot, MachineProfile profile, string? liveProfileId)
     {
-        if (!profile.LiveOs)
-            return "[dim]Профиль не поддерживает живую ОС. Выберите OS Dubna (планировщик или карты).[/]";
+        if (!profile.OsProfile)
+            return "[dim]Профиль не поддерживает гостевую ОС. Выберите OS Dubna или OS Диспак.[/]";
         if (snapshot.State == "Failed")
             return "[red]✖ ОС остановлена из-за ошибки[/] [dim]— перезапустите «▶ Запуск».[/]";
         string label = Escape(profile.ShortLabel ?? profile.Label);
@@ -417,6 +418,7 @@ public static class TuiFormatting
         {
             "Running" => "выполняется",
             "Completed" => "готова",
+            "Ready" => "готова к следующему заданию",
             "Paused" => "пауза",
             "Failed" => "ошибка",
             "Halted" => "остановлена",
