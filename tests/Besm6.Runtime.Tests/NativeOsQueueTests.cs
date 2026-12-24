@@ -113,6 +113,33 @@ public sealed class NativeOsQueueTests
     }
 
     [TestMethod]
+    public void DubnaFunctionalLongCardDeckCompletesWithoutCardDriverTimeout()
+    {
+        var configuration = LoadDubnaMediaConfig();
+        string hello = File.ReadAllText(HelloDeckPath);
+        var lines = new List<string> { "*NAME LONG", "*FORTRAN" };
+        for (int index = 0; index < 140; index++) lines.Add("C PAD CARD");
+        lines.AddRange(hello.Replace("\r\n", "\n").Split('\n').Skip(2));
+        string deck = string.Join('\n', lines);
+        var session = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Functional,
+            Speed = ExecutionSpeed.Max,
+            InstructionBudget = 500_000_000,
+            ChunkInstructions = 100_000,
+            PrinterUnits = 1,
+            AdditionalJobs = [new NativeOsJobInput("card", deck, 0, "long-hello")],
+        });
+        session.Prepare();
+        var result = session.RunOperator(500_000_000);
+        Assert.IsNull(result.ErrorMessage, result.ErrorMessage);
+        Assert.IsTrue(session.CardJobCompleted, session.ConsoleText);
+        Assert.AreEqual(NativeOsBootPhase.Completed, session.Phase);
+        AssertJobPrintedHello(session, session.Jobs[0]);
+        Assert.IsFalse(session.ConsoleText.Contains("ОШ ВУ", StringComparison.Ordinal), session.ConsoleText);
+    }
+
+    [TestMethod]
     public void DispakPrequeuedTapeJobsRunSequentiallyOnOneBoot()
     {
         var mediaBefore = HashMedia(DispakMediaDirectory);

@@ -567,9 +567,12 @@ public sealed class NativeOsBootSession
         Boot.PatchDiscChecksum();
         Boot.StartDispatcher();
         Boot.ConfigureConsole(_options.SerialPeriodTicks, _options.TimerPeriodTicks);
-        // reference functional instruction-count calibration.
+        // reference functional instruction-count calibration. Large card decks
+        // (for example the Dhrystone OS job) overrun the OS Dubna card driver at
+        // the original 2,500-tick cadence with "ОШ ВУ К0"; 5,000 keeps the short
+        // hello deck working and lets long decks finish.
         Machine.SupervisorIo!.CompletionDelayTicks = 20;
-        Machine.SupervisorIo.CardColumnTicks = 2_500;
+        Machine.SupervisorIo.CardColumnTicks = 5_000;
         if (_options.PrinterUnits > 0)
         {
             Boot.ConfigurePrinter(0);
@@ -721,7 +724,7 @@ public sealed class NativeOsBootSession
 
         Boot.ConfigureConsole(_options.SerialPeriodTicks, _options.TimerPeriodTicks, parallelConsole: false);
         Machine.SupervisorIo!.CompletionDelayTicks = 20;
-        Machine.SupervisorIo.CardColumnTicks = 2_500;
+        Machine.SupervisorIo.CardColumnTicks = 5_000;
         foreach (var tape in _paperTapes)
             Machine.SupervisorIo.AttachPaperTapeText(tape.Reader, tape.Text);
         EnsureFirstJobAttached();

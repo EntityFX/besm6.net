@@ -192,6 +192,13 @@ positions, `HET` marker boundary and cumulative instruction count) persists
 across `RunOperator` calls, so later live tasks resume the same dialog without
 re-boot, re-scanning old markers, or resetting counters.
 
+`examples/dhrystone-os.dub` is the Dhrystone 2.1 deck for real OS Dubna card input
+and DISPAK paper tape (prints `DHRYSTONE GUEST CPU SECONDS` and
+`DHRYSTONE GUEST DMIPS`). The measured functional/hardware + JIT matrix for both
+OSes is in [`reports/dhrystone-os-matrix-2026-12-24.md`](../reports/dhrystone-os-matrix-2026-12-24.md).
+Functional OS Dubna card input uses a 5,000-tick column cadence so long decks
+(over ~110 cards) complete without the guest card-driver `ОШ ВУ К0` timeout.
+
 OS profiles preset `speed=max`, `full` mode and an instruction limit, and
 disable `decodeMemory`, `statistics`, `jit` and `autoRefresh` (they add tracing
 work to the run). Media directories default to repo-local `media/os-dubna`/`media/dispak`;
