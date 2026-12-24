@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Besm6.Jit;
+using Besm6.Jit.Integration;
 using Besm6.Runtime;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Devices;
@@ -20,7 +22,7 @@ public sealed class LaunchCommand : ICommand
     public string Description => "Resolve a launch preset and run its program, machine or OS job queue";
     public string Usage =>
         "besm6 launch [--preset ID] [--machine FILE.json] [--job FILE.dub]... " +
-        "[--execution functional|hardware] [--speed original|max|virtual] [--limit N] " +
+        "[--execution functional|hardware] [--speed original|max|virtual] [--limit N] [--jit] " +
         "[--printer 0|1|2] [--drum25] [--clock-profile book110|toii100] " +
         "[--device-profile transcript|historical] [--keep-os] [--script FILE] " +
         "[--explain] [--json] [--quiet] [--config FILE]";
@@ -40,6 +42,7 @@ public sealed class LaunchCommand : ICommand
         public bool Stats;
         public bool GuestClock;
         public bool Profile;
+        public bool Jit;
         public bool Buffered;
         public bool SupervisorHosted;
         public bool SupervisorHardware;
@@ -117,6 +120,7 @@ public sealed class LaunchCommand : ICommand
                 case "--stats": options.Stats = true; break;
                 case "--guest-clock": options.GuestClock = true; break;
                 case "--profile": options.Profile = true; break;
+                case "--jit": options.Jit = true; break;
                 case "--buffered-memory": options.Buffered = true; break;
                 case "--supervisor-hosted":
                 case "--supervisor-functional": options.SupervisorHosted = true; break;
@@ -267,6 +271,7 @@ public sealed class LaunchCommand : ICommand
         LaunchOverrides overrides = new();
         if (options.Execution is { } execution) overrides = overrides with { ExecutionModel = execution };
         if (options.Speed is { } speed) overrides = overrides with { Tempo = speed };
+        if (options.Jit) overrides = overrides with { Jit = true };
         if (options.Limit is { } limit)
         {
             overrides = scenario is LaunchScenario.OsDubna or LaunchScenario.OsDispak
@@ -331,6 +336,7 @@ public sealed class LaunchCommand : ICommand
         runArgs.Add(plan.Limits.HostedInstructionLimit.EffectiveValue.ToString());
         if (plan.GuestClock) runArgs.Add("--guest-clock");
         if (plan.CollectStatistics) runArgs.Add("--stats");
+        if (plan.JitEnabled) runArgs.Add("--jit");
         if (options.Profile) runArgs.Add("--profile");
         if (!string.IsNullOrWhiteSpace(options.ConfigPath))
         {
@@ -370,11 +376,23 @@ public sealed class LaunchCommand : ICommand
             runArgs.Add(plan.Limits.HostedInstructionLimit.EffectiveValue.ToString());
             if (plan.GuestClock) runArgs.Add("--guest-clock");
             if (plan.CollectStatistics) runArgs.Add("--stats");
+            if (plan.JitEnabled) runArgs.Add("--jit");
             if (plan.Machine.ExecutionModel == MachineExecutionModel.Hardware) runArgs.Add("--supervisor-hardware");
             return new RunCommand().Execute(runArgs.ToArray());
         }
         throw new ArgumentException("Standalone machine launch requires either a machine JSON without jobs " +
             "or exactly one program file.");
+    }
+
+    private static JitProcessorHook AttachNativeJit(NativeOsBootSession session, Options options)
+    {
+        var jit = Config.Load(options.ConfigPath).Jit;
+        return JitProcessorHook.Attach(session.Machine.Cpu, new JitCacheOptions
+        {
+            CompileThreshold = jit.CompileThreshold,
+            MaxBlockInstructions = jit.MaxBlockInstructions,
+            Profile = jit.Profile,
+        });
     }
 
     private static int RunNativeOs(ResolvedLaunchPlan plan, MachineJobConfiguration configuration,
@@ -419,6 +437,7 @@ public sealed class LaunchCommand : ICommand
             AdditionalJobs = inputs.Count > 0 ? inputs : null,
         };
         NativeOsBootSession session = NativeOsBootSession.Create(configuration, bootOptions);
+        using JitProcessorHook? jitHook = plan.JitEnabled ? AttachNativeJit(session, options) : null;
         Action<NativeOsBootProgress>? progress = options.Quiet ? null : sample =>
         {
             if (sample.State is "planner" or "dispak-ready" or "card-job" or "dispak-job" or "dispak-printed")

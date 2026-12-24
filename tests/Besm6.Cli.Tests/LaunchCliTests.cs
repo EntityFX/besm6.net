@@ -66,6 +66,20 @@ public sealed class LaunchCliTests
     }
 
     [TestMethod]
+    public void LaunchExplain_WithJit_ReportsCallOverride()
+    {
+        string job = Path.Combine(RepositoryPaths.Root, "examples", "decks", "hello.dub");
+        if (!File.Exists(job)) Assert.Inconclusive("examples/decks/hello.dub is unavailable.");
+        var output = new StringWriter();
+        var error = new StringWriter();
+        int code = CliApplication.Run(
+            ["launch", "--preset", "os-dubna", "--job", job, "--jit", "--explain"], output, error);
+        Assert.AreEqual(0, code, error.ToString());
+        StringAssert.Contains(output.ToString(), "JIT: True");
+        StringAssert.Contains(output.ToString(), "jit=CallOverride");
+    }
+
+    [TestMethod]
     public void LaunchUnknownPreset_IsStructuredError()
     {
         var output = new StringWriter();

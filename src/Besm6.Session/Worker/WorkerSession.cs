@@ -263,12 +263,30 @@ public sealed partial class WorkerSession : IDisposable
         _keepOsReady = command.KeepOsReady;
         _keepOsReadyIdle = false;
         _nativeBootDone = false;
+        JobSnapshot[] preStartPending = _coordinator.GetSnapshot().Jobs
+            .Where(job => job.Status == JobStatus.Pending)
+            .OrderBy(job => job.Order)
+            .ToArray();
+        if (preStartPending.Length > 0 && !await IsNativeOsStartAsync(command))
+            throw new InvalidDataException("Queued jobs require a native OS session.");
         // Host policy can tighten queue/staging quotas, but FromHostPolicy clamps to design defaults.
         SessionCoordinatorOptions coordinatorOptions = SessionCoordinatorOptions.FromHostPolicy(
             command.Quotas ?? new HostQuotaPolicy(), ValidateJobContent);
         _coordinator = new SessionCoordinator(_coordinator.SessionId,
             new StagedFileJobContentSource(_directory, coordinatorOptions.MaxJobBytes), coordinatorOptions);
         SessionSnapshot queueSnapshot = _coordinator.Reset();
+        if (preStartPending.Length > 0)
+        {
+            JobRequestItem[] restoredItems = preStartPending
+                .Select(job => new JobRequestItem(job.ClientJobId, job.DisplayName, job.ContentId))
+                .ToArray();
+            EnqueueJobsResult restored = _coordinator.EnqueueJobs(new EnqueueJobsRequest(
+                _coordinator.SessionId, "prestart-" + Guid.NewGuid().ToString("N"), restoredItems));
+            if (!restored.Succeeded)
+                throw new InvalidDataException("Cannot restore the pre-start queue: " +
+                    string.Join("; ", restored.Issues.Select(issue => issue.Message)));
+            queueSnapshot = _coordinator.GetSnapshot();
+        }
         _standaloneConfiguration = null;
         _standaloneMounts = [];
         _decodeMemory = command.DecodeMemory;

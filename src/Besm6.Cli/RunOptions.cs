@@ -7,7 +7,7 @@ namespace Besm6.Cli;
 /// <summary>Immutable invocation data, separated from machine creation and execution.</summary>
 internal sealed record RunOptions
 {
-    internal const string Usage = "besm6 run <file.dub> [--supervisor-functional|--supervisor-hosted|--supervisor-hardware] [--execution functional|hardware] [--speed original|max|virtual] [--stats] [--guest-clock] [--machine-state] [--limit N (0 = unlimited)] [--verbose] [--trace] [--dump-mem FILE] [--dump-mem-at N] [--dump-mem-count N] [--no-wall-clock] [--no-loop-detect] [--hang-detect|--no-hang-detect] [--profile] [--config path]";
+    internal const string Usage = "besm6 run <file.dub> [--supervisor-functional|--supervisor-hosted|--supervisor-hardware] [--execution functional|hardware] [--speed original|max|virtual] [--stats] [--guest-clock] [--machine-state] [--limit N (0 = unlimited)] [--verbose] [--trace] [--dump-mem FILE] [--dump-mem-at N] [--dump-mem-count N] [--no-wall-clock] [--no-loop-detect] [--hang-detect|--no-hang-detect] [--profile] [--jit] [--config path]";
     internal string JobFile { get; init; } = string.Empty;
     internal long? Limit { get; init; }
     internal bool Verbose { get; init; }
@@ -23,6 +23,7 @@ internal sealed record RunOptions
     internal bool HangDetect { get; init; }
     internal bool NoHangDetect { get; init; }
     internal bool Profile { get; init; }
+    internal bool Jit { get; init; }
     internal bool Stats { get; init; }
     internal bool GuestClock { get; init; }
     internal bool BufferedMemory { get; init; }
@@ -62,6 +63,7 @@ internal sealed record RunOptions
         bool hangDetect = false;
         bool noHangDetect = false;
         bool profile = false;
+        bool jit = false;
         bool stats = false;
         bool guestClock = false;
         bool bufferedMemory = false, machineState = false, supervisorHostedServices = false, supervisorHardware = false;
@@ -170,6 +172,9 @@ internal sealed record RunOptions
                     // Гистограмма опкодов + модельное время по таблице тактов БЭСМ-6.
                     profile = true;
                     break;
+                case "--jit":
+                    jit = true;
+                    break;
                                     }
         }
 
@@ -190,6 +195,7 @@ internal sealed record RunOptions
             HangDetect = hangDetect,
             NoHangDetect = noHangDetect,
             Profile = profile,
+            Jit = jit,
             Stats = stats,
             GuestClock = guestClock,
             BufferedMemory = bufferedMemory,

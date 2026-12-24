@@ -297,7 +297,7 @@ public sealed class TuiLaunchAndQueueTests
     }
 
     [TestMethod]
-    public async Task EnqueueLiveJobs_BeforeNativeOsStart_ReturnsRejectedReceiptWithoutRealOs()
+    public async Task EnqueueLiveJobs_BeforeNativeOsStart_QueuesPendingJob()
     {
         var store = new TuiSessionStore();
         await using var client = new TuiSessionClient(new Config(), store, MachineProfileCatalog.Load());
@@ -305,23 +305,24 @@ public sealed class TuiLaunchAndQueueTests
         await File.WriteAllTextAsync(jobPath, TinyJob);
         Assert.IsFalse(string.IsNullOrWhiteSpace(client.SessionId));
 
-        InvalidOperationException? error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => client.EnqueueLiveJobAsync(jobPath));
-        StringAssert.Contains(error.Message, "SessionNotStarted");
+        QueueReceiptData receipt = await client.EnqueueLiveJobAsync(jobPath);
+        Assert.AreEqual(EnqueueJobsStatus.Accepted, receipt.Status);
+        Assert.IsNotNull(receipt.Receipt);
+        Assert.AreEqual("before-start.dub", receipt.Receipt.Jobs.Single().DisplayName);
+        Assert.AreEqual(JobStatus.Pending, receipt.Receipt.Jobs.Single().Status);
 
         await WaitUntilAsync(() => store.Capture().LastQueueReceipt is not null &&
                                    store.Capture().QueueSnapshot is not null,
             TimeSpan.FromSeconds(5), () => "Queue receipt/state was not delivered to the TUI store.");
         TuiSnapshot snapshot = store.Capture();
         Assert.IsNotNull(snapshot.LastQueueReceipt);
-        Assert.AreEqual(EnqueueJobsStatus.Rejected, snapshot.LastQueueReceipt.Status);
-        Assert.AreEqual(QueueIssueCode.SessionNotStarted, snapshot.LastQueueReceipt.Issues.Single().Code);
+        Assert.AreEqual(EnqueueJobsStatus.Accepted, snapshot.LastQueueReceipt.Status);
         Assert.IsNotNull(snapshot.QueueSnapshot);
         Assert.AreEqual(client.SessionId, snapshot.QueueSnapshot.SessionId);
-        StringAssert.Contains(store.Error, "Boot a native OS");
+        Assert.AreEqual(1, snapshot.QueueSnapshot.PendingCount);
+        Assert.IsTrue(string.IsNullOrWhiteSpace(store.Error), store.Error);
         string text = string.Join('\n', TuiFormatting.FormatSessionQueue(snapshot));
-        StringAssert.Contains(text, "SessionNotStarted");
-        StringAssert.Contains(text, "отклонено");
+        StringAssert.Contains(text, "before-start.dub");
     }
 
     [TestMethod]

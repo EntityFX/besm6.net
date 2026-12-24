@@ -13,6 +13,11 @@ internal sealed class WorkerOutputBuffer : IDisposable
     private readonly Task _pump;
     private int _bufferedCharacters;
 
+    internal int PendingCharacters
+    {
+        get { lock (_gate) return _bufferedCharacters; }
+    }
+
     internal WorkerOutputBuffer(Func<string, string, Task> send)
     {
         _send = send;

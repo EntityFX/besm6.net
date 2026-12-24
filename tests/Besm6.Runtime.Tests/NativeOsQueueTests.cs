@@ -195,6 +195,131 @@ public sealed class NativeOsQueueTests
     }
 
     [TestMethod]
+    public void DispakHardwarePrequeuedTapeJobsRunSequentiallyOnOneBoot()
+    {
+        var mediaBefore = HashMedia(DispakMediaDirectory);
+        var configuration = LoadDispakConfig();
+        string tape = HelloTape();
+        var session = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Hardware,
+            Speed = ExecutionSpeed.Max,
+            InstructionBudget = 200_000_000,
+            ChunkInstructions = 100_000,
+            PrinterUnits = 1,
+            AdditionalJobs =
+            [
+                new NativeOsJobInput("paperTape", tape, 0, "hw-one"),
+                new NativeOsJobInput("paperTape", tape, 0, "hw-two"),
+            ],
+        });
+        session.Prepare();
+        var result = session.RunOperator();
+        Assert.IsNull(result.ErrorMessage, result.ErrorMessage);
+        Assert.AreEqual(MachineExecutionModel.Hardware, session.Machine.ExecutionModel);
+        Assert.IsTrue(session.PlannerReached, session.ConsoleText);
+        Assert.IsTrue(session.AllJobsCompleted, string.Join("; ", session.Jobs));
+        Assert.IsTrue(session.DispakJobCompleted);
+        Assert.IsTrue(session.DispakPrinterCompleted);
+        Assert.AreEqual(NativeOsBootPhase.Completed, session.Phase);
+        Assert.AreEqual(2, session.Jobs.Count);
+        AssertJobPrintedHello(session, session.Jobs[0]);
+        AssertJobPrintedHello(session, session.Jobs[1]);
+        AssertMediaUnchanged(DispakMediaDirectory, mediaBefore);
+    }
+
+    [TestMethod]
+    public void DispakOriginalTempoPrequeuedTapeJobsRunSequentiallyOnOneBoot()
+    {
+        var configuration = LoadDispakConfig();
+        string tape = HelloTape();
+        var session = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Functional,
+            Speed = ExecutionSpeed.Original,
+            InstructionBudget = 400_000_000,
+            ChunkInstructions = 100_000,
+            PrinterUnits = 1,
+            AdditionalJobs =
+            [
+                new NativeOsJobInput("paperTape", tape, 0, "orig-one"),
+                new NativeOsJobInput("paperTape", tape, 0, "orig-two"),
+            ],
+        });
+        session.Prepare();
+        var result = session.RunOperator();
+        Assert.IsNull(result.ErrorMessage, result.ErrorMessage);
+        Assert.IsTrue(session.AllJobsCompleted, string.Join("; ", session.Jobs));
+        Assert.IsTrue(session.DispakPrinterCompleted);
+        Assert.AreEqual(NativeOsBootPhase.Completed, session.Phase);
+        Assert.AreEqual(2, session.Jobs.Count);
+        AssertJobPrintedHello(session, session.Jobs[0]);
+        AssertJobPrintedHello(session, session.Jobs[1]);
+    }
+
+    [TestMethod]
+    public void DubnaHardwarePrequeuedCardJobsRunSequentiallyOnOneBoot()
+    {
+        var mediaBefore = HashMedia(OsDubnaMediaDirectory);
+        var configuration = LoadDubnaMediaConfig();
+        string deck = File.ReadAllText(HelloDeckPath);
+        var session = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Hardware,
+            Speed = ExecutionSpeed.Max,
+            InstructionBudget = 150_000_000,
+            ChunkInstructions = 100_000,
+            PrinterUnits = 1,
+            AdditionalJobs =
+            [
+                new NativeOsJobInput("card", deck, 0, "hw-one"),
+                new NativeOsJobInput("card", deck, 0, "hw-two"),
+            ],
+        });
+        session.Prepare();
+        var result = session.RunOperator();
+        Assert.IsNull(result.ErrorMessage, result.ErrorMessage);
+        Assert.AreEqual(MachineExecutionModel.Hardware, session.Machine.ExecutionModel);
+        Assert.IsTrue(session.PlannerReached, session.ConsoleText);
+        Assert.IsTrue(session.AllJobsCompleted, string.Join("; ", session.Jobs));
+        Assert.IsTrue(session.CardJobCompleted);
+        Assert.AreEqual(NativeOsBootPhase.Completed, session.Phase);
+        Assert.AreEqual(2, session.Jobs.Count);
+        AssertJobPrintedHello(session, session.Jobs[0]);
+        AssertJobPrintedHello(session, session.Jobs[1]);
+        AssertMediaUnchanged(OsDubnaMediaDirectory, mediaBefore);
+    }
+
+    [TestMethod]
+    public void DubnaOriginalTempoPrequeuedCardJobsRunSequentiallyOnOneBoot()
+    {
+        var configuration = LoadDubnaMediaConfig();
+        string deck = File.ReadAllText(HelloDeckPath);
+        var session = NativeOsBootSession.Create(configuration, new NativeOsBootOptions
+        {
+            ExecutionModel = MachineExecutionModel.Functional,
+            Speed = ExecutionSpeed.Original,
+            InstructionBudget = 150_000_000,
+            ChunkInstructions = 100_000,
+            PrinterUnits = 1,
+            AdditionalJobs =
+            [
+                new NativeOsJobInput("card", deck, 0, "orig-one"),
+                new NativeOsJobInput("card", deck, 0, "orig-two"),
+            ],
+        });
+        session.Prepare();
+        var result = session.RunOperator();
+        Assert.IsNull(result.ErrorMessage, result.ErrorMessage);
+        Assert.IsTrue(session.AllJobsCompleted, string.Join("; ", session.Jobs));
+        Assert.IsTrue(session.CardJobCompleted);
+        Assert.AreEqual(NativeOsBootPhase.Completed, session.Phase);
+        Assert.AreEqual(2, session.Jobs.Count);
+        AssertJobPrintedHello(session, session.Jobs[0]);
+        AssertJobPrintedHello(session, session.Jobs[1]);
+    }
+
+    [TestMethod]
     public void DispakBootThenDrainAndRefillTwiceWithoutReboot()
     {
         var mediaBefore = HashMedia(DispakMediaDirectory);

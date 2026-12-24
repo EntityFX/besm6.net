@@ -5,6 +5,8 @@ using System.Text.Json.Serialization;
 using Besm6.Architecture.Machine;
 using Besm6.Runtime;
 using Besm6.Assembler.Disassembly;
+using Besm6.Jit;
+using Besm6.Jit.Integration;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Execution;
 using Besm6.Runtime.Loading;
@@ -80,6 +82,14 @@ namespace Besm6.Cli
                 loader.Verbose = options.Verbose;
                 loader.LoopDetect = options.LoopDetect && !options.NoLoopDetect;
                 loader.HangDetect = options.HangDetect && !options.NoHangDetect;
+                using JitProcessorHook? jitHook = options.Jit
+                    ? JitProcessorHook.Attach(machine.Cpu, new JitCacheOptions
+                    {
+                        CompileThreshold = cfg.Jit.CompileThreshold,
+                        MaxBlockInstructions = cfg.Jit.MaxBlockInstructions,
+                        Profile = cfg.Jit.Profile,
+                    })
+                    : null;
 
                 OpcodeProfiler? opcodeProfiler = null;
                 if (profile)

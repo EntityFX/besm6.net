@@ -130,9 +130,17 @@ public sealed partial class WorkerSession
     {
         if (_nativeOsBoot is null)
         {
-            error = "Boot a native OS profile before submitting a .dub task.";
-            code = QueueIssueCode.SessionNotStarted;
-            return false;
+            if (_coordinator.IsClosed || _coordinator.IsClosing)
+            {
+                error = "The session queue is closed.";
+                code = QueueIssueCode.SessionClosed;
+                return false;
+            }
+            // Before start, jobs are accepted into the coordinator as a pre-start
+            // queue and restored when a native OS session starts.
+            error = null;
+            code = default;
+            return true;
         }
         if (_nativeOsBoot.Phase == NativeOsBootPhase.Failed)
         {
@@ -143,6 +151,22 @@ public sealed partial class WorkerSession
         error = null;
         code = default;
         return true;
+    }
+
+    private async Task<bool> IsNativeOsStartAsync(WorkerCommand command)
+    {
+        if (command.MachineModel is "os-boot" or "native-boot") return true;
+        if (command.JobPath is null || !File.Exists(command.JobPath)) return false;
+        try
+        {
+            using System.Text.Json.JsonDocument document =
+                System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(command.JobPath));
+            return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("nativeOs", out System.Text.Json.JsonElement nativeOs) &&
+                nativeOs.ValueKind == System.Text.Json.JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(nativeOs.GetString());
+        }
+        catch (System.Text.Json.JsonException) { return false; }
     }
 
     private static EnqueueJobsResult RejectedResult(QueueIssueCode code, string message, string? field = null)
@@ -218,6 +242,7 @@ public sealed partial class WorkerSession
                 _nativeBootDone = true;
                 lastResult = RunNativeOsBoot();
                 _instructions = lastResult.Instructions;
+                await _output.FlushAsync();
                 SyncNativeOsRuntimeJobs();
                 if (IsNativeRunFailure(session, lastResult))
                 {
@@ -239,6 +264,7 @@ public sealed partial class WorkerSession
                     await SendQueueStateAsync();
                     lastResult = RunNativeOsBoot();
                     _instructions = lastResult.Instructions;
+                    await _output.FlushAsync();
                     SyncNativeOsRuntimeJobs();
                     if (IsNativeRunFailure(session, lastResult))
                     {
@@ -341,7 +367,7 @@ public sealed partial class WorkerSession
         foreach (NativeOsJobResult job in session.Jobs)
         {
             JobStatus status = job.Failed ? JobStatus.Failed
-                : job.Completed ? JobStatus.Succeeded
+                : job.Completed ? (_output.PendingCharacters > 0 ? JobStatus.DrainingOutput : JobStatus.Succeeded)
                 : job.Started ? JobStatus.Running
                 : JobStatus.Submitted;
             changed |= _coordinator.UpdateJobFromRuntime(job.Index, status, job.StartInstruction,

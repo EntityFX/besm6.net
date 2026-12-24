@@ -170,6 +170,11 @@ the final `Completed` state and rejects later submissions with an explicit
 error instead of silently starting a new machine. The CLI equivalent is
 `besm6 launch --preset os-dubna|dispak --keep-os` with `add FILE`,
 `pause-queue`, `resume-queue`, `queue`, `status` and `exit` commands.
+`WorkerSession` also accepts `enqueueJobs` before `start` as a pre-start queue
+and restores it when a native OS session starts; `--jit` is available explicitly
+on `besm6 launch` and `besm6 run`. See
+[`reports/native-os-queue-acceptance-2026-12-24.md`](../reports/native-os-queue-acceptance-2026-12-24.md)
+for hardware/original queue and CLI JIT verification.
 
 A standalone machine `.json` with `"nativeOs": "dubna"` or `"dispak"` still
 selects the cold-boot worker when uploaded explicitly. Strict `OsDubna` /

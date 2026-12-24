@@ -26,6 +26,8 @@ public sealed class CoordinatorWorkerSessionTests
     public async Task WorkerSessionQueueCommandsEmitReceiptAndStateWithoutStartingNativeOs()
     {
         string directory = Path.Combine(Path.GetTempPath(), "besm6-worker-queue-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "media.bin"), "*assem\nstop\n*end file\n");
         Channel<WorkerEvent> events = Channel.CreateUnbounded<WorkerEvent>();
         using var session = new WorkerSession(directory, value =>
         {
@@ -39,19 +41,21 @@ public sealed class CoordinatorWorkerSessionTests
         var receipt = (QueueReceiptData)(await ReadUntilAsync(events.Reader,
             value => value.Type == "queueReceipt")).Data!;
         Assert.AreEqual("cmd-1", receipt.CommandId);
-        Assert.AreEqual(EnqueueJobsStatus.Rejected, receipt.Status);
-        Assert.AreEqual(QueueIssueCode.SessionNotStarted, receipt.Issues.Single().Code);
+        Assert.AreEqual(EnqueueJobsStatus.Accepted, receipt.Status);
+        Assert.AreEqual(0, receipt.Issues.Length);
+        Assert.IsNotNull(receipt.Receipt);
         string receiptJson = JsonSerializer.Serialize(new WorkerEvent("queueReceipt", receipt),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        StringAssert.Contains(receiptJson, "\"status\":\"Rejected\"");
-        StringAssert.Contains(receiptJson, "\"code\":\"SessionNotStarted\"");
-        Assert.IsNull(receipt.Receipt);
+        StringAssert.Contains(receiptJson, "\"status\":\"Accepted\"");
+        Assert.AreEqual(1, receipt.Receipt!.Jobs.Count);
+        Assert.AreEqual(JobStatus.Pending, receipt.Receipt.Jobs[0].Status);
 
         await session.HandleAsync(new WorkerCommand("pauseQueue"));
         var paused = (SessionSnapshot)(await ReadUntilAsync(events.Reader,
             value => value.Type == "queueState" &&
                 value.Data is SessionSnapshot snapshot && snapshot.QueueState == JobQueueState.Paused)).Data!;
         Assert.AreEqual(JobQueueState.Paused, paused.QueueState);
+        Assert.AreEqual(1, paused.PendingCount);
 
         await session.HandleAsync(new WorkerCommand("resumeQueue"));
         var resumed = (SessionSnapshot)(await ReadUntilAsync(events.Reader,
@@ -69,7 +73,8 @@ public sealed class CoordinatorWorkerSessionTests
             value => value.Type == "sessionSnapshot")).Data!;
         Assert.AreEqual(session.SessionId, snapshot.SessionId);
         Assert.AreEqual(JobQueueState.Running, snapshot.QueueState);
-        Assert.AreEqual(0, snapshot.Jobs.Count);
+        Assert.AreEqual(1, snapshot.Jobs.Count);
+        Assert.AreEqual(JobStatus.Pending, snapshot.Jobs[0].Status);
     }
 
     [TestMethod]

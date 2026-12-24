@@ -1906,6 +1906,39 @@ await Check("os-job-queue", async (page, _) =>
     await page.ClickAsync("#reset"); await Status(page, "Idle");
 });
 
+await Check("os-live-queue-while-running", async (page, _) =>
+{
+    if (Environment.GetEnvironmentVariable("BESM6_TEST_OS_PROFILES") != "1") return;
+    page.SetDefaultTimeout(180000);
+    string deck = File.ReadAllText("examples/decks/hello.dub");
+    await SelectScenario(page, "os-dubna");
+    await page.WaitForFunctionAsync("document.getElementById('machineModel').value==='os-dubna' && document.getElementById('launchPlanSummary').textContent.length>0 && !document.getElementById('run').disabled");
+    await page.WaitForFunctionAsync("!document.getElementById('queueAdd').disabled");
+    await page.Locator("#queueFile").SetInputFilesAsync(new FilePayload
+    {
+        Name = "live-first.dub", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(deck)
+    });
+    await page.WaitForFunctionAsync("document.getElementById('jobQueueList').textContent.includes('live-first.dub')");
+    await page.ClickAsync("#run");
+    await Status(page, "Running");
+    await page.Locator("#queueFile").SetInputFilesAsync(new FilePayload
+    {
+        Name = "live-while-busy.dub", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(deck)
+    });
+    await page.WaitForFunctionAsync("document.getElementById('jobQueueList').textContent.includes('live-while-busy.dub')");
+    await Status(page, "Completed");
+    if (!string.IsNullOrWhiteSpace(await page.Locator("#error").TextContentAsync()))
+        throw new Exception("Live queue submission failed: " + await page.Locator("#error").TextContentAsync());
+    string output = await GuestOutput(page);
+    int hellos = System.Text.RegularExpressions.Regex.Matches(output, "HELLO FROM OS DUBNA").Count;
+    if (hellos < 2) throw new Exception($"Live queue produced {hellos} hello listings: {output}");
+    string terminal = await page.Locator("#terminalOutput").TextContentAsync() ?? "";
+    if (System.Text.RegularExpressions.Regex.Matches(terminal, "ПЛАНИРОВЩИК").Count != 1 ||
+        System.Text.RegularExpressions.Regex.Matches(terminal, "W23").Count != 1)
+        throw new Exception("Live queue submission rebooted the loaded OS");
+    await page.ClickAsync("#reset"); await Status(page, "Idle");
+});
+
 await Check("os-dispak-queue", async (page, _) =>
 {
     if (Environment.GetEnvironmentVariable("BESM6_TEST_OS_PROFILES") != "1") return;

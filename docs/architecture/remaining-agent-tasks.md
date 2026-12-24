@@ -5,13 +5,16 @@
 `docs/architecture/unified-launch-profiles-and-os-job-queues-plan.md`.
 
 Статус волн на 2026-12-24: **A (координатор/очередь), B (исследование DISPAK 00:xx),
-C (ресурсы/квоты), D (Android), E (TUI), F (Web) завершены**. G выполнена по
-целевым наборам (Runtime queue/hardware/JIT, TUI live, Web worker/session-registry,
-Android real smoke); остались полный тяжёлый `Besm6.Web.UiChecks`, полный прогон
-`Besm6.sln` одним процессом, e2e live `enqueueJobs` через Worker/Web/TUI,
-аппаратная очередь полным прогоном/`original`, Android APK/устройство и
-исследование DISPAK 00:xx; H (уборка/финальный отчёт) — после них. Android APK
-по-прежнему заблокирован отсутствием workload `maui-android`.
+C (ресурсы/квоты), D (Android), E (TUI), F (Web) завершены**. G выполнена:
+`Besm6.Web.UiChecks` — 88/88 плюс новые `dhrystone-parallel-sessions` и
+`os-live-queue-while-running`, Dhrystone на реальных OS Dubna и DISPAK
+(functional/hardware/JIT), полный hardware-прогон очереди и `original`,
+Worker pre-start `enqueueJobs`, `DrainingOutput` по pending output, CLI `--jit`,
+а также единый `dotnet test Besm6.sln -c Release` одним процессом (Exit=0:
+3989 passed / 397 skipped; после добавления одного TUI-теста TUI 50/50).
+Остались Android APK/устройство (нет workload `maui-android`) и исследование
+DISPAK 00:xx (нужен исходник/трассировка гостя); H (уборка/финальный отчёт) —
+после них.
 
 Общие правила для всех агентов:
 
@@ -237,7 +240,7 @@ UI-каркас на `LaunchPresetService` до завершения C.
 
 ## Быстрая очередь (quick wins)
 
-Статус на 2026-12-24: **QW1–QW4 выполнены** (workspace/квоты для прямых upload/media-путей Web/TUI, host-tightening квот в Worker, legacy `Command("start")` через доверенный план, known issues в документации). **QW5 выполнен**: полный `Besm6.Web.UiChecks` — **88 PASS / 0 FAIL**; починены `media-mount-and-disassembly`, `dhrystone-*`, `live-updates-*`, `drop-upload-and-tabs`, `auto-refresh-toggle` (ручной `ForceSnapshot` с отдельным 1-секундным лимитом, тест в `WorkerTests`). Добавлена проверка `dhrystone-parallel-sessions` (два Dhrystone одновременно в независимых веб-сессиях). Полный `dotnet test` одним процессом не запускался из-за нестабильности testhost среды.
+Статус на 2026-12-24: **QW1–QW4 выполнены** (workspace/квоты для прямых upload/media-путей Web/TUI, host-tightening квот в Worker, legacy `Command("start")` через доверенный план, known issues в документации). **QW5 выполнен**: полный `Besm6.Web.UiChecks` — **88 PASS / 0 FAIL**; починены `media-mount-and-disassembly`, `dhrystone-*`, `live-updates-*`, `drop-upload-and-tabs`, `auto-refresh-toggle` (ручной `ForceSnapshot` с отдельным 1-секундным лимитом, тест в `WorkerTests`). Добавлена проверка `dhrystone-parallel-sessions` (два Dhrystone одновременно в независимых веб-сессиях). Полный `dotnet test Besm6.sln -c Release` одним процессом прошёл: Exit=0, 3989 passed / 397 skipped (плюс добавленный позже отдельный TUI-тест — 50/50).
 
 Не требуют внешних блокеров (Android workload, исходник гостя DISPAK, тяжёлые прогоны):
 
