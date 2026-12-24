@@ -5,10 +5,13 @@
 `docs/architecture/unified-launch-profiles-and-os-job-queues-plan.md`.
 
 Статус волн на 2026-12-24: **A (координатор/очередь), B (исследование DISPAK 00:xx),
-C (ресурсы/квоты), D (Android), E (TUI), F (Web) завершены**. Остались волны
-**G (полная регрессия/приёмка)** и **H (уборка/финальный отчёт)**; см. раздел 15
-плана и отчёты агентов. Android APK по-прежнему заблокирован отсутствием
-workload `maui-android`.
+C (ресурсы/квоты), D (Android), E (TUI), F (Web) завершены**. G выполнена по
+целевым наборам (Runtime queue/hardware/JIT, TUI live, Web worker/session-registry,
+Android real smoke); остались полный тяжёлый `Besm6.Web.UiChecks`, полный прогон
+`Besm6.sln` одним процессом, e2e live `enqueueJobs` через Worker/Web/TUI,
+аппаратная очередь полным прогоном/`original`, Android APK/устройство и
+исследование DISPAK 00:xx; H (уборка/финальный отчёт) — после них. Android APK
+по-прежнему заблокирован отсутствием workload `maui-android`.
 
 Общие правила для всех агентов:
 
