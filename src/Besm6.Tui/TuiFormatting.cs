@@ -4,7 +4,9 @@ using Besm6.Assembler.Disassembly;
 using Besm6.Runtime;
 using Besm6.Runtime.Execution;
 using Besm6.Session.Hosting;
+using Besm6.Session.Jobs;
 using Besm6.Session.Protocol;
+using Besm6.Session.Sessions;
 using SharpConsoleUI.Parsing;
 
 namespace Besm6.Tui;
@@ -444,6 +446,127 @@ public static class TuiFormatting
             lines.Add($"  [{job.Index + 1}] {name} — {state}{error}");
         }
         return lines;
+    }
+
+    /// <summary>Localized job lifecycle label for the unified session queue.</summary>
+    public static string DescribeJobStatus(JobStatus status) => status switch
+    {
+        JobStatus.Pending => "ожидает",
+        JobStatus.Submitted => "передано ОС",
+        JobStatus.Running => "выполняется",
+        JobStatus.DrainingOutput => "завершение вывода",
+        JobStatus.Succeeded => "выполнено",
+        JobStatus.Failed => "ошибка",
+        JobStatus.Cancelled => "удалено из очереди",
+        JobStatus.Interrupted => "прервано (исход неизвестен)",
+        _ => status.ToString(),
+    };
+
+    public static string DescribeQueueState(JobQueueState state) => state switch
+    {
+        JobQueueState.Running => "идёт",
+        JobQueueState.Paused => "приостановлена",
+        JobQueueState.Closed => "закрыта",
+        _ => state.ToString(),
+    };
+
+    /// <summary>Formats the coordinator queue snapshot (revision, dispatch state, job statuses, last receipt).</summary>
+    public static List<string> FormatSessionQueue(TuiSnapshot snapshot)
+    {
+        var lines = new List<string>();
+        SessionSnapshot? session = snapshot.QueueSnapshot;
+        if (session is null)
+        {
+            if (snapshot.Queue.Length > 0)
+            {
+                lines.Add($"[bold cyan]Очередь сеанса[/] [dim]— сессия ещё не запущена; подготовлено к следующей загрузке:[/] {snapshot.Queue.Length}");
+                foreach (string name in snapshot.Queue)
+                    lines.Add($"  [dim]•[/] {Escape(name)} — [dim]подготовлено[/]");
+            }
+            else
+            {
+                lines.Add("[dim](очередь сеанса ещё не создана)[/]");
+            }
+        }
+        else
+        {
+            string stateColor = session.QueueState switch
+            {
+                JobQueueState.Paused => "yellow",
+                JobQueueState.Closed => "dim",
+                _ => "green",
+            };
+            lines.Add($"[bold cyan]Очередь сеанса[/] [dim]· ревизия[/] {session.Revision} [dim]· подача:[/] " +
+                      $"[{stateColor}]{Escape(DescribeQueueState(session.QueueState))}[/]");
+            lines.Add($"[dim]Ожидают:[/] {session.PendingCount} · [dim]активны:[/] {session.ActiveCount} · " +
+                      $"[dim]выполнено:[/] {session.SucceededCount} · [dim]ошибок:[/] {session.FailedCount} · " +
+                      $"[dim]удалено:[/] {session.CancelledCount} · [dim]прервано:[/] {session.InterruptedCount}");
+            if (session.IsClosed) lines.Add("[dim]Сеанс закрыт для новых заданий.[/]");
+            else if (session.IsClosing) lines.Add("[yellow]Сеанс закрывается — новые задания не принимаются.[/]");
+            if (session.Jobs.Count == 0)
+            {
+                lines.Add("[dim](заданий в очереди сеанса нет)[/]");
+            }
+            else
+            {
+                foreach (JobSnapshot job in session.Jobs.OrderBy(job => job.Order))
+                {
+                    string symbol = job.Status switch
+                    {
+                        JobStatus.Pending => "[dim]•[/]",
+                        JobStatus.Submitted or JobStatus.Running or JobStatus.DrainingOutput => "[yellow]▶[/]",
+                        JobStatus.Succeeded => "[green]✓[/]",
+                        JobStatus.Failed => "[red]✖[/]",
+                        JobStatus.Cancelled => "[dim]×[/]",
+                        JobStatus.Interrupted => "[red]![/]",
+                        _ => "[dim]•[/]",
+                    };
+                    string color = job.Status switch
+                    {
+                        JobStatus.Succeeded => "green",
+                        JobStatus.Failed or JobStatus.Interrupted => "red",
+                        JobStatus.Running or JobStatus.Submitted or JobStatus.DrainingOutput => "yellow",
+                        _ => "dim",
+                    };
+                    string interval = job.EndInstruction > 0
+                        ? $" [dim]· команд {job.EndInstruction - job.StartInstruction}[/]"
+                        : job.StartInstruction > 0 ? $" [dim]· с {job.StartInstruction}[/]" : "";
+                    string error = job.ErrorMessage is { Length: > 0 } message
+                        ? " [red]— " + Escape(message) + "[/]"
+                        : "";
+                    lines.Add($"  {symbol} [cyan]{Escape(job.JobId)}[/] {Escape(job.DisplayName)} — " +
+                              $"[{color}]{Escape(DescribeJobStatus(job.Status))}[/]{interval}{error}");
+                }
+            }
+        }
+        if (snapshot.LastQueueReceipt is { } receipt)
+        {
+            string label = receipt.Status switch
+            {
+                EnqueueJobsStatus.Accepted => "[green]принято[/]",
+                EnqueueJobsStatus.Replayed => "[cyan]повтор принятой команды[/]",
+                EnqueueJobsStatus.Conflict => "[red]конфликт CommandId[/]",
+                EnqueueJobsStatus.Rejected => "[red]отклонено[/]",
+                _ => Escape(receipt.Status.ToString()),
+            };
+            string jobs = receipt.Receipt is { } accepted
+                ? $" [dim]· заданий:[/] {accepted.JobIds.Count}"
+                : "";
+            lines.Add($"[dim]Последняя команда очереди:[/] [cyan]{Escape(receipt.CommandId)}[/] — {label}{jobs}");
+            foreach (QueueIssue issue in receipt.Issues)
+                lines.Add($"  [red]— {Escape(issue.Code.ToString())}: {Escape(issue.Message)}[/]");
+        }
+        return lines;
+    }
+
+    /// <summary>Splits a semicolon/newline separated list of paths or example IDs.</summary>
+    public static IReadOnlyList<string> ParsePathList(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return Array.Empty<string>();
+        return text.Split([';', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => part.Trim().Trim('"'))
+            .Where(part => part.Length > 0)
+            .ToArray();
     }
 
     public static string FormatJobHeader(TuiSnapshot snapshot)

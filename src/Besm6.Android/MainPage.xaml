@@ -231,7 +231,7 @@
                         Style="{StaticResource BarButton}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                <Button Text="Пуск" Command="{Binding RunCommand}"
+                <Button Text="{Binding RunButtonText}" Command="{Binding RunCommand}"
                         IsEnabled="{Binding CanRun}"
                         Style="{StaticResource PrimaryButton}"
                         HeightRequest="54" FontSize="16" />
@@ -259,7 +259,7 @@
                     MaximumWidthRequest="680">
                 <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8" Padding="14,10">
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                        <Label Text="Настройки запуска" FontSize="17"
+                        <Label Text="Запуск и очередь ОС" FontSize="17"
                                FontAttributes="Bold" VerticalTextAlignment="Center" />
                         <Button Grid.Column="1" Text="✕"
                                 Command="{Binding ClosePopupCommand}"
@@ -269,6 +269,112 @@
 
                     <ScrollView Grid.Row="1">
                         <VerticalStackLayout Spacing="8">
+                            <Border Style="{StaticResource GroupCard}">
+                                <VerticalStackLayout Spacing="5">
+                                    <Label Text="СЦЕНАРИЙ ЗАПУСКА" Style="{StaticResource SectionLabel}" />
+                                    <Picker ItemsSource="{Binding ScenarioOptions}"
+                                            SelectedIndex="{Binding SelectedScenarioIndex, Mode=TwoWay}"
+                                            FontSize="11" />
+                                    <Picker ItemsSource="{Binding ExtendedScenarioOptions}"
+                                            SelectedIndex="{Binding SelectedExtendedIndex, Mode=TwoWay}"
+                                            FontSize="10" />
+                                    <Label Text="{Binding PlanSummary}" FontSize="10"
+                                           Style="{StaticResource SubtitleLabel}" />
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                        <Label Text="Оставить ОС загруженной (Keep OS ready)"
+                                               FontSize="11" VerticalTextAlignment="Center" />
+                                        <Switch Grid.Column="1"
+                                                IsEnabled="{Binding IsOsScenarioSelected}"
+                                                IsToggled="{Binding KeepOsReady, Mode=TwoWay}" />
+                                    </Grid>
+                                    <Label Text="Удержание ОС по умолчанию выключено: после опустошения очереди сеанс завершается. Для сценариев ОС задание .dub подаётся как колода Дубны или лента Диспака; встроенная hosted-подмена не используется."
+                                           FontSize="9" Style="{StaticResource SubtitleLabel}" />
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <Border Style="{StaticResource GroupCard}">
+                                <VerticalStackLayout Spacing="5">
+                                    <Label Text="ОЧЕРЕДЬ ОС ДУБНА / ДИСПАК" Style="{StaticResource SectionLabel}" />
+                                    <Label Text="{Binding OsSessionStatusText}" FontSize="11"
+                                           LineBreakMode="WordWrap" />
+                                    <Label Text="{Binding OsQueueSummary}" FontSize="10"
+                                           Style="{StaticResource SubtitleLabel}" />
+                                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding OsQueueItems}" Spacing="4">
+                                        <BindableLayout.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:OsQueueItem">
+                                                <Border Style="{StaticResource GroupCard}" Padding="8,6">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                                        <VerticalStackLayout Spacing="1">
+                                                            <Label Text="{Binding DisplayName}" FontSize="11"
+                                                                   FontAttributes="Bold"
+                                                                   LineBreakMode="TailTruncation" />
+                                                            <Label Text="{Binding StatusText}" FontSize="10"
+                                                                   Style="{StaticResource SubtitleLabel}" />
+                                                            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
+                                                                   FontSize="9"
+                                                                   TextColor="{AppThemeBinding Light={StaticResource DangerLight}, Dark={StaticResource DangerDark}}" />
+                                                        </VerticalStackLayout>
+                                                        <Button Grid.Column="1" Text="Удалить"
+                                                                IsVisible="{Binding CanRemove}"
+                                                                Command="{Binding RemoveCommand}"
+                                                                CommandParameter="{Binding JobId}"
+                                                                Style="{StaticResource BarButton}"
+                                                                FontSize="9" HeightRequest="30" WidthRequest="72"
+                                                                VerticalOptions="Center" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </BindableLayout.ItemTemplate>
+                                    </VerticalStackLayout>
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                                        <Button Text="+ Добавить .dub" Command="{Binding AddOsJobsCommand}"
+                                                Style="{StaticResource PrimaryButton}"
+                                                MinimumHeightRequest="36" FontSize="10" />
+                                        <Button Grid.Column="1" Text="Приостановить подачу"
+                                                Command="{Binding PauseOsQueueCommand}"
+                                                IsEnabled="{Binding CanPauseOsQueue}"
+                                                Style="{StaticResource SecondaryButton}"
+                                                MinimumHeightRequest="36" FontSize="10" />
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                                        <Button Text="Продолжить подачу"
+                                                Command="{Binding ResumeOsQueueCommand}"
+                                                IsEnabled="{Binding CanResumeOsQueue}"
+                                                Style="{StaticResource SecondaryButton}"
+                                                MinimumHeightRequest="36" FontSize="10" />
+                                        <Button Grid.Column="1" Text="Остановить сеанс"
+                                                Command="{Binding StopCommand}"
+                                                IsEnabled="{Binding IsRunning}"
+                                                Style="{StaticResource SecondaryButton}"
+                                                MinimumHeightRequest="36" FontSize="10" />
+                                    </Grid>
+                                    <Label Text="{Binding OperationProgressText}"
+                                           IsVisible="{Binding HasOperationProgressText}"
+                                           FontSize="10" />
+                                    <Button Text="Отменить операцию"
+                                            Command="{Binding CancelOsOperationCommand}"
+                                            IsVisible="{Binding IsOperationInProgress}"
+                                            Style="{StaticResource BarButton}"
+                                            MinimumHeightRequest="32" FontSize="10" />
+                                    <Label Text="{Binding OsResourceStatusText}" FontSize="10"
+                                           Style="{StaticResource SubtitleLabel}" />
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                                        <Button Text="Импортировать образы ОС"
+                                                Command="{Binding ImportOsImagesCommand}"
+                                                IsEnabled="{Binding IsOsScenarioSelected}"
+                                                Style="{StaticResource SecondaryButton}"
+                                                MinimumHeightRequest="36" FontSize="10" />
+                                        <Button Grid.Column="1" Text="Импортировать машинный JSON"
+                                                Command="{Binding ImportMachineJsonCommand}"
+                                                IsEnabled="{Binding IsOsScenarioSelected}"
+                                                Style="{StaticResource SecondaryButton}"
+                                                MinimumHeightRequest="36" FontSize="10" />
+                                    </Grid>
+                                    <Label Text="{Binding LifecycleNotice}" FontSize="9"
+                                           Style="{StaticResource SubtitleLabel}" />
+                                </VerticalStackLayout>
+                            </Border>
+
                             <Border Style="{StaticResource GroupCard}">
                                 <VerticalStackLayout Spacing="2">
                                     <Label Text="СКОРОСТЬ" Style="{StaticResource SectionLabel}" />

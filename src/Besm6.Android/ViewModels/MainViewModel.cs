@@ -1,11 +1,18 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using Besm6.Android.Mvvm;
 using Besm6.Android.Services;
 using Besm6.Runtime.Configuration;
+using Besm6.Runtime.Loading;
+using Besm6.Session.Jobs;
+using Besm6.Session.Launch;
+using Besm6.Session.Sessions;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Storage;
+using MachineProfileCatalog = Besm6.Session.Hosting.MachineProfileCatalog;
 
 namespace Besm6.Android.ViewModels;
 
@@ -92,6 +99,28 @@ public sealed class MainViewModel : ObservableObject
     private int _memoryWordsIndex = 1;
     private int _numberBaseIndex;
 
+    private MachineProfileCatalog? _catalog;
+    private string _presetId = AndroidLaunchPresets.DefaultPresetId;
+    private int _selectedScenarioIndex;
+    private int _selectedExtendedIndex;
+    private bool _keepOsReady;
+    private bool _isOsScenarioSelected;
+    private string _planSummary = "План запуска ещё не рассчитан.";
+    private string _osSessionStatusText = "Сеанс ОС не запущен.";
+    private string _osQueueSummary = "Очередь пуста.";
+    private string _osResourceStatusText = string.Empty;
+    private string _lifecycleNotice =
+        "Сеанс ОС живёт в процессе приложения: при уходе в фон он продолжается, пока процесс не " +
+        "остановлен системой. После потери процесса очередь и состояние ОС не сохраняются — " +
+        "потребуется новый запуск и повторное добавление заданий.";
+    private string _operationProgressText = string.Empty;
+    private bool _isOperationInProgress;
+    private readonly ObservableCollection<OsQueueItem> _osQueueItems = new();
+    private AndroidOsSession? _osSession;
+    private CancellationTokenSource? _osOperationCts;
+    private long _lastProgressPostTimestamp;
+    private int _lastProgressPercent = -1;
+
     public MainViewModel(
         AssetInstaller installer,
         SettingsStore settingsStore,
@@ -125,6 +154,13 @@ public sealed class MainViewModel : ObservableObject
         ApplySettingsCommand = new RelayCommand(ApplySettings);
         SendInputCommand = new RelayCommand(SendInput);
         SendDeviceInputCommand = new RelayCommand(SendDeviceInput);
+        AddOsJobsCommand = new RelayCommand(() => _ = AddOsJobsAsync());
+        PauseOsQueueCommand = new RelayCommand(PauseOsQueue);
+        ResumeOsQueueCommand = new RelayCommand(ResumeOsQueue);
+        RemovePendingJobCommand = new RelayCommand<string>(RemovePendingJob);
+        ImportOsImagesCommand = new RelayCommand(() => _ = ImportOsImagesAsync());
+        ImportMachineJsonCommand = new RelayCommand(() => _ = ImportMachineJsonAsync());
+        CancelOsOperationCommand = new RelayCommand(CancelOsOperation, () => IsOperationInProgress);
 
         _runService.OutputAppended += OnOutputAppended;
         _runService.PhaseChanged += OnPhaseChanged;
@@ -161,6 +197,14 @@ public sealed class MainViewModel : ObservableObject
         "Десятичная",
         "Шестнадцатеричная",
     ];
+    public IReadOnlyList<string> ScenarioOptions { get; } =
+        AndroidLaunchPresets.FirstLevel.Select(option => option.Title).ToArray();
+    public IReadOnlyList<string> ExtendedScenarioOptions { get; } =
+        new[] { "Расширенные: не выбрано" }
+            .Concat(AndroidLaunchPresets.Extended.Select(option => "Расширенные: " + option.Title))
+            .ToArray();
+    public ObservableCollection<OsQueueItem> OsQueueItems => _osQueueItems;
+    public IReadOnlyList<AndroidLaunchScenarioOption> ExtendedOptions => AndroidLaunchPresets.Extended;
 
     public RelayCommand RunCommand { get; }
     public RelayCommand StopCommand { get; }
@@ -180,6 +224,138 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ApplySettingsCommand { get; }
     public RelayCommand SendInputCommand { get; }
     public RelayCommand SendDeviceInputCommand { get; }
+    public RelayCommand AddOsJobsCommand { get; }
+    public RelayCommand PauseOsQueueCommand { get; }
+    public RelayCommand ResumeOsQueueCommand { get; }
+    public RelayCommand<string> RemovePendingJobCommand { get; }
+    public RelayCommand ImportOsImagesCommand { get; }
+    public RelayCommand ImportMachineJsonCommand { get; }
+    public RelayCommand CancelOsOperationCommand { get; }
+
+    public int SelectedScenarioIndex
+    {
+        get => _selectedScenarioIndex;
+        set
+        {
+            int clamped = Math.Clamp(value, 0, AndroidLaunchPresets.FirstLevel.Count - 1);
+            if (!SetProperty(ref _selectedScenarioIndex, clamped)) return;
+            if (_selectedExtendedIndex != 0)
+            {
+                _selectedExtendedIndex = 0;
+                OnPropertyChanged(nameof(SelectedExtendedIndex));
+            }
+            SelectPreset(AndroidLaunchPresets.FirstLevel[clamped].PresetId);
+        }
+    }
+
+    public int SelectedExtendedIndex
+    {
+        get => _selectedExtendedIndex;
+        set
+        {
+            int clamped = Math.Clamp(value, 0, AndroidLaunchPresets.Extended.Count);
+            if (!SetProperty(ref _selectedExtendedIndex, clamped)) return;
+            if (clamped == 0) return;
+            AndroidLaunchScenarioOption option = AndroidLaunchPresets.Extended[clamped - 1];
+            _selectedScenarioIndex = option.Scenario == LaunchScenario.StandaloneMachine
+                ? AndroidLaunchPresets.FirstLevel.Count - 1
+                : 0;
+            OnPropertyChanged(nameof(SelectedScenarioIndex));
+            SelectPreset(option.PresetId);
+        }
+    }
+
+    public bool IsOsScenarioSelected
+    {
+        get => _isOsScenarioSelected;
+        private set
+        {
+            if (SetProperty(ref _isOsScenarioSelected, value))
+            {
+                OnPropertyChanged(nameof(IsNotOsScenarioSelected));
+                OnPropertyChanged(nameof(RunButtonText));
+            }
+        }
+    }
+
+    public bool IsNotOsScenarioSelected => !IsOsScenarioSelected;
+
+    public bool KeepOsReady
+    {
+        get => _keepOsReady;
+        set
+        {
+            if (!SetProperty(ref _keepOsReady, value)) return;
+            _settingsStore.SaveKeepOsReady(value);
+            if (IsOsScenarioSelected && _osSession is { } session)
+                session.SetKeepOsReady(value);
+            RefreshPlanSummary();
+            if (!IsOsScenarioSelected && value)
+                OsResourceStatusText = "«Оставить ОС загруженной» доступно только для сценариев ОС Дубна/Диспак.";
+        }
+    }
+
+    public string PlanSummary
+    {
+        get => _planSummary;
+        private set => SetProperty(ref _planSummary, value);
+    }
+
+    public string OsSessionStatusText
+    {
+        get => _osSessionStatusText;
+        private set => SetProperty(ref _osSessionStatusText, value);
+    }
+
+    public string OsQueueSummary
+    {
+        get => _osQueueSummary;
+        private set => SetProperty(ref _osQueueSummary, value);
+    }
+
+    public string OsResourceStatusText
+    {
+        get => _osResourceStatusText;
+        private set => SetProperty(ref _osResourceStatusText, value);
+    }
+
+    public string LifecycleNotice
+    {
+        get => _lifecycleNotice;
+        private set => SetProperty(ref _lifecycleNotice, value);
+    }
+
+    public string OperationProgressText
+    {
+        get => _operationProgressText;
+        private set
+        {
+            if (SetProperty(ref _operationProgressText, value))
+                OnPropertyChanged(nameof(HasOperationProgressText));
+        }
+    }
+
+    public bool HasOperationProgressText => !string.IsNullOrWhiteSpace(OperationProgressText);
+
+    public bool CanPauseOsQueue => _osSession is { } session &&
+        session.GetSnapshot().QueueState == JobQueueState.Running && !session.GetSnapshot().IsClosed;
+
+    public bool CanResumeOsQueue => _osSession is { } session &&
+        session.GetSnapshot().QueueState == JobQueueState.Paused && !session.GetSnapshot().IsClosed;
+
+    public bool IsOperationInProgress
+    {
+        get => _isOperationInProgress;
+        private set
+        {
+            if (!SetProperty(ref _isOperationInProgress, value)) return;
+            CancelOsOperationCommand.RaiseCanExecuteChanged();
+            RaiseRunState();
+        }
+    }
+
+    public string RunButtonText =>
+        IsOsScenarioSelected ? "Загрузить ОС и очередь" : "Пуск";
 
     public string JobPath => Path.Combine(_installer.WorkDirectory, "job.dub");
 
@@ -485,7 +661,7 @@ public sealed class MainViewModel : ObservableObject
 
     public bool IsRawDevice => !IsPlotterDevice;
 
-    public bool CanRun => IsInitialized && !IsBusy && !IsRunning;
+    public bool CanRun => IsInitialized && !IsBusy && !IsRunning && !IsOperationInProgress;
 
     public RunSettings Settings
     {
@@ -640,12 +816,19 @@ public sealed class MainViewModel : ObservableObject
                 Examples.Clear();
                 foreach (var entry in entries) Examples.Add(entry);
                 Settings = _settingsStore.Load();
+                ApplySavedPresetSelection(_settingsStore.LoadPresetId());
+                _keepOsReady = _settingsStore.LoadKeepOsReady();
+                OnPropertyChanged(nameof(KeepOsReady));
                 ApplyDisplay(_settingsStore.LoadDisplay());
                 IsInitialized = true;
                 Status = entries.Count == 0
                     ? "Примеры не найдены."
                     : $"Готово. Примеров: {entries.Count}.";
                 SelectedExample = ExampleCatalog.FindPreferred(entries);
+                EnsureCatalogOrNull();
+                RefreshPlanSummary();
+                UpdateOsResourceStatus();
+                RefreshRunButtonAndCommands();
             });
         }
         catch (Exception ex)
@@ -682,6 +865,12 @@ public sealed class MainViewModel : ObservableObject
     private async Task RunAsync()
     {
         if (!CanRun) return;
+        if (IsOsScenarioSelected)
+        {
+            await RunOsScenarioAsync();
+            return;
+        }
+        if (ValidateSelectedPlan() is null) return;
         if (!Settings.TryValidate(out string? settingsError))
         {
             Status = settingsError ?? "Некорректные настройки.";
@@ -728,6 +917,11 @@ public sealed class MainViewModel : ObservableObject
 
     private void Stop()
     {
+        if (_osSession is { } os && os.State is not (AndroidOsSessionState.Stopped or AndroidOsSessionState.Failed))
+        {
+            _ = StopOsSessionAsync(os);
+            return;
+        }
         _runService.RequestStop();
         IsPaused = false;
         Status = "Остановка…";
@@ -795,12 +989,16 @@ public sealed class MainViewModel : ObservableObject
         LoopDetect = Settings.LoopDetect;
         HangDetect = Settings.HangDetect;
         ForexAsFortran = Settings.ForexAsFortran;
-        PopupTitle = "Настройки запуска";
+        PopupTitle = "Запуск и очередь";
         IsRegistersOpen = false;
         IsDeviceOpen = false;
         IsSearchOpen = false;
         IsMemoryOpen = false;
         IsSettingsOpen = true;
+        EnsureCatalogOrNull();
+        RefreshPlanSummary();
+        UpdateOsResourceStatus();
+        RefreshLiveSession();
     }
 
     private void ApplySettings()
@@ -837,6 +1035,23 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        if (EnsureCatalogOrNull() is not { } catalog)
+        {
+            PopupError = "Каталог профилей запуска недоступен.";
+            return;
+        }
+        LaunchResolution resolution = AndroidLaunchPresets.Resolve(
+            catalog,
+            _presetId,
+            IsOsScenarioSelected ? null : candidate.InstructionLimit,
+            IsOsScenarioSelected && KeepOsReady);
+        if (!resolution.Succeeded)
+        {
+            PopupError = "План запуска содержит ошибки: " + string.Join("; ",
+                resolution.Errors.Select(issue => issue.Code.ToString()));
+            return;
+        }
+
         var display = new DisplaySettings(OutputFontFamily, OutputFontSize, EditorFontSize,
             MemoryWords, NumberBase);
         if (!display.TryValidate(out string? displayError))
@@ -848,7 +1063,12 @@ public sealed class MainViewModel : ObservableObject
         Settings = candidate;
         _settingsStore.Save(candidate);
         _settingsStore.SaveDisplay(display);
+        _settingsStore.SavePresetId(_presetId);
+        _settingsStore.SaveKeepOsReady(KeepOsReady);
         ApplyDisplay(display);
+        RefreshPlanSummary();
+        UpdateOsResourceStatus();
+        RefreshRunButtonAndCommands();
         PopupError = string.Empty;
         ClosePopup();
         Status = "Настройки сохранены.";
@@ -1115,7 +1335,7 @@ public sealed class MainViewModel : ObservableObject
         {
             _runClock.Stop();
             LastOutcome = outcome;
-            IsRunning = false;
+            IsRunning = HasLiveOsSession();
             IsWaitingInput = false;
             IsPaused = false;
             Status = outcome.Cancelled
@@ -1127,6 +1347,772 @@ public sealed class MainViewModel : ObservableObject
                         : "Ошибка: " + (outcome.Error ?? "неизвестная причина");
             RaiseRunState();
         });
+    }
+
+    private const string DefaultLifecycleNotice =
+        "Сеанс ОС живёт в процессе приложения: при уходе в фон он продолжается, пока процесс не " +
+        "остановлен системой. После потери процесса очередь и состояние ОС не сохраняются — " +
+        "потребуется новый запуск и повторное добавление заданий.";
+
+    private MachineProfileCatalog? EnsureCatalogOrNull()
+    {
+        if (_catalog is not null) return _catalog;
+        try
+        {
+            _catalog = MachineProfileCatalog.Load(_installer.ProfilesPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            PlanSummary = "Каталог профилей запуска недоступен: " + ex.Message;
+            return null;
+        }
+        return _catalog;
+    }
+
+    private void ApplySavedPresetSelection(string presetId)
+    {
+        AndroidLaunchScenarioOption option = AndroidLaunchPresets.FindOption(presetId);
+        _presetId = option.PresetId;
+        int extendedIndex = -1;
+        for (int index = 0; index < AndroidLaunchPresets.Extended.Count; index++)
+        {
+            if (string.Equals(AndroidLaunchPresets.Extended[index].PresetId, option.PresetId,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                extendedIndex = index;
+                break;
+            }
+        }
+        _selectedExtendedIndex = extendedIndex < 0 ? 0 : extendedIndex + 1;
+        _selectedScenarioIndex = Math.Max(0, AndroidLaunchPresets.FirstLevel
+            .ToList().FindIndex(entry => entry.Scenario == option.Scenario));
+        _isOsScenarioSelected = AndroidLaunchPresets.IsOsScenario(option.Scenario);
+        OnPropertyChanged(nameof(SelectedScenarioIndex));
+        OnPropertyChanged(nameof(SelectedExtendedIndex));
+        OnPropertyChanged(nameof(IsOsScenarioSelected));
+        OnPropertyChanged(nameof(IsNotOsScenarioSelected));
+        OnPropertyChanged(nameof(RunButtonText));
+    }
+
+    private void SelectPreset(string presetId)
+    {
+        AndroidLaunchScenarioOption option = AndroidLaunchPresets.FindOption(presetId);
+        _presetId = option.PresetId;
+        _settingsStore.SavePresetId(_presetId);
+        IsOsScenarioSelected = AndroidLaunchPresets.IsOsScenario(option.Scenario);
+        ApplyPresetDefaultsToPreview();
+        EnsureCatalogOrNull();
+        RefreshPlanSummary();
+        UpdateOsResourceStatus();
+        RefreshRunButtonAndCommands();
+    }
+
+    private void ApplyPresetDefaultsToPreview()
+    {
+        if (EnsureCatalogOrNull() is not { } catalog) return;
+        try
+        {
+            LaunchResolution resolution = AndroidLaunchPresets.Resolve(catalog, _presetId,
+                instructionLimit: IsOsScenarioSelected ? null : Settings.InstructionLimit,
+                keepOsReady: false);
+            if (!resolution.Succeeded || resolution.Plan is null) return;
+            RunSettings defaults = LaunchPresetService.ToRunSettings(resolution);
+            SpeedIndex = defaults.Speed switch
+            {
+                ExecutionSpeed.Original => 1,
+                ExecutionSpeed.Virtual => 2,
+                _ => 0,
+            };
+            ModelIndex = (int)defaults.Model;
+            if (IsOsScenarioSelected || defaults.Model == MachineModel.SupervisorHardware)
+                DebugMode = false;
+        }
+        catch (ArgumentException)
+        {
+            // A preset without host mapping keeps the current UI values; the plan still explains it.
+        }
+    }
+
+    private LaunchResolution? ValidateSelectedPlan()
+    {
+        if (EnsureCatalogOrNull() is not { } catalog)
+        {
+            Status = "Каталог профилей запуска недоступен.";
+            return null;
+        }
+        LaunchResolution resolution = AndroidLaunchPresets.Resolve(catalog, _presetId,
+            instructionLimit: IsOsScenarioSelected ? null : Settings.InstructionLimit,
+            keepOsReady: IsOsScenarioSelected && KeepOsReady);
+        if (resolution.Succeeded) return resolution;
+        Status = "План запуска не сформирован: " +
+                 AndroidLaunchPresets.FormatIssues(resolution).Replace(Environment.NewLine, " ").Trim();
+        return null;
+    }
+
+    private void RefreshPlanSummary()
+    {
+        if (EnsureCatalogOrNull() is not { } catalog) return;
+        LaunchResolution resolution = AndroidLaunchPresets.Resolve(catalog, _presetId,
+            instructionLimit: IsOsScenarioSelected ? null : Settings.InstructionLimit,
+            keepOsReady: IsOsScenarioSelected && KeepOsReady);
+        PlanSummary = AndroidLaunchPresets.FormatPlan(resolution);
+    }
+
+    private void RefreshRunButtonAndCommands()
+    {
+        OnPropertyChanged(nameof(RunButtonText));
+        RunCommand.RaiseCanExecuteChanged();
+        OnPropertyChanged(nameof(CanPauseOsQueue));
+        OnPropertyChanged(nameof(CanResumeOsQueue));
+    }
+
+    public void OnAppBackgrounded()
+    {
+        LifecycleNotice = "Приложение в фоне: сеанс ОС продолжается, пока процесс не остановлен системой. " +
+                          "Очередь и состояние ОС не сохраняются после потери процесса.";
+    }
+
+    public void RefreshLiveSession()
+    {
+        LifecycleNotice = DefaultLifecycleNotice;
+        if (_osSession is { } session)
+        {
+            ApplyOsStatus(session, session.GetStatus());
+            if (HasLiveOsSession())
+                LifecycleNotice = "Живой сеанс ОС восстановлен из процесса приложения. " + DefaultLifecycleNotice;
+        }
+        UpdateOsResourceStatus();
+        RefreshRunButtonAndCommands();
+    }
+
+    private bool HasLiveOsSession() =>
+        _osSession is { } session &&
+        session.State is not (AndroidOsSessionState.Stopped or AndroidOsSessionState.Failed) &&
+        !session.GetSnapshot().IsClosed;
+
+    private void UpdateOsResourceStatus()
+    {
+        AndroidLaunchScenarioOption option = AndroidLaunchPresets.FindOption(_presetId);
+        if (AndroidOsResources.IsOsScenario(option.Scenario))
+        {
+            string images = AndroidOsResources.ImagesDirectory(_installer.RootDirectory, option.Scenario);
+            string? machineJson = _settingsStore.LoadMachineJsonPath(option.Scenario);
+            try
+            {
+                IReadOnlyList<string> missing = AndroidOsResources.MissingFiles(
+                    option.Scenario, images, machineJson);
+                string sourceText = machineJson is null
+                    ? "Встроенная конфигурация"
+                    : "Импортированный JSON " + Path.GetFileName(machineJson);
+                OsResourceStatusText = missing.Count == 0
+                    ? $"{sourceText}: образы найдены."
+                    : $"{sourceText}: не найдены образы: {string.Join(", ", missing)}. " +
+                      "Импортируйте образы ОС (файлы не входят в APK).";
+            }
+            catch (AndroidOsResourceException ex)
+            {
+                OsResourceStatusText = ex.Message;
+            }
+        }
+        else if (HasLiveOsSession())
+        {
+            OsResourceStatusText = "Активный сеанс ОС сохраняется; новый сценарий применится после его " +
+                                   "завершения или нового запуска.";
+        }
+        else
+        {
+            OsResourceStatusText = "Очередь ОС и импорт образов доступны для сценариев «ОС Дубна» и «ОС Диспак».";
+        }
+    }
+
+    private AndroidOsSession? CreateOsSession(LaunchResolution resolution)
+    {
+        ResolvedLaunchPlan plan = resolution.Plan!;
+        LaunchScenario scenario = plan.Scenario;
+        string sessionId = "os-" + Guid.NewGuid().ToString("N");
+        string sessionDirectory = Path.Combine(_installer.WorkDirectory, "os-sessions", sessionId);
+        string images = AndroidOsResources.ImagesDirectory(_installer.RootDirectory, scenario);
+        string? machineJson = _settingsStore.LoadMachineJsonPath(scenario);
+        try
+        {
+            var options = new AndroidOsSessionOptions
+            {
+                Scenario = scenario,
+                SessionDirectory = sessionDirectory,
+                ImageDirectory = images,
+                SessionId = sessionId,
+                MachineJsonPath = machineJson,
+                KeepOsReady = KeepOsReady,
+                Speed = plan.Tempo,
+                ExecutionModel = plan.Machine.ExecutionModel,
+                OperatorInstructionBudget = plan.Limits.NativeInstructionBudget.EffectiveValue,
+            };
+            var session = new AndroidOsSession(options);
+            session.StatusChanged += status => OnOsStatus(session, status);
+            session.ProgressChanged += progress => _dispatcher.Post(() =>
+            {
+                if (ReferenceEquals(_osSession, session)) ApplyOsProgress(progress);
+            });
+            session.OutputAppended += OnOutputAppended;
+            AndroidOsSession? previous = _osSession;
+            _osSession = session;
+            if (previous is not null) _ = previous.DisposeAsync().AsTask();
+            ApplyOsStatus(session, session.GetStatus());
+            return session;
+        }
+        catch (Exception ex)
+        {
+            Status = "Не удалось создать сеанс ОС: " + ex.Message;
+            return null;
+        }
+    }
+
+    private async Task RunOsScenarioAsync()
+    {
+        LaunchResolution? resolution = ValidateSelectedPlan();
+        if (resolution?.Plan is null ||
+            !AndroidLaunchPresets.IsOsScenario(resolution.Plan.Scenario))
+        {
+            Status = "Выбранный сценарий не является сеансом настоящей ОС.";
+            return;
+        }
+        AndroidOsSession? session = _osSession;
+        if (session is not null && HasLiveOsSession() &&
+            session.Scenario != resolution.Plan.Scenario)
+        {
+            string current = session.Scenario == LaunchScenario.OsDubna ? "ОС Дубна" : "ОС Диспак";
+            string selected = resolution.Plan.Scenario == LaunchScenario.OsDubna ? "ОС Дубна" : "ОС Диспак";
+            Status = $"Очередь принадлежит активному сеансу «{current}»; выбран сценарий «{selected}». " +
+                     "Остановите текущий сеанс, чтобы начать новый.";
+            return;
+        }
+        if (session is null || !HasLiveOsSession())
+        {
+            session = CreateOsSession(resolution);
+            if (session is null) return;
+        }
+        if (session.State != AndroidOsSessionState.Created)
+        {
+            RefreshLiveSession();
+            return;
+        }
+        SessionSnapshot snapshot = session.GetSnapshot();
+        if (snapshot.PendingCount == 0 && !session.KeepOsReady)
+        {
+            Status = "Очередь ОС пуста: добавьте .dub или включите «Оставить ОС загруженной».";
+            return;
+        }
+        IsRunning = true;
+        Status = "Запуск сеанса ОС…";
+        try
+        {
+            Task run = session.RunAsync();
+            _ = ObserveOsRunAsync(session, run);
+        }
+        catch (Exception ex)
+        {
+            IsRunning = false;
+            Status = "Ошибка запуска ОС: " + ex.Message;
+        }
+        RefreshRunButtonAndCommands();
+    }
+
+    private async Task ObserveOsRunAsync(AndroidOsSession session, Task run)
+    {
+        try
+        {
+            await run;
+        }
+        catch (Exception ex)
+        {
+            _dispatcher.Post(() =>
+            {
+                if (ReferenceEquals(_osSession, session))
+                    Status = "Сеанс ОС: " + ex.Message;
+            });
+        }
+        _dispatcher.Post(() =>
+        {
+            if (!ReferenceEquals(_osSession, session)) return;
+            ApplyOsStatus(session, session.GetStatus());
+            IsRunning = _runService.IsRunning;
+            if (session.State == AndroidOsSessionState.Failed)
+                Status = "Ошибка ОС: " + (session.Error ?? "неизвестная причина");
+            else if (session.State == AndroidOsSessionState.Stopped)
+                Status = "Сеанс ОС завершён.";
+            RefreshRunButtonAndCommands();
+        });
+    }
+
+    private async Task StopOsSessionAsync(AndroidOsSession session)
+    {
+        Status = "Остановка сеанса ОС…";
+        try
+        {
+            await session.StopAsync();
+        }
+        catch (Exception ex)
+        {
+            Status = "Ошибка остановки ОС: " + ex.Message;
+        }
+        _dispatcher.Post(() =>
+        {
+            if (!ReferenceEquals(_osSession, session)) return;
+            ApplyOsStatus(session, session.GetStatus());
+            IsRunning = _runService.IsRunning;
+            RefreshRunButtonAndCommands();
+        });
+    }
+
+    private void OnOsStatus(AndroidOsSession session, AndroidOsStatus status)
+    {
+        _dispatcher.Post(() =>
+        {
+            if (!ReferenceEquals(_osSession, session)) return;
+            ApplyOsStatus(session, status);
+        });
+    }
+
+    private void ApplyOsStatus(AndroidOsSession session, AndroidOsStatus status)
+    {
+        _osQueueItems.Clear();
+        bool canRemove = status.State is not (AndroidOsSessionState.Stopped or AndroidOsSessionState.Failed) &&
+                         !status.Queue.IsClosed;
+        foreach (JobSnapshot job in status.Queue.Jobs)
+        {
+            _osQueueItems.Add(new OsQueueItem(
+                job.JobId,
+                job.DisplayName,
+                DescribeJobStatus(job.Status),
+                job.ErrorMessage,
+                canRemove && job.Status == JobStatus.Pending,
+                RemovePendingJobCommand));
+        }
+        string scenarioText = status.Scenario == LaunchScenario.OsDubna ? "ОС Дубна" : "ОС Диспак";
+        string queueState = status.Queue.QueueState switch
+        {
+            JobQueueState.Running => "приём заданий разрешён",
+            JobQueueState.Paused => "подача приостановлена",
+            JobQueueState.Closed => "очередь закрыта",
+            _ => status.Queue.QueueState.ToString(),
+        };
+        string summary = $"{DescribeSessionState(status.State)} · {queueState} · ожидает {status.Queue.PendingCount}" +
+                         $" · выполняется {status.Queue.ActiveCount} · готово {status.Queue.SucceededCount}" +
+                         $" · ошибок {status.Queue.FailedCount}";
+        if (status.Queue.CancelledCount > 0) summary += $" · удалено {status.Queue.CancelledCount}";
+        if (status.Queue.InterruptedCount > 0) summary += $" · прервано {status.Queue.InterruptedCount}";
+        OsQueueSummary = summary;
+        string text = $"{scenarioText}: {status.Message ?? DescribeSessionState(status.State)}";
+        if (status.Error is not null) text += " — " + status.Error;
+        if (status.PlannerReached) text += " · планировщик достигнут";
+        text += $" · команд {status.Instructions:N0}";
+        text += status.KeepOsReady ? " · ОС удерживается после очереди" : " · после очереди сеанс завершится";
+        OsSessionStatusText = text;
+        bool active = status.State is AndroidOsSessionState.Preparing or AndroidOsSessionState.Booting
+            or AndroidOsSessionState.Ready or AndroidOsSessionState.Busy or AndroidOsSessionState.Stopping;
+        IsRunning = active || _runService.IsRunning;
+        if (!IsOperationInProgress && status.State != AndroidOsSessionState.Preparing)
+            OperationProgressText = string.Empty;
+        OnPropertyChanged(nameof(CanPauseOsQueue));
+        OnPropertyChanged(nameof(CanResumeOsQueue));
+        RefreshRunButtonAndCommands();
+        if (status.State == AndroidOsSessionState.Failed && status.Error is not null)
+            Status = "Ошибка ОС: " + status.Error;
+    }
+
+    private void ApplyOsProgress(AndroidOsProgress progress)
+    {
+        if (progress.StageBytesCopied is { } copied && progress.StageBytesTotal is > 0 and var total)
+        {
+            string file = string.IsNullOrWhiteSpace(progress.StageFile) ? "" : " (" + progress.StageFile + ")";
+            OperationProgressText = $"Подготовка образов ОС: {FormatMegabytes(copied)} / " +
+                                    $"{FormatMegabytes(total)}{file}";
+        }
+    }
+
+    private static string DescribeSessionState(AndroidOsSessionState state) => state switch
+    {
+        AndroidOsSessionState.Created => "сеанс создан, ожидает запуска",
+        AndroidOsSessionState.Preparing => "подготовка ресурсов ОС",
+        AndroidOsSessionState.Booting => "загрузка ОС",
+        AndroidOsSessionState.Ready => "ОС готова",
+        AndroidOsSessionState.Busy => "выполнение задания",
+        AndroidOsSessionState.Stopping => "остановка",
+        AndroidOsSessionState.Stopped => "сеанс завершён",
+        AndroidOsSessionState.Failed => "ошибка",
+        _ => state.ToString(),
+    };
+
+    private static string DescribeJobStatus(JobStatus status) => status switch
+    {
+        JobStatus.Pending => "Ожидает",
+        JobStatus.Submitted => "Передано",
+        JobStatus.Running => "Выполняется",
+        JobStatus.DrainingOutput => "Завершение вывода",
+        JobStatus.Succeeded => "Выполнено",
+        JobStatus.Failed => "Ошибка",
+        JobStatus.Cancelled => "Удалено",
+        JobStatus.Interrupted => "Прервано",
+        _ => status.ToString(),
+    };
+
+    private void PauseOsQueue()
+    {
+        if (_osSession is not { } session)
+        {
+            Status = "Сеанс ОС не запущен.";
+            return;
+        }
+        QueueOperationResult result = session.PauseQueue();
+        if (!result.Succeeded)
+            Status = result.Issues.FirstOrDefault()?.Message ?? "Не удалось приостановить очередь.";
+        else
+            Status = "Подача новых заданий приостановлена; текущее задание продолжает работу.";
+        ApplyOsStatus(session, session.GetStatus());
+    }
+
+    private void ResumeOsQueue()
+    {
+        if (_osSession is not { } session)
+        {
+            Status = "Сеанс ОС не запущен.";
+            return;
+        }
+        QueueOperationResult result = session.ResumeQueue();
+        if (!result.Succeeded)
+            Status = result.Issues.FirstOrDefault()?.Message ?? "Не удалось продолжить очередь.";
+        else
+            Status = "Подача заданий продолжена.";
+        ApplyOsStatus(session, session.GetStatus());
+    }
+
+    private void RemovePendingJob(string? jobId)
+    {
+        if (_osSession is not { } session || string.IsNullOrWhiteSpace(jobId)) return;
+        QueueOperationResult result = session.RemovePending(jobId);
+        Status = result.Succeeded
+            ? "Ожидающее задание удалено из очереди."
+            : result.Issues.FirstOrDefault()?.Message ?? "Не удалось удалить задание.";
+        ApplyOsStatus(session, session.GetStatus());
+    }
+
+    private async Task AddOsJobsAsync()
+    {
+        if (IsOperationInProgress)
+        {
+            Status = "Дождитесь завершения текущей операции.";
+            return;
+        }
+        AndroidLaunchScenarioOption option = AndroidLaunchPresets.FindOption(_presetId);
+        AndroidOsSession? session = _osSession;
+        if (session is null || !HasLiveOsSession())
+        {
+            if (!AndroidOsResources.IsOsScenario(option.Scenario))
+            {
+                Status = "Выберите сценарий «ОС Дубна» или «ОС Диспак».";
+                return;
+            }
+            LaunchResolution? resolution = ValidateSelectedPlan();
+            if (resolution?.Plan is null) return;
+            session = CreateOsSession(resolution);
+            if (session is null) return;
+        }
+
+        IEnumerable<FileResult>? picked;
+        try
+        {
+            picked = await FilePicker.Default.PickMultipleAsync(new PickOptions
+            {
+                PickerTitle = "Выберите задания .dub для очереди ОС",
+            });
+        }
+        catch (Exception ex)
+        {
+            Status = "Не удалось открыть выбор файлов: " + ex.Message;
+            return;
+        }
+        if (picked is null) return;
+        List<FileResult> files = picked.ToList();
+        if (files.Count == 0) return;
+
+        string tempRoot = Path.Combine(FileSystem.CacheDirectory, "besm6-jobs-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        var cts = new CancellationTokenSource();
+        _osOperationCts = cts;
+        _lastProgressPercent = -1;
+        _lastProgressPostTimestamp = 0;
+        IsOperationInProgress = true;
+        OperationProgressText = "Подготовка выбранных файлов…";
+        try
+        {
+            var tempPaths = new List<string>();
+            int index = 0;
+            foreach (FileResult file in files)
+            {
+                cts.Token.ThrowIfCancellationRequested();
+                string safeName = Path.GetFileName(file.FileName ?? string.Empty);
+                if (string.IsNullOrWhiteSpace(safeName)) safeName = "job-" + index + ".dub";
+                if (!safeName.EndsWith(".dub", StringComparison.OrdinalIgnoreCase))
+                {
+                    Status = $"Файл «{safeName}» пропущен: задания должны быть .dub.";
+                    continue;
+                }
+                string destination = Path.Combine(tempRoot,
+                    index.ToString(CultureInfo.InvariantCulture) + "-" + safeName);
+                await using Stream source = await file.OpenReadAsync();
+                await using var target = File.Create(destination);
+                byte[] buffer = new byte[81_920];
+                long copied = 0;
+                while (true)
+                {
+                    int read = await source.ReadAsync(buffer.AsMemory(), cts.Token);
+                    if (read == 0) break;
+                    await target.WriteAsync(buffer.AsMemory(0, read), cts.Token);
+                    copied += read;
+                    ReportCopyProgress(new AndroidCopyProgress("pick", safeName, copied, 0, index, files.Count),
+                        "Чтение выбранных файлов");
+                }
+                tempPaths.Add(destination);
+                index++;
+            }
+            if (tempPaths.Count == 0) return;
+            var progress = new Progress<AndroidCopyProgress>(sample =>
+                ReportCopyProgress(sample, "Подготовка заданий"));
+            EnqueueJobsResult result = await session.AddJobsAsync(tempPaths, progress: progress,
+                cancellationToken: cts.Token);
+            if (!result.Succeeded)
+            {
+                string errors = string.Join("; ", result.Issues.Select(issue => issue.Message));
+                Status = "Задания не добавлены: " + errors;
+            }
+            else
+            {
+                string scenarioText = session.Scenario == LaunchScenario.OsDubna ? "ОС Дубна" : "ОС Диспак";
+                Status = result.Status == EnqueueJobsStatus.Replayed
+                    ? "Команда уже принималась; возвращён прежний результат."
+                    : $"В очередь {scenarioText} добавлено заданий: {result.Receipt?.JobIds.Count ?? 0}.";
+            }
+            ApplyOsStatus(session, session.GetStatus());
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Добавление заданий отменено.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Ошибка добавления заданий: " + ex.Message;
+        }
+        finally
+        {
+            cts.Dispose();
+            if (ReferenceEquals(_osOperationCts, cts)) _osOperationCts = null;
+            IsOperationInProgress = false;
+            OperationProgressText = string.Empty;
+            TryDeleteDirectory(tempRoot);
+        }
+    }
+
+    private async Task ImportOsImagesAsync()
+    {
+        if (IsOperationInProgress)
+        {
+            Status = "Дождитесь завершения текущей операции.";
+            return;
+        }
+        AndroidLaunchScenarioOption option = AndroidLaunchPresets.FindOption(_presetId);
+        if (!AndroidOsResources.IsOsScenario(option.Scenario))
+        {
+            Status = "Импорт образов доступен для сценариев «ОС Дубна» и «ОС Диспак».";
+            return;
+        }
+        IEnumerable<FileResult>? picked;
+        try
+        {
+            picked = await FilePicker.Default.PickMultipleAsync(new PickOptions
+            {
+                PickerTitle = "Выберите файлы образов " +
+                              (option.Scenario == LaunchScenario.OsDubna ? "ОС Дубна" : "ОС Диспак"),
+            });
+        }
+        catch (Exception ex)
+        {
+            Status = "Не удалось открыть выбор файлов: " + ex.Message;
+            return;
+        }
+        if (picked is null) return;
+        List<FileResult> files = picked.ToList();
+        if (files.Count == 0) return;
+        string destinationDirectory = AndroidOsResources.ImagesDirectory(_installer.RootDirectory, option.Scenario);
+        AndroidImportSource[] sources = files.Select(file => new AndroidImportSource(
+            file.FileName ?? "image.bin",
+            TryGetLength(file),
+            _ => file.OpenReadAsync())).ToArray();
+        var cts = new CancellationTokenSource();
+        _osOperationCts = cts;
+        _lastProgressPercent = -1;
+        _lastProgressPostTimestamp = 0;
+        IsOperationInProgress = true;
+        OperationProgressText = "Импорт образов ОС…";
+        try
+        {
+            var progress = new Progress<AndroidCopyProgress>(sample =>
+                ReportCopyProgress(sample, "Импорт образов ОС"));
+            AndroidImportResult result = await AndroidOsResources.ImportFilesAsync(
+                destinationDirectory, sources, progress, cts.Token);
+            Status = $"Импортировано файлов: {result.Files.Count} ({FormatMegabytes(result.TotalBytes)})." +
+                     (HasLiveOsSession() ? " Новые образы применятся к новому сеансу ОС." : string.Empty);
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Импорт образов отменён; частичные файлы удалены.";
+        }
+        catch (AndroidOsResourceException ex)
+        {
+            Status = ex.Message;
+            OsResourceStatusText = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Status = "Ошибка импорта образов: " + ex.Message;
+        }
+        finally
+        {
+            cts.Dispose();
+            if (ReferenceEquals(_osOperationCts, cts)) _osOperationCts = null;
+            IsOperationInProgress = false;
+            OperationProgressText = string.Empty;
+            UpdateOsResourceStatus();
+        }
+    }
+
+    private async Task ImportMachineJsonAsync()
+    {
+        if (IsOperationInProgress)
+        {
+            Status = "Дождитесь завершения текущей операции.";
+            return;
+        }
+        AndroidLaunchScenarioOption option = AndroidLaunchPresets.FindOption(_presetId);
+        if (!AndroidOsResources.IsOsScenario(option.Scenario))
+        {
+            Status = "Импорт машинного JSON доступен для сценариев «ОС Дубна» и «ОС Диспак».";
+            return;
+        }
+        FileResult? picked;
+        try
+        {
+            picked = await FilePicker.Default.PickAsync(new PickOptions
+            {
+                PickerTitle = "Выберите машинный JSON ОС (.json)",
+            });
+        }
+        catch (Exception ex)
+        {
+            Status = "Не удалось открыть выбор файла: " + ex.Message;
+            return;
+        }
+        if (picked is null) return;
+        var cts = new CancellationTokenSource();
+        _osOperationCts = cts;
+        IsOperationInProgress = true;
+        OperationProgressText = "Импорт машинного JSON…";
+        try
+        {
+            await using Stream stream = await picked.OpenReadAsync();
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            string json = await reader.ReadToEndAsync(cts.Token);
+            AndroidMachineJsonImportResult result = await AndroidOsResources.ImportMachineJsonAsync(
+                _installer.MachinesDirectory, json, cancellationToken: cts.Token);
+            if (result.Scenario != option.Scenario)
+            {
+                string expected = option.Scenario == LaunchScenario.OsDubna ? "ОС Дубна" : "ОС Диспак";
+                Status = $"Машинный JSON относится к «{result.Scenario}» и не подходит для «{expected}».";
+            }
+            else
+            {
+                _settingsStore.SaveMachineJsonPath(option.Scenario, result.Path);
+                Status = "Машинный JSON импортирован: " + Path.GetFileName(result.Path) +
+                         (HasLiveOsSession() ? " (применится к новому сеансу ОС)." : ".");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Импорт машинного JSON отменён.";
+        }
+        catch (AndroidOsResourceException ex)
+        {
+            Status = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Status = "Ошибка импорта машинного JSON: " + ex.Message;
+        }
+        finally
+        {
+            cts.Dispose();
+            if (ReferenceEquals(_osOperationCts, cts)) _osOperationCts = null;
+            IsOperationInProgress = false;
+            OperationProgressText = string.Empty;
+            UpdateOsResourceStatus();
+        }
+    }
+
+    private void CancelOsOperation()
+    {
+        if (_osOperationCts is { } cts)
+        {
+            OperationProgressText = "Отмена операции…";
+            try { cts.Cancel(); }
+            catch (ObjectDisposedException) { /* operation already finished */ }
+        }
+    }
+
+    private void ReportCopyProgress(AndroidCopyProgress sample, string prefix)
+    {
+        int percent = (int)Math.Round(sample.Fraction * 100);
+        long now = Stopwatch.GetTimestamp();
+        if (percent == Volatile.Read(ref _lastProgressPercent) &&
+            now - Volatile.Read(ref _lastProgressPostTimestamp) < Stopwatch.Frequency / 5)
+            return;
+        Interlocked.Exchange(ref _lastProgressPercent, percent);
+        Interlocked.Exchange(ref _lastProgressPostTimestamp, now);
+        string text = sample.TotalBytes > 0
+            ? $"{prefix}: {sample.FileName} — {FormatMegabytes(sample.BytesCopied)} / " +
+              $"{FormatMegabytes(sample.TotalBytes)} ({percent}%)"
+            : $"{prefix}: {sample.FileName} — {FormatMegabytes(sample.BytesCopied)}";
+        _dispatcher.Post(() =>
+        {
+            if (IsOperationInProgress) OperationProgressText = text;
+        });
+    }
+
+    private static long? TryGetLength(FileResult file)
+    {
+        try
+        {
+            return !string.IsNullOrWhiteSpace(file.FullPath) && File.Exists(file.FullPath)
+                ? new FileInfo(file.FullPath).Length
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static string FormatMegabytes(long bytes) =>
+        (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " МБ";
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Cache cleanup is best effort.
+        }
     }
 
     private void ToggleTheme()

@@ -1,10 +1,11 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Devices;
 using Besm6.Runtime.Loading;
+using Besm6.Session.Launch;
+using Besm6.Session.Resources;
 
 namespace Besm6.Session.Hosting;
 
@@ -16,13 +17,24 @@ namespace Besm6.Session.Hosting;
 /// </summary>
 public static class WebExampleAssets
 {
+    public static Task<byte[]> StageAsync(byte[] content, string examplePath, string examplesRoot,
+        string sessionDirectory, string? dispakMediaDirectory = null) =>
+        StageAsync(content, examplePath, examplesRoot, sessionDirectory, dispakMediaDirectory, null,
+            CancellationToken.None);
+
+    /// <summary>
+    /// Cancellable/progress-reporting overload of <see cref="StageAsync(byte[], string, string, string, string?)"/>.
+    /// Large repository media are streamed into session working copies through the resource workspace.
+    /// </summary>
     public static async Task<byte[]> StageAsync(byte[] content, string examplePath, string examplesRoot,
-        string sessionDirectory, string? dispakMediaDirectory = null)
+        string sessionDirectory, string? dispakMediaDirectory, IProgress<ResourceCopyProgress>? progress,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(examplePath);
         ArgumentNullException.ThrowIfNull(examplesRoot);
         ArgumentNullException.ThrowIfNull(sessionDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
 
         string exampleDirectory = Path.GetDirectoryName(Path.GetFullPath(examplePath))
             ?? throw new ArgumentException("Example path has no directory.", nameof(examplePath));
@@ -34,15 +46,26 @@ public static class WebExampleAssets
 
         bool dispak = ReadString(document["nativeOs"])?.Trim().ToLowerInvariant() is "dispak" or "os-dispak";
         var staged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var created = new List<string>();
         bool changed = false;
+
+        string? repositoryRoot = RepositoryPaths.TryRoot;
+        var workspaceOptions = new SessionResourceWorkspaceOptions
+        {
+            AllowedSourceRoots = repositoryRoot is null ? null : [repositoryRoot],
+            DeleteOwnedResourcesOnDispose = false,
+        };
+        await using SessionResourceWorkspace workspace = SessionResourceWorkspace.Open(
+            sessionDirectory, workspaceOptions);
 
         async Task<string> StageFileAsync(string fullPath)
         {
             if (staged.TryGetValue(fullPath, out string? existing)) return existing;
-            string name = "media-" + Guid.NewGuid().ToString("N") + ".bin";
-            await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, name), await File.ReadAllBytesAsync(fullPath));
-            staged[fullPath] = name;
-            return name;
+            StagedResource resource = await workspace.StageAsync(fullPath, progress: progress,
+                cancellationToken: cancellationToken);
+            if (!resource.Reused) created.Add(resource.Name);
+            staged[fullPath] = resource.Name;
+            return resource.Name;
         }
 
         string? ResolveMediaFile(string file)
@@ -57,60 +80,69 @@ public static class WebExampleAssets
             return File.Exists(candidate) && RepositoryPaths.IsInsideRepository(candidate) ? candidate : null;
         }
 
-        if (document["devices"] is JsonObject devices && devices["media"] is JsonArray media)
-            foreach (JsonNode? node in media)
-            {
-                if (node is not JsonObject entry) continue;
-                string? file = ReadString(entry["file"]);
-                if (string.IsNullOrWhiteSpace(file)) continue;
-                // Allow relative paths such as ../decks/hello.dub inside the bundled
-                // examples tree, and trusted DISPAK media resolved by discovery.
-                string? full = ResolveMediaFile(file);
-                if (full is null) continue;
-                entry["file"] = await StageFileAsync(full);
-                changed = true;
-            }
-
-        if (document["jobs"] is JsonArray jobs)
-            foreach (JsonNode? node in jobs)
-            {
-                if (node is not JsonObject entry) continue;
-                string? file = ReadString(entry["file"]);
-                if (string.IsNullOrWhiteSpace(file)) continue;
-                string? full = ResolveMediaFile(file);
-                if (full is null) continue;
-                entry["file"] = await StageFileAsync(full);
-                changed = true;
-            }
-
-        if (document["devices"] is JsonObject deviceObject && deviceObject["paperTapes"] is JsonArray paperTapes)
-            foreach (JsonNode? node in paperTapes)
-            {
-                if (node is not JsonObject entry) continue;
-                string? file = ReadString(entry["file"]);
-                if (string.IsNullOrWhiteSpace(file)) continue;
-                string? full = ResolveMediaFile(file);
-                if (full is null) continue;
-                entry["file"] = await StageFileAsync(full);
-                changed = true;
-            }
-
-        if (document["bootImage"] is JsonObject bootImage)
+        try
         {
-            string? file = ReadString(bootImage["file"]);
-            if (!string.IsNullOrWhiteSpace(file))
-            {
-                string full = Path.GetFullPath(file, exampleDirectory);
-                if (RepositoryPaths.IsInsideRepository(full) && File.Exists(full))
+            if (document["devices"] is JsonObject devices && devices["media"] is JsonArray media)
+                foreach (JsonNode? node in media)
                 {
-                    bootImage["file"] = await StageFileAsync(full);
+                    if (node is not JsonObject entry) continue;
+                    string? file = ReadString(entry["file"]);
+                    if (string.IsNullOrWhiteSpace(file)) continue;
+                    // Allow relative paths such as ../decks/hello.dub inside the bundled
+                    // examples tree, and trusted DISPAK media resolved by discovery.
+                    string? full = ResolveMediaFile(file);
+                    if (full is null) continue;
+                    entry["file"] = await StageFileAsync(full);
                     changed = true;
                 }
-            }
-        }
 
-        if (!changed) return content;
-        return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            if (document["jobs"] is JsonArray jobs)
+                foreach (JsonNode? node in jobs)
+                {
+                    if (node is not JsonObject entry) continue;
+                    string? file = ReadString(entry["file"]);
+                    if (string.IsNullOrWhiteSpace(file)) continue;
+                    string? full = ResolveMediaFile(file);
+                    if (full is null) continue;
+                    entry["file"] = await StageFileAsync(full);
+                    changed = true;
+                }
+
+            if (document["devices"] is JsonObject deviceObject && deviceObject["paperTapes"] is JsonArray paperTapes)
+                foreach (JsonNode? node in paperTapes)
+                {
+                    if (node is not JsonObject entry) continue;
+                    string? file = ReadString(entry["file"]);
+                    if (string.IsNullOrWhiteSpace(file)) continue;
+                    string? full = ResolveMediaFile(file);
+                    if (full is null) continue;
+                    entry["file"] = await StageFileAsync(full);
+                    changed = true;
+                }
+
+            if (document["bootImage"] is JsonObject bootImage)
+            {
+                string? file = ReadString(bootImage["file"]);
+                if (!string.IsNullOrWhiteSpace(file))
+                {
+                    string full = Path.GetFullPath(file, exampleDirectory);
+                    if (RepositoryPaths.IsInsideRepository(full) && File.Exists(full))
+                    {
+                        bootImage["file"] = await StageFileAsync(full);
+                        changed = true;
+                    }
+                }
+            }
+
+            if (!changed) return content;
+            return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            foreach (string name in created)
+                await RollbackAsync(workspace, name);
+            throw;
+        }
     }
 
     /// <summary>
@@ -151,54 +183,62 @@ public static class WebExampleAssets
             throw new ArgumentException(
                 "Native OS card job requires a machine configuration with nativeOs: \"dubna\".");
 
-        string mediaName = "media-" + Guid.NewGuid().ToString("N") + ".bin";
-        await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, mediaName), deckContent);
-
-        if (document["devices"] is not JsonObject devices)
+        await using SessionResourceWorkspace workspace = OpenSessionWorkspace(sessionDirectory);
+        StagedResource staged = await workspace.StageBytesAsync(deckContent, "card-deck");
+        string mediaName = staged.Name;
+        try
         {
-            devices = new JsonObject();
-            document["devices"] = devices;
-        }
-        if (devices["media"] is not JsonArray media)
-        {
-            media = new JsonArray();
-            devices["media"] = media;
-        }
-
-        string role = "job-card";
-        int unit = 0;
-        long volumeId = 0;
-        bool captured = false;
-        for (int index = media.Count - 1; index >= 0; index--)
-        {
-            if (media[index] is not JsonObject entry || !IsCard(entry)) continue;
-            if (!captured)
+            if (document["devices"] is not JsonObject devices)
             {
-                if (ReadString(entry["role"]) is { Length: > 0 } existingRole) role = existingRole;
-                if (TryGetInteger(entry["unit"], out long existingUnit) && existingUnit is >= 0 and <= 1)
-                    unit = (int)existingUnit;
-                if (TryGetInteger(entry["volumeId"], out long existingVolume) ||
-                    TryGetInteger(entry["volume"], out existingVolume))
-                    volumeId = existingVolume;
-                captured = true;
+                devices = new JsonObject();
+                document["devices"] = devices;
             }
-            media.RemoveAt(index);
-        }
-        media.Add(new JsonObject
-        {
-            ["role"] = role,
-            ["kind"] = "card",
-            ["unit"] = unit,
-            ["volumeId"] = volumeId,
-            ["file"] = mediaName,
-            ["sha256"] = "",
-            ["readOnly"] = true,
-            ["allowUnwritten"] = true,
-        });
-        // A new primary upload starts a fresh queue; extra jobs are added by AppendCardJobAsync.
-        document.Remove("jobs");
+            if (devices["media"] is not JsonArray media)
+            {
+                media = new JsonArray();
+                devices["media"] = media;
+            }
 
-        return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            string role = "job-card";
+            int unit = 0;
+            long volumeId = 0;
+            bool captured = false;
+            for (int index = media.Count - 1; index >= 0; index--)
+            {
+                if (media[index] is not JsonObject entry || !IsCard(entry)) continue;
+                if (!captured)
+                {
+                    if (ReadString(entry["role"]) is { Length: > 0 } existingRole) role = existingRole;
+                    if (TryGetInteger(entry["unit"], out long existingUnit) && existingUnit is >= 0 and <= 1)
+                        unit = (int)existingUnit;
+                    if (TryGetInteger(entry["volumeId"], out long existingVolume) ||
+                        TryGetInteger(entry["volume"], out existingVolume))
+                        volumeId = existingVolume;
+                    captured = true;
+                }
+                media.RemoveAt(index);
+            }
+            media.Add(new JsonObject
+            {
+                ["role"] = role,
+                ["kind"] = "card",
+                ["unit"] = unit,
+                ["volumeId"] = volumeId,
+                ["file"] = mediaName,
+                ["sha256"] = "",
+                ["readOnly"] = true,
+                ["allowUnwritten"] = true,
+            });
+            // A new primary upload starts a fresh queue; extra jobs are added by AppendCardJobAsync.
+            document.Remove("jobs");
+
+            return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            await RollbackAsync(workspace, mediaName);
+            throw;
+        }
     }
 
     /// <summary>True when the staged machine configuration describes a DISPAK
@@ -247,35 +287,43 @@ public static class WebExampleAssets
         string jobText = Encoding.UTF8.GetString(jobContent).TrimStart('\uFEFF');
         string prepared = DispakJobTape.Encode(jobText);
         byte[] bytes = new UTF8Encoding(false).GetBytes(prepared);
-        string mediaName = "media-" + Guid.NewGuid().ToString("N") + ".bin";
-        await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, mediaName), bytes);
-        string sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-        if (document["devices"] is not JsonObject devices)
+        await using SessionResourceWorkspace workspace = OpenSessionWorkspace(sessionDirectory);
+        StagedResource staged = await workspace.StageBytesAsync(bytes, "dispak-job");
+        string mediaName = staged.Name;
+        try
         {
-            devices = new JsonObject();
-            document["devices"] = devices;
-        }
-        if (devices["paperTapes"] is not JsonArray tapes)
-        {
-            tapes = new JsonArray();
-            devices["paperTapes"] = tapes;
-        }
-        for (int index = tapes.Count - 1; index >= 0; index--)
-        {
-            if (tapes[index] is not JsonObject entry) continue;
-            if (!TryGetInteger(entry["reader"], out long reader) || reader == 0)
-                tapes.RemoveAt(index);
-        }
-        tapes.Add(new JsonObject
-        {
-            ["reader"] = 0,
-            ["file"] = mediaName,
-            ["sha256"] = sha256,
-        });
-        document.Remove("jobs");
+            if (document["devices"] is not JsonObject devices)
+            {
+                devices = new JsonObject();
+                document["devices"] = devices;
+            }
+            if (devices["paperTapes"] is not JsonArray tapes)
+            {
+                tapes = new JsonArray();
+                devices["paperTapes"] = tapes;
+            }
+            for (int index = tapes.Count - 1; index >= 0; index--)
+            {
+                if (tapes[index] is not JsonObject entry) continue;
+                if (!TryGetInteger(entry["reader"], out long reader) || reader == 0)
+                    tapes.RemoveAt(index);
+            }
+            tapes.Add(new JsonObject
+            {
+                ["reader"] = 0,
+                ["file"] = mediaName,
+                ["sha256"] = staged.Sha256,
+            });
+            document.Remove("jobs");
 
-        return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            await RollbackAsync(workspace, mediaName);
+            throw;
+        }
     }
 
     /// <summary>Append one text .dub card deck to a native OS Dubna job queue.</summary>
@@ -297,17 +345,28 @@ public static class WebExampleAssets
             throw new ArgumentException("DISPAK cold boot takes paper-tape jobs, not card decks.");
         if (nativeOs is not ("dubna" or "os" or "os-dubna"))
             throw new ArgumentException("Native OS card job requires nativeOs: \"dubna\".");
-        string mediaName = "media-" + Guid.NewGuid().ToString("N") + ".bin";
-        await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, mediaName), deckContent);
-        AppendJob(document, new JsonObject
+
+        await using SessionResourceWorkspace workspace = OpenSessionWorkspace(sessionDirectory);
+        StagedResource staged = await workspace.StageBytesAsync(deckContent, "card-job",
+            maxBytes: LaunchQuotas.DefaultMaxJobBytes);
+        string mediaName = staged.Name;
+        try
         {
-            ["kind"] = "card",
-            ["unit"] = 0,
-            ["file"] = mediaName,
-            ["sha256"] = "",
-            ["name"] = string.IsNullOrWhiteSpace(jobName) ? mediaName : jobName,
-        });
-        return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            AppendJob(document, new JsonObject
+            {
+                ["kind"] = "card",
+                ["unit"] = 0,
+                ["file"] = mediaName,
+                ["sha256"] = "",
+                ["name"] = string.IsNullOrWhiteSpace(jobName) ? mediaName : jobName,
+            });
+            return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            await RollbackAsync(workspace, mediaName);
+            throw;
+        }
     }
 
     /// <summary>Append one text .dub job (wrapped in DISPAK tape envelope) to a native DISPAK queue.</summary>
@@ -326,18 +385,45 @@ public static class WebExampleAssets
         string jobText = Encoding.UTF8.GetString(jobContent).TrimStart('\uFEFF');
         string prepared = DispakJobTape.Encode(jobText);
         byte[] bytes = new UTF8Encoding(false).GetBytes(prepared);
-        string mediaName = "media-" + Guid.NewGuid().ToString("N") + ".bin";
-        await File.WriteAllBytesAsync(Path.Combine(sessionDirectory, mediaName), bytes);
-        string sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        AppendJob(document, new JsonObject
+
+        await using SessionResourceWorkspace workspace = OpenSessionWorkspace(sessionDirectory);
+        StagedResource staged = await workspace.StageBytesAsync(bytes, "dispak-job");
+        string mediaName = staged.Name;
+        try
         {
-            ["kind"] = "paperTape",
-            ["reader"] = 0,
-            ["file"] = mediaName,
-            ["sha256"] = sha256,
-            ["name"] = string.IsNullOrWhiteSpace(jobName) ? mediaName : jobName,
+            AppendJob(document, new JsonObject
+            {
+                ["kind"] = "paperTape",
+                ["reader"] = 0,
+                ["file"] = mediaName,
+                ["sha256"] = staged.Sha256,
+                ["name"] = string.IsNullOrWhiteSpace(jobName) ? mediaName : jobName,
+            });
+            return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            await RollbackAsync(workspace, mediaName);
+            throw;
+        }
+    }
+
+    private static SessionResourceWorkspace OpenSessionWorkspace(string sessionDirectory) =>
+        SessionResourceWorkspace.Open(sessionDirectory, new SessionResourceWorkspaceOptions
+        {
+            DeleteOwnedResourcesOnDispose = false,
         });
-        return Encoding.UTF8.GetBytes(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+    private static async Task RollbackAsync(SessionResourceWorkspace workspace, string stagedName)
+    {
+        try
+        {
+            await workspace.RemoveOwnedAsync(stagedName, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort rollback of an attempt that already failed; preserve the original error.
+        }
     }
 
     private static JsonObject ParseMachine(byte[] machineContent, string parameterName)

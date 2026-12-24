@@ -1,4 +1,5 @@
 using Besm6.Runtime.Configuration;
+using Besm6.Session.Launch;
 using Microsoft.Maui.Storage;
 
 namespace Besm6.Android.Services;
@@ -6,6 +7,32 @@ namespace Besm6.Android.Services;
 /// <summary>Persists launch options in MAUI application preferences.</summary>
 public sealed class SettingsStore
 {
+    public string LoadPresetId()
+    {
+        string id = Preferences.Default.Get("presetId", AndroidLaunchPresets.DefaultPresetId);
+        return AndroidLaunchPresets.FindOption(id).PresetId;
+    }
+
+    public void SavePresetId(string presetId) =>
+        Preferences.Default.Set("presetId", AndroidLaunchPresets.FindOption(presetId).PresetId);
+
+    public bool LoadKeepOsReady() => Preferences.Default.Get("keepOsReady", false);
+
+    public void SaveKeepOsReady(bool keepOsReady) => Preferences.Default.Set("keepOsReady", keepOsReady);
+
+    public string? LoadMachineJsonPath(LaunchScenario scenario)
+    {
+        if (!AndroidOsResources.IsOsScenario(scenario)) return null;
+        string value = Preferences.Default.Get("machineJson." + AndroidOsResources.FamilyFolder(scenario), "");
+        return value.Length > 0 && File.Exists(value) ? value : null;
+    }
+
+    public void SaveMachineJsonPath(LaunchScenario scenario, string? path)
+    {
+        if (!AndroidOsResources.IsOsScenario(scenario)) return;
+        Preferences.Default.Set("machineJson." + AndroidOsResources.FamilyFolder(scenario), path ?? "");
+    }
+
     public RunSettings Load()
     {
         RunSettings defaults = RunSettings.Default;

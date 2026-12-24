@@ -9,8 +9,19 @@
   let ready = false, uploaded = false, uploading = false, hasSnapshot = false;
   let jobFormat = 'dub';
   // Profiles/modes come from the application profiles.json via /api/profiles.
+  // New UI logic uses the scenario catalog, server plan and session snapshot;
+  // legacy profile fields are only read here as a compatibility adapter.
   let osProfiles = {};
   let profilesById = {};
+  let scenarios = [];
+  let activeLaunch = null, queueSnapshot = null, nativeJobs = [];
+  let lastExplanation = null, explainSeq = 0, explainTimer = 0;
+  const currentProfileId = () => $('machineModel').value;
+  const currentProfile = () => profilesById[$('machineModel').value];
+  const isOsScenarioProfile = profile => !!profile &&
+    (profile.scenario === 'OsDubna' || profile.scenario === 'OsDispak' || profile.osProfile === true);
+  const isNativeOsActive = () => activeLaunch?.isNativeOs === true;
+  const isQueueSupported = () => isOsScenarioProfile(currentProfile()) || isNativeOsActive();
   const populateProfiles = profiles => {
     osProfiles = {}; profilesById = {};
     const select = $('machineModel'); select.replaceChildren();
@@ -27,7 +38,7 @@
       groups.get(groupName).append(option);
     }
     if (profiles.length && !profilesById[select.value])
-      select.value = profilesById.dubna ? 'dubna' : profiles[0].id;
+      select.value = profilesById.hosted ? 'hosted' : profiles[0].id;
   };
   const applyProfileDefaults = profile => {
     if (!profile) return;
@@ -40,31 +51,296 @@
     $('statistics').checked = !!profile.statistics;
     $('autoRefresh').checked = !!profile.autoRefresh;
     $('decodeMemory').checked = !!profile.decodeMemory;
-    if ($('keepOsReady')) $('keepOsReady').checked = !!(profile.keepOsReady || profile.liveOs);
+    // Keep OS ready is an explicit user choice; the legacy liveOs flag is not copied.
+    if ($('keepOsReady')) $('keepOsReady').checked = profile.keepOsReady === true;
   };
   const currentMachineModel = () => profilesById[$('machineModel').value]?.machineModel || $('machineModel').value;
+  const selectScenario = (id, options = {}) => {
+    const select = $('scenarioSelect');
+    if (![...select.options].some(option => option.value === id)) return;
+    select.value = id;
+    if (id === 'advanced') {
+      $('advancedConfigPanel').hidden = false;
+      applyProfileDefaults(currentProfile());
+    } else {
+      const descriptor = scenarios.find(item => item.id === id);
+      if (descriptor && profilesById[descriptor.profileId]) {
+        $('machineModel').value = descriptor.profileId;
+        applyProfileDefaults(profilesById[descriptor.profileId]);
+      }
+      $('advancedConfigPanel').hidden = true;
+    }
+    refreshButtons();
+    if (options.explain !== false) refreshLaunchExplanation();
+  };
+  const populateScenarios = list => {
+    scenarios = Array.isArray(list) ? list : [];
+    const select = $('scenarioSelect'); select.replaceChildren();
+    for (const scenario of scenarios) {
+      const option = document.createElement('option');
+      option.value = scenario.id;
+      option.dataset.label = scenario.label;
+      option.textContent = t(scenario.label);
+      select.append(option);
+    }
+    const advanced = document.createElement('option');
+    advanced.value = 'advanced'; advanced.textContent = t('Advanced configurations');
+    select.append(advanced);
+    selectScenario(scenarios[0]?.id || 'advanced', { explain: false });
+  };
+  const refreshScenarioLabels = () => {
+    for (const option of $('scenarioSelect').options)
+      option.textContent = option.value === 'advanced' ? t('Advanced configurations') : t(option.dataset.label || option.value);
+  };
   const selectJobFormat = format => {
     jobFormat = format;
     const model = currentMachineModel();
     const supervisor = model.startsWith('supervisor-');
-    if (format === 'json' && !supervisor && !['native', 'os-boot', 'native-boot'].includes(model)) $('machineModel').value = 'supervisor-functional';
+    if (format === 'json' && !supervisor && !['native', 'os-boot', 'native-boot'].includes(model)) {
+      $('machineModel').value = 'supervisor-functional';
+      $('scenarioSelect').value = 'advanced';
+      $('advancedConfigPanel').hidden = false;
+      applyProfileDefaults(profilesById['supervisor-functional']);
+    }
   };
   let terminalPending = false;
   let activeMode = 'full', state = 'Idle';
-  let jobQueue = [];
-  // A kept native OS session (Dubna or Dispak) stays live in the worker and
-  // accepts queued .dub jobs without a reboot. The queue belongs to the session,
-  // not to the currently selected dropdown item.
-  let liveOsProfile = null, startedProfile = null, startedKeepOs = false;
-  const isLiveOs = () => liveOsProfile && profilesById[liveOsProfile]?.osProfile === true;
   const renderJobQueue = () => {
-    const isOsProfile = profilesById[$('machineModel').value]?.osProfile === true || isLiveOs();
-    $('jobQueuePanel').hidden = !isOsProfile;
-    $('jobQueueList').hidden = jobQueue.length === 0;
-    $('jobQueueList').replaceChildren(...jobQueue.map((name, index) => {
-      const item = document.createElement('li'); item.textContent = `${index + 1}. ${name}`; return item;
+    const supported = isQueueSupported();
+    $('jobQueuePanel').hidden = !supported;
+    const jobs = (queueSnapshot?.jobs || []).filter(job => job.status !== 'Cancelled');
+    const items = jobs.length > 0 ? jobs : nativeJobs.map((job, index) => ({
+      jobId: 'native-' + job.index,
+      displayName: job.name || `${t('Job')} ${index + 1}`,
+      status: job.failed ? 'Failed' : job.completed ? 'Succeeded' : job.started ? 'Running' : 'Submitted',
+      pending: false
     }));
-    ui('jobQueueMessage', jobQueue.length === 0 ? 'No queued tasks' : t('{count} queued', { count: jobQueue.length }));
+    $('jobQueueList').hidden = items.length === 0;
+    $('jobQueueList').replaceChildren(...items.map((job, index) => {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = `${index + 1}. ${job.displayName}`;
+      const stateText = document.createElement('span');
+      stateText.className = 'queue-state';
+      stateText.textContent = t(job.status);
+      item.append(label, stateText);
+      if (job.status === 'Pending') {
+        const remove = document.createElement('button');
+        remove.type = 'button'; remove.className = 'btn btn-outline-danger queue-remove';
+        remove.textContent = t('Remove'); remove.title = t('Remove pending task');
+        remove.addEventListener('click', () => removePending(job.jobId));
+        item.append(remove);
+      }
+      return item;
+    }));
+    const count = jobs.length || items.length;
+    ui('jobQueueMessage', count === 0 ? 'No queued tasks' : t('{count} queued', { count }));
+    $('queueStatus').textContent = queueSnapshot?.queueState ? t('Queue: {state}', { state: t(queueSnapshot.queueState) }) : '';
+    const queueState = queueSnapshot?.queueState;
+    $('queuePause').disabled = !ready || uploading || !supported || queueState !== 'Running';
+    $('queueResume').disabled = !ready || uploading || !supported || queueState !== 'Paused';
+  };
+  const launchRequest = () => {
+    const parseLimit = (value, scale = 1) => {
+      const text = String(value ?? '').trim();
+      if (!text) return null;
+      const number = Number(text);
+      if (!Number.isFinite(number)) return null;
+      const scaled = scale === 1 ? number : Math.round(number * scale);
+      return Number.isInteger(scaled) ? scaled : null;
+    };
+    return {
+      profileId: currentProfileId(),
+      mode: document.querySelector('input[name=mode]:checked').value,
+      speed: $('speed').value,
+      instructionLimit: parseLimit($('instructionLimit').value),
+      wallClockLimitMs: parseLimit($('wallClockLimit').value, 1000),
+      guestClock: $('guestClock').checked,
+      statistics: $('statistics').checked,
+      autoRefresh: $('autoRefresh').checked,
+      decodeMemory: $('decodeMemory').checked,
+      jit: $('jit').checked,
+      keepOsReady: $('keepOsReady').checked
+    };
+  };
+  const substitute = (template, parameters) => String(template).replace(/\{(\w+)\}/g, (token, name) => {
+    if (!parameters || !(name in parameters)) return token;
+    return t(String(parameters[name]));
+  });
+  const launchLabels = {
+    scenario: {
+      HostedDubna: 'Programs of Dubna — no OS boot', OsDubna: 'OS Dubna',
+      OsDispak: 'OS Dispak', StandaloneMachine: 'Standalone machine'
+    },
+    environment: {
+      HostedSession: 'Hosted session', Hybrid: 'Hybrid',
+      StandaloneMachine: 'Standalone machine', NativeOsSession: 'Native OS session'
+    },
+    osFamily: { Dubna: 'Dubna', Dispak: 'Dispak', None: 'No guest OS' },
+    executionModel: { Functional: 'Functional', Hardware: 'Hardware' },
+    memory: { Classical32K: '32K', Dubna128K: 'Dubna 128K', Extended512K: 'Extended 512K' },
+    tempo: { Max: 'Maximum tempo', Original: 'Original tempo', Virtual: 'Virtual tempo' },
+    workMode: { Full: 'Full run', Debug: 'Debug' },
+    action: { RunProgram: 'Run program', LoadOs: 'Load OS', LoadOsAndRunQueue: 'Load OS and run queue' }
+  };
+  const optionLabels = {
+    Jit: 'JIT', DebugMode: 'Debug', HardwareDebugMode: 'Hardware debug', KeepOsReady: 'Keep OS ready',
+    LiveJobQueue: 'Live job queue', FunctionalExecutionModel: 'Functional model',
+    HardwareExecutionModel: 'Hardware model'
+  };
+  const issueMessages = {
+    DebugUnsupportedForNativeOs: 'Debugging is not available for a real guest OS.',
+    DebugUnavailableOnHost: 'Debugging is not available on this host.',
+    HardwareDebugUnavailableOnHost: 'Hardware debugging is not available on this host.',
+    JitRequiresFullMode: 'JIT is available only for a Full run, not for Debug.',
+    JitUnavailableOnHost: 'JIT is not available on this host.',
+    KeepOsReadyRequiresOsScenario: 'Keep OS ready is available only for a real guest OS scenario.',
+    OsScenarioRequired: 'This option is available only for a real guest OS scenario.',
+    LiveOsQueueUnavailableOnHost: 'The live OS queue is not available on this host.',
+    IncompatibleConfiguration: 'The machine configuration is incompatible with this option.',
+    MemoryConfigurationNotSupportedForOs: 'This memory configuration is not supported by the selected OS.',
+    OsFamilyMismatch: 'The loaded machine configuration belongs to a different OS.',
+    DispakBootConfigurationMissing: 'DISPAK requires a boot image and ready marker in its machine configuration.',
+    HardwareRequiresTiming: 'The hardware execution model requires explicit timings in machine.json.',
+    UnsupportedLimitForPath: 'This limit does not apply to the selected execution path.',
+    InvalidLimit: 'The limit value is out of range.',
+    InvalidValue: 'An option value is invalid.',
+    ResourceNotFound: 'The machine configuration or resource was not found.',
+    ResourceMetadataMissing: 'The resource metadata is missing.',
+    ResourceFormatMismatch: 'The resource format does not match the selected scenario.',
+    JobSizeQuotaExceeded: 'The task size exceeds the quota.',
+    PendingJobsQuotaExceeded: 'The number of pending tasks exceeds the quota.',
+    StagedInputQuotaExceeded: 'The staged input size exceeds the session quota.',
+    UnknownPreset: 'The profile or preset is unknown.',
+    PresetScenarioMismatch: 'The profile does not match the selected scenario.',
+    InvalidScenario: 'The launch scenario is unknown.',
+    InvalidActionForScenario: 'The action is not valid for the selected scenario.',
+    QueuedJobsNotExecuted: 'The queue will not be executed by the Load OS action.',
+    InvalidHostPolicy: 'The host quota policy is invalid.'
+  };
+  const queueIssueMessages = {
+    SessionClosed: 'The OS session has ended without Keep OS ready. Start the OS again with Keep OS ready to add more tasks.',
+    SessionClosing: 'The OS session is closing and cannot accept new tasks.',
+    SessionNotStarted: 'Load the OS or add tasks to the pre-start queue first.',
+    RuntimeFailed: 'The OS session failed and cannot accept tasks.',
+    QuotaExceeded: 'Queue quota exceeded: {message}',
+    ContentRejected: 'Task rejected: {message}',
+    ContentUnavailable: 'Task file is unavailable: {message}',
+    CommandConflict: 'Command conflict: {message}',
+    DuplicateClientJobId: 'Duplicate task id: {message}',
+    JobNotFound: 'Task not found: {message}',
+    JobNotPending: 'The task was already submitted or is running and cannot be removed.',
+    InvalidRequest: 'Invalid queue request: {message}'
+  };
+  const issueText = issue => {
+    const template = issueMessages[issue.code] || issue.message || issue.code;
+    return substitute(t(template), { ...(issue.parameters || {}), message: issue.message, field: issue.field });
+  };
+  const queueIssueText = issue => {
+    const template = queueIssueMessages[issue.code] || issue.message || issue.code;
+    return substitute(t(template), { ...(issue.parameters || {}), message: issue.message, field: issue.field });
+  };
+  const optionText = option => t(optionLabels[option] || option);
+  const renderLaunchPlan = explanation => {
+    const summary = $('launchPlanSummary');
+    const issues = $('launchPlanIssues');
+    const reasons = $('launchReasons');
+    if (!explanation || !explanation.plan) {
+      summary.textContent = explanation ? explanation.issues?.map(issueText).join('; ') || t('Cannot explain launch.') : t('Cannot explain launch.');
+      issues.textContent = ''; reasons.textContent = '';
+      return;
+    }
+    const plan = explanation.plan;
+    const label = (group, value) => t(launchLabels[group][value] || value);
+    const parts = [
+      label('scenario', plan.scenario),
+      label('environment', plan.environment),
+      plan.osFamily !== 'None' ? label('osFamily', plan.osFamily) : '',
+      label('memory', plan.memory) + (plan.bufferedMemory ? ' + ' + t('buffers') : ''),
+      label('executionModel', plan.executionModel),
+      label('tempo', plan.tempo),
+      'JIT ' + t(plan.jitEnabled ? 'on' : 'off'),
+      label('workMode', plan.workMode),
+      label('action', plan.action),
+      plan.keepOsReady ? t('After queue: keep OS ready') : t('After queue: finish session'),
+      t('Limit') + ': ' + (plan.instructionLimitUnlimited ? t('unlimited') : `${plan.instructionLimit} ${t('instructions')}`)
+    ].filter(Boolean);
+    summary.textContent = parts.join(' · ');
+    const visibleIssues = (explanation.issues || []).filter(issue => issue.severity !== 'Info');
+    issues.textContent = visibleIssues.map(issue => `[${t(issue.severity)}] ${issueText(issue)}`).join(' ');
+    issues.className = visibleIssues.some(issue => issue.severity === 'Error') ? 'text-danger' : 'text-warning';
+    const capabilities = new Map((explanation.capabilities || []).map(item => [item.option, item]));
+    const notable = ['HardwareExecutionModel', 'FunctionalExecutionModel', 'Jit', 'DebugMode', 'HardwareDebugMode',
+      'KeepOsReady', 'LiveJobQueue'];
+    reasons.textContent = notable.map(option => capabilities.get(option))
+      .filter(capability => capability && !capability.available && capability.reasonCode)
+      .map(capability => t('{option}: unavailable — {reason}', {
+        option: optionText(capability.option),
+        reason: issueText({ code: capability.reasonCode, message: capability.reasonCode,
+          parameters: capability.parameters })
+      })).join(' ');
+  };
+  const applyLaunchCapabilities = explanation => {
+    const capabilities = new Map((explanation?.capabilities || []).map(item => [item.option, item]));
+    const debug = capabilities.get('DebugMode');
+    const debugRadio = document.querySelector('input[name=mode][value=debug]');
+    const fullRadio = document.querySelector('input[name=mode][value=full]');
+    if (debugRadio) {
+      const unavailable = !!(debug && !debug.available);
+      if (unavailable && debugRadio.checked && fullRadio) fullRadio.checked = true;
+      debugRadio.disabled = unavailable;
+    }
+    const keep = capabilities.get('KeepOsReady');
+    const keepUnavailable = !!(keep && !keep.available);
+    if ($('keepOsReady')) {
+      if (keepUnavailable) $('keepOsReady').checked = false;
+      $('keepOsReady').disabled = keepUnavailable;
+    }
+  };
+  const refreshLaunchExplanation = async () => {
+    if (!ready) return null;
+    const sequence = ++explainSeq;
+    try {
+      const explanation = await connection.invoke('ExplainLaunch', launchRequest());
+      if (sequence !== explainSeq) return lastExplanation;
+      lastExplanation = explanation;
+      applyLaunchCapabilities(explanation);
+      renderLaunchPlan(explanation);
+      refreshButtons();
+      return explanation;
+    } catch (error) {
+      if (sequence === explainSeq) {
+        lastExplanation = null;
+        renderLaunchPlan(null);
+        refreshButtons();
+      }
+      return null;
+    }
+  };
+  const scheduleLaunchExplanation = () => {
+    clearTimeout(explainTimer);
+    explainTimer = setTimeout(() => { explainTimer = 0; refreshLaunchExplanation(); }, 120);
+  };
+  const applyQueueSnapshot = snapshot => {
+    if (!snapshot || !Array.isArray(snapshot.jobs)) return;
+    if (queueSnapshot && queueSnapshot.sessionId === snapshot.sessionId &&
+        Number.isFinite(snapshot.revision) && Number.isFinite(queueSnapshot.revision) &&
+        snapshot.revision < queueSnapshot.revision) return;
+    queueSnapshot = snapshot;
+    refreshButtons();
+  };
+  const handleQueueReceipt = data => {
+    if (!data) return;
+    if (!['Accepted', 'Replayed'].includes(data.status) && Array.isArray(data.issues) && data.issues.length > 0) {
+      showError({ message: data.issues.map(queueIssueText).join('; ') });
+    }
+  };
+  const removePending = async jobId => {
+    try {
+      const snapshot = await connection.invoke('RemovePending', jobId);
+      if (snapshot) applyQueueSnapshot(snapshot);
+      ui('error', '');
+    } catch (error) { showError(error); }
   };
   let autoStepTimer = 0, autoStepInFlight = false;
   const stopAutoStep = () => {
@@ -147,7 +423,13 @@
   };
   const refreshButtons = () => {
     const active = activeStates.has(state);
-    $('run').disabled = !ready || !uploaded || uploading || active;
+    const plan = lastExplanation?.plan;
+    const osStart = isOsScenarioProfile(currentProfile()) && plan &&
+      (plan.action === 'LoadOs' || plan.action === 'LoadOsAndRunQueue');
+    $('run').disabled = !ready || uploading || active || (!uploaded && !osStart) ||
+      (!!lastExplanation && !lastExplanation.succeeded);
+    ui('run', plan?.action === 'LoadOsAndRunQueue' ? 'Load OS and run queue'
+      : plan?.action === 'LoadOs' ? 'Load OS' : 'Run');
     $('reset').disabled = !ready || uploading || ['Loading', 'Resetting', 'Stopping'].includes(state);
     for (const id of ['exampleLoad', 'exampleRun']) $(id).disabled = !ready || uploading || active || !$('exampleSelect').value;
     for (const id of ['sourceLoad', 'sourceRun']) $(id).disabled = !ready || uploading || active || !$('sourceText').value.trim();
@@ -162,12 +444,26 @@
     $('stop').disabled = !ready || !['Running', 'WaitingInput', 'Paused', 'Stepping', 'Loading'].includes(state);
     $('file').disabled = !ready || uploading || active;
     $('dropzone').setAttribute('aria-disabled', String($('file').disabled));
-    const osProfile = Object.hasOwn(osProfiles, $('machineModel').value) || isLiveOs();
-    $('queueAdd').disabled = !ready || uploading || !osProfile;
+    $('queueAdd').disabled = !ready || uploading || !isQueueSupported();
     $('queueFile').disabled = $('queueAdd').disabled;
+    $('scenarioSelect').disabled = !ready || uploading;
+    $('machineModel').disabled = !ready || uploading || $('scenarioSelect').value !== 'advanced';
     renderJobQueue();
-    document.querySelectorAll('input[name=mode], #speed, #machineModel, #instructionLimit, #wallClockLimit, #guestClock, #jit, #statistics')
+    const capabilities = new Map((lastExplanation?.capabilities || []).map(item => [item.option, item]));
+    const debugOption = capabilities.get('DebugMode');
+    const debugUnavailable = !!(debugOption && !debugOption.available);
+    const keepOption = capabilities.get('KeepOsReady');
+    const keepUnavailable = !!(keepOption && !keepOption.available);
+    document.querySelectorAll('#speed, #instructionLimit, #wallClockLimit, #guestClock, #jit, #statistics')
       .forEach(input => { input.disabled = active || uploading; });
+    document.querySelectorAll('input[name=mode]').forEach(input => {
+      input.disabled = active || uploading ||
+        (input.value === 'debug' && debugUnavailable);
+    });
+    if ($('keepOsReady')) {
+      if (keepUnavailable) $('keepOsReady').checked = false;
+      $('keepOsReady').disabled = active || uploading || keepUnavailable;
+    }
     $('inspect').disabled = !ready || ['Loading', 'WaitingInput'].includes(state) || (!hasSnapshot && !['Running', 'Paused'].includes(state));
     $('panelRefresh').disabled = $('inspect').disabled;
     $('panelLive').disabled = !ready || uploading;
@@ -177,16 +473,6 @@
   const command = async (type, more = {}) => {
     try { await connection.invoke('Command', { type, ...more }); return true; }
     catch (e) { showError(e); return false; }
-  };
-  const applyOsProfile = async id => {
-    const profile = osProfiles[id];
-    if (!profile || !ready) return;
-    // Choosing a profile only updates launch settings; it never loads an example
-    // or replaces the uploaded file, queue or active session.
-    $('machineModel').value = id;
-    applyProfileDefaults(profile);
-    ui('error', '');
-    refreshButtons();
   };
   const appendText = (element, text) => {
     pendingOutput.set(element, (pendingOutput.get(element) || '') + text);
@@ -477,13 +763,22 @@
     plotterPage = 0; plotter.reset(); renderPlotter();
     $('storageMounts').replaceChildren(); $('storageFiles').replaceChildren();
   };
-  connection.on('sessionReady', id => { ready = true; openPanelChannel(id); ui('connection', 'Connected'); refreshButtons(); });
+  connection.on('sessionReady', id => {
+    ready = true; openPanelChannel(id); ui('connection', 'Connected'); refreshButtons();
+    connection.invoke('GetSessionSnapshot').then(snapshot => { if (snapshot) applyQueueSnapshot(snapshot); }).catch(() => { });
+    connection.invoke('GetLaunchState').then(state => { activeLaunch = state || null; refreshButtons(); }).catch(() => { });
+    refreshLaunchExplanation();
+  });
   connection.on('uploaded', name => {
-    uploaded = true; ui('fileName', name); jobQueue = []; renderJobQueue(); refreshButtons();
+    uploaded = true; ui('fileName', name); refreshButtons(); refreshLaunchExplanation();
   });
   connection.on('jobQueued', name => {
-    jobQueue.push(name); ui('jobQueueMessage', t('Task queued: {name}', { name })); renderJobQueue();
+    ui('jobQueueMessage', t('Task queued: {name}', { name }));
   });
+  connection.on('queueReceipt', handleQueueReceipt);
+  connection.on('queueState', applyQueueSnapshot);
+  connection.on('sessionSnapshot', applyQueueSnapshot);
+  connection.on('launchState', state => { activeLaunch = state || null; refreshButtons(); });
   connection.on('jobOptions', options => {
     selectJobFormat(options.format);
     for (const [field, id] of [['speed','speed'], ['instructionLimit','instructionLimit']])
@@ -492,17 +787,24 @@
       const incoming = String(options.machineModel);
       const selected = $('machineModel').value;
       if (incoming === 'os-boot') {
-        if (!osProfiles[selected]) {
-          const fallback = profilesById['os-dubna-card'] || Object.values(profilesById).find(profile => profile.osProfile);
+        if (!isOsScenarioProfile(currentProfile())) {
+          const fallback = Object.values(profilesById).find(profile => isOsScenarioProfile(profile));
           if (fallback) $('machineModel').value = fallback.id;
         }
-      } else $('machineModel').value = incoming;
+      } else if (profilesById[incoming]) $('machineModel').value = incoming;
+    }
+    const descriptor = scenarios.find(item => item.profileId === $('machineModel').value);
+    if (descriptor && $('scenarioSelect').value !== 'advanced') {
+      $('scenarioSelect').value = descriptor.id; $('advancedConfigPanel').hidden = true;
+    } else if (!descriptor) {
+      $('scenarioSelect').value = 'advanced'; $('advancedConfigPanel').hidden = false;
     }
     for (const id of ['guestClock','jit','statistics','autoRefresh','decodeMemory'])
       if (options[id] != null) $(id).checked = options[id];
     if (options.mode != null) document.querySelector(`input[name=mode][value="${options.mode}"]`).checked = true;
     if (options.speed != null) $('wallClockLimit').value = '0';
     window.dispatchEvent(new Event('exampleSelectionChanged'));
+    refreshLaunchExplanation();
   });
   connection.on('mediaUploaded', data => media.uploaded(data));
   connection.on('workerEvent', event => {
@@ -551,27 +853,29 @@
       case 'commandError':
         stopAutoStep(); terminalPending = false; refreshButtons(); showError(d); break;
       case 'error': stopAutoStep(); refreshButtons(); showError(d); break;
+      case 'queueReceipt': handleQueueReceipt(d); break;
+      case 'queueState':
+      case 'sessionSnapshot': applyQueueSnapshot(d); break;
+      case 'nativeOsJobs': nativeJobs = Array.isArray(d) ? d : []; renderJobQueue(); break;
+      case 'launchState': activeLaunch = d || null; refreshButtons(); break;
       case 'reset':
-        liveOsProfile = null; startedProfile = null; startedKeepOs = false;
-        clearMachine(); ui('error', ''); break;
+        activeLaunch = null; queueSnapshot = null; nativeJobs = [];
+        clearMachine(); ui('error', ''); renderJobQueue(); refreshLaunchExplanation(); break;
       case 'statistics': renderStatistics(d); break;
       case 'completed':
         stopAutoStep();
-        if (d.success && startedProfile && profilesById[startedProfile]?.osProfile && startedKeepOs)
-          liveOsProfile = startedProfile;
-        else liveOsProfile = null;
         refreshButtons();
         if (!d.success) showError({message: d.errorMessage || (d.limitExceeded ? 'Instruction or time limit reached.' : 'Execution failed.')});
         break;
     }
   });
   connection.onreconnecting(() => {
-    ready = false; uploaded = false; liveOsProfile = null; startedProfile = null; startedKeepOs = false;
+    ready = false; uploaded = false; activeLaunch = null; queueSnapshot = null; nativeJobs = []; lastExplanation = null;
     closePanelChannel();
     media.sessionLost();
     $('file').value = '';
     ui('fileName', 'Connection lost. Upload the job again after reconnecting.');
-    clearMachine(); setState('Idle');
+    clearMachine(); setState('Idle'); renderJobQueue(); renderLaunchPlan(null);
     ui('connection', 'Reconnecting…');
   });
   connection.onreconnected(() => { if (!ready) ui('connection', 'Connecting session…'); });
@@ -591,13 +895,20 @@
       let binary = '';
       for (let i = 0; i < bytes.length; i += 8192)
         binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      await connection.invoke('UploadWithModel', btoa(binary), file.name, currentMachineModel());
+      await connection.invoke('UploadWithModel', btoa(binary), file.name, currentMachineModel(), currentProfileId());
       ui('error', '');
     }
     catch (e) { showError(e); ui('fileName', 'Upload failed'); }
     finally { uploading = false; refreshButtons(); }
   }
   $('file').addEventListener('change', e => upload(e.target.files[0]));
+  const encodeBase64 = async file => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(binary);
+  };
   $('queueAdd').addEventListener('click', () => { if (!$('queueAdd').disabled) $('queueFile').click(); });
   $('queueFile').addEventListener('change', async e => {
     const files = [...e.target.files]; e.target.value = '';
@@ -607,24 +918,54 @@
     }
     uploading = true; refreshButtons();
     try {
-      for (const file of files) {
-        ui('jobQueueMessage', t('Queueing {name}…', { name: file.name }));
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-        await connection.invoke('QueueJob', btoa(binary), file.name, $('machineModel').value);
-      }
-      ui('error', '');
+      ui('jobQueueMessage', t('Queueing {count} tasks…', { count: files.length }));
+      const uploads = [];
+      for (const file of files) uploads.push({ fileName: file.name, content: await encodeBase64(file) });
+      const commandId = (crypto.randomUUID ? crypto.randomUUID() : 'cmd-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+      const result = await connection.invoke('QueueJobs', uploads, currentProfileId(), commandId);
+      if (result?.snapshot) applyQueueSnapshot(result.snapshot);
+      if (result && !result.succeeded)
+        showError({ message: (result.issues || []).map(queueIssueText).join('; ') || t('Queue upload failed') });
+      else if (result?.succeeded) ui('error', '');
     } catch (error) { showError(error); ui('jobQueueMessage', t('Queue upload failed')); }
     finally { uploading = false; refreshButtons(); }
   });
-  $('machineModel').addEventListener('change', async () => {
+  $('scenarioSelect').addEventListener('change', () => {
     if (!ready || uploading) return;
-    const selected = $('machineModel').value;
-    if (osProfiles[selected]) { await applyOsProfile(selected); return; }
-    applyProfileDefaults(profilesById[selected]);
+    selectScenario($('scenarioSelect').value);
     window.dispatchEvent(new Event('exampleSelectionChanged'));
   });
+  $('machineModel').addEventListener('change', () => {
+    if (!ready || uploading) return;
+    const selected = currentProfile();
+    if (!selected) return;
+    // Advanced profile selection only updates launch settings; it never loads
+    // an example or resets the active session/queue.
+    $('scenarioSelect').value = 'advanced';
+    $('advancedConfigPanel').hidden = false;
+    applyProfileDefaults(selected);
+    ui('error', '');
+    window.dispatchEvent(new Event('exampleSelectionChanged'));
+    refreshLaunchExplanation();
+  });
+  $('queuePause').addEventListener('click', async () => {
+    if ($('queuePause').disabled) return;
+    try {
+      const snapshot = await connection.invoke('PauseQueue');
+      if (snapshot) applyQueueSnapshot(snapshot);
+      ui('error', '');
+    } catch (error) { showError(error); }
+  });
+  $('queueResume').addEventListener('click', async () => {
+    if ($('queueResume').disabled) return;
+    try {
+      const snapshot = await connection.invoke('ResumeQueue');
+      if (snapshot) applyQueueSnapshot(snapshot);
+      ui('error', '');
+    } catch (error) { showError(error); }
+  });
+  for (const control of document.querySelectorAll('input[name=mode], #speed, #instructionLimit, #wallClockLimit, #guestClock, #jit, #statistics, #keepOsReady'))
+    control.addEventListener('change', scheduleLaunchExplanation);
   window.addEventListener('exampleSelectionChanged', refreshButtons);
   window.addEventListener('sourceChanged', refreshButtons);
   for (const id of ['sourceLoad', 'sourceRun']) $(id).addEventListener('click', async () => {
@@ -632,7 +973,7 @@
     uploading = true; refreshButtons(); let loaded = false;
     try {
       const text = $('sourceText').value;
-      await connection.invoke('UploadTextWithModel', text, currentMachineModel());
+      await connection.invoke('UploadTextWithModel', text, currentMachineModel(), currentProfileId());
       $('file').value = ''; ui('error', ''); loaded = true;
     }
     catch (error) { showError(error); }
@@ -655,11 +996,11 @@
     uploading = true; refreshButtons();
     let loaded = false, submittedLive = false;
     try {
-      if (isLiveOs() && /\.dub$/i.test(example)) {
+      if (isNativeOsActive() && /\.dub$/i.test(example)) {
         await connection.invoke('SubmitLiveJob', example);
         submittedLive = true;
       } else {
-        await connection.invoke('LoadExampleWithModel', example, currentMachineModel());
+        await connection.invoke('LoadExampleWithModel', example, currentMachineModel(), currentProfileId());
       }
       $('file').value = ''; ui('error', ''); loaded = true;
     } catch (error) { showError(error); }
@@ -672,10 +1013,6 @@
   drop.addEventListener('drop', e => upload(e.dataTransfer.files[0]));
   $('run').addEventListener('click', async () => {
     if ($('run').disabled) return;
-    if (jobFormat === 'json' && !['supervisor-functional', 'supervisor-hardware', 'native', 'os-boot', 'native-boot'].includes(currentMachineModel())) {
-      showError({message: 'Загружена конфигурация машины .json. Выберите Supervisor — functional, hardware, Native или Native OS Dubna.'});
-      return;
-    }
     const instructionLimit = Number($('instructionLimit').value);
     const wallClockLimitMs = Math.round(Number($('wallClockLimit').value) * 1000);
     if (!$('instructionLimit').value.trim() || !$('wallClockLimit').value.trim()
@@ -684,18 +1021,27 @@
       || !Number.isInteger(wallClockLimitMs) || wallClockLimitMs < 0 || wallClockLimitMs > 3_600_000) {
       showError({message: 'Use 0–1,000,000,000 instructions (0 = unlimited) and a time limit from 0 to 3,600 seconds.'}); return;
     }
+    clearTimeout(explainTimer); explainTimer = 0;
+    const explanation = await refreshLaunchExplanation();
+    if (!explanation || !explanation.succeeded) {
+      const errors = (explanation?.issues || []).filter(issue => issue.severity === 'Error');
+      showError({ message: errors.length ? errors.map(issueText).join('; ') : t('Cannot explain launch.') });
+      return;
+    }
     activeMode = document.querySelector('input[name=mode]:checked').value;
-    const speed = $('speed').value;
-    const guestClock = $('guestClock').checked;
-    const statistics = $('statistics').checked;
-    const jit = $('jit').checked;
-    const selectedProfile = $('machineModel').value;
-    liveOsProfile = null;
-    startedProfile = Object.hasOwn(osProfiles, selectedProfile) ? selectedProfile : null;
-    startedKeepOs = $('keepOsReady').checked;
     clearMachine(); ui('error', '');
     setState('Loading');
-    if (!await command('start', { mode: activeMode, speed, guestClock, statistics, jit, instructionLimit, wallClockLimitMs, machineModel: currentMachineModel(), decodeMemory: $('decodeMemory').checked, keepOsReady: startedKeepOs })) setState('Idle');
+    try {
+      const result = await connection.invoke('StartMachine', launchRequest());
+      if (!result?.succeeded) {
+        const errors = (result?.issues || []).filter(issue => issue.severity === 'Error');
+        showError({ message: errors.length ? errors.map(issueText).join('; ') : t('Cannot explain launch.') });
+        setState('Idle');
+      }
+    } catch (error) {
+      showError(error);
+      if (state === 'Loading') setState('Idle');
+    }
   });
   for (const [id, nextState] of [['pause', 'Pausing'], ['resume', 'Running'], ['step', 'Stepping'], ['stop', 'Stopping'], ['reset', 'Resetting']])
     $(id).addEventListener('click', async () => {
@@ -766,7 +1112,13 @@
     try {
       const response = await fetch('/api/machine-template'); if (!response.ok) throw new Error('Cannot load machine template.');
       $('sourceText').value = await response.text(); $('sourceText').dispatchEvent(new Event('input'));
-      if (!$('machineModel').disabled) $('machineModel').value = 'supervisor-hardware';
+      if (!$('machineModel').disabled && profilesById['supervisor-hardware']) {
+        $('machineModel').value = 'supervisor-hardware';
+        $('scenarioSelect').value = 'advanced';
+        $('advancedConfigPanel').hidden = false;
+        applyProfileDefaults(profilesById['supervisor-hardware']);
+        refreshLaunchExplanation();
+      }
     } catch (error) { showError(error); }
   });
 
@@ -776,11 +1128,11 @@
     $('sourceText').value = text;
     $('sourceText').dispatchEvent(new Event('input'));
     selectJobFormat(id.endsWith('.json') ? 'json' : 'dub');
-    if (isLiveOs() && /\.dub$/i.test(id)) return;
+    if (isNativeOsActive() && /\.dub$/i.test(id)) return;
     if (ready && !uploading && !activeStates.has(state)) {
       try {
         uploading = true; refreshButtons();
-        await connection.invoke('LoadExampleWithModel', id, currentMachineModel());
+        await connection.invoke('LoadExampleWithModel', id, currentMachineModel(), currentProfileId());
         $('file').value = ''; $('error').textContent = '';
       } catch (error) { showError(error); }
       finally { uploading = false; refreshButtons(); }
@@ -806,11 +1158,17 @@
     renderRegisters(lastRegisters); renderDetailedState(lastDetailedState);
     renderStatistics(lastStatistics); renderMounts(); renderPlotter(); punch.render();
     media.options(); if (media.view) media.display(media.view);
+    refreshScenarioLabels(); renderLaunchPlan(lastExplanation); renderJobQueue();
     lamps.schedule();
   });
   clearMachine(); refreshButtons();
-  fetch('/api/profiles')
-    .then(response => { if (!response.ok) throw new Error('Cannot load profiles.'); return response.json(); })
-    .then(profiles => { populateProfiles(profiles); refreshButtons(); connection.start().catch(showError); })
-    .catch(error => { showError(error); connection.start().catch(showError); });
+  Promise.all([
+    fetch('/api/profiles').then(response => { if (!response.ok) throw new Error('Cannot load profiles.'); return response.json(); }),
+    fetch('/api/launch/scenarios').then(response => { if (!response.ok) throw new Error('Cannot load launch scenarios.'); return response.json(); })
+  ]).then(([profiles, scenarioList]) => {
+    populateProfiles(profiles);
+    populateScenarios(scenarioList);
+    refreshButtons();
+    connection.start().catch(showError);
+  }).catch(error => { showError(error); connection.start().catch(showError); });
 })();

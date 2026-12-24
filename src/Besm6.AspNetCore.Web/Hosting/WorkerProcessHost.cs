@@ -5,7 +5,7 @@ using Besm6.Session.Protocol;
 
 namespace Besm6.AspNetCore.Web.Hosting;
 
-public sealed class WorkerProcessHost : IAsyncDisposable
+public sealed class WorkerProcessHost : IAsyncDisposable, IWorkerChannel
 {
     private readonly WorkerOptions _options;
     private readonly Func<WorkerEvent, Task> _onEvent;

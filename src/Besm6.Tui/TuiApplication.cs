@@ -87,7 +87,11 @@ public static class TuiApplication
         {
             if (jobFile != null)
             {
-                try { client.UploadFileAsync(jobFile, "dubna").GetAwaiter().GetResult(); }
+                try
+                {
+                    string defaultProfile = new TuiLaunchScenarioCatalog(profiles).DefaultProfileId;
+                    client.UploadFileAsync(jobFile, defaultProfile).GetAwaiter().GetResult();
+                }
                 catch (Exception ex) { store.MarkError(ex.Message); }
             }
             return new TuiScreen(client, store, profiles).Run();

@@ -135,7 +135,7 @@ public sealed class WorkerTests
             await File.ReadAllBytesAsync(machinePath), machinePath, catalog.Root, f.DirectoryPath);
         await f.StartAsync(Encoding.UTF8.GetString(staged));
         await f.Host.SendAsync(new WorkerCommand("start", Path.Combine(f.DirectoryPath, "job.dub"),
-            "full", "max", 100_000_000, MachineModel: "os-boot"));
+            "full", "max", 100_000_000, MachineModel: "os-boot", KeepOsReady: true));
         var booted = Fixture.Data(await f.UntilAsync("completed"));
         Assert.IsTrue(booted.GetProperty("success").GetBoolean(), booted.ToString());
         await f.UntilAsync("state", e => Fixture.Data(e).GetProperty("status").GetString() == "Completed");

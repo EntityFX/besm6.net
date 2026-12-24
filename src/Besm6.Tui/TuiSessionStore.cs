@@ -2,7 +2,9 @@ using System.Text;
 using Besm6.Runtime;
 using Besm6.Runtime.Execution;
 using Besm6.Session.Hosting;
+using Besm6.Session.Jobs;
 using Besm6.Session.Protocol;
+using Besm6.Session.Sessions;
 
 namespace Besm6.Tui;
 
@@ -34,6 +36,8 @@ public sealed class TuiSessionStore
     private ExecutionStatistics? _statistics;
     private CompletionData? _completion;
     private string? _inputPrompt;
+    private SessionSnapshot? _queueSnapshot;
+    private QueueReceiptData? _lastQueueReceipt;
     private bool _uploaded;
     private long _version;
 
@@ -92,6 +96,8 @@ public sealed class TuiSessionStore
             _completion = null;
             _inputPrompt = null;
             _nativeJobs = [];
+            _queueSnapshot = null;
+            _lastQueueReceipt = null;
             _version++;
         }
     }
@@ -106,6 +112,8 @@ public sealed class TuiSessionStore
             _queue.Clear();
             _uploadedMedia.Clear();
             _nativeJobs = [];
+            _queueSnapshot = null;
+            _lastQueueReceipt = null;
             _error = "";
             _status = "ready";
             _version++;
@@ -179,6 +187,23 @@ public sealed class TuiSessionStore
                 case "nativeOsJobs":
                     if (ev.Data is NativeJobData[] jobs) _nativeJobs = [.. jobs];
                     break;
+                case "queueState":
+                case "sessionSnapshot":
+                    if (ev.Data is SessionSnapshot queueSnapshot) _queueSnapshot = queueSnapshot;
+                    break;
+                case "queueReceipt":
+                    if (ev.Data is QueueReceiptData receipt)
+                    {
+                        _lastQueueReceipt = receipt;
+                        if (!receipt.Status.Equals(EnqueueJobsStatus.Accepted) &&
+                            !receipt.Status.Equals(EnqueueJobsStatus.Replayed) &&
+                            receipt.Issues.Length > 0)
+                        {
+                            _error = string.Join("; ", receipt.Issues.Select(issue => issue.Message));
+                            _status = "error: " + _error;
+                        }
+                    }
+                    break;
                 case "statistics":
                     _statistics = ev.Data as ExecutionStatistics;
                     break;
@@ -240,6 +265,8 @@ public sealed class TuiSessionStore
         _completion = null;
         _inputPrompt = null;
         _nativeJobs = [];
+        _queueSnapshot = null;
+        _lastQueueReceipt = null;
     }
 
     /// <summary>Consistent copy for rendering a frame without holding the lock.</summary>
@@ -256,7 +283,8 @@ public sealed class TuiSessionStore
                 _peripheralProfile, _registers, [.. _memory], _machineState,
                 outputs, [.. _cards], paper, new Dictionary<int, CardReaderData>(_cardReaders),
                 [.. _plotterWords], _plotter, _storage, _mediaView, [.. _uploadedMedia],
-                _statistics, _completion, _inputPrompt, [.. _queue], [.. _nativeJobs]);
+                _statistics, _completion, _inputPrompt, [.. _queue], [.. _nativeJobs],
+                _queueSnapshot, _lastQueueReceipt);
         }
     }
 
@@ -302,4 +330,6 @@ public sealed record TuiSnapshot(
     CompletionData? Completion,
     string? InputPrompt,
     string[] Queue,
-    NativeJobData[] NativeJobs);
+    NativeJobData[] NativeJobs,
+    SessionSnapshot? QueueSnapshot = null,
+    QueueReceiptData? LastQueueReceipt = null);

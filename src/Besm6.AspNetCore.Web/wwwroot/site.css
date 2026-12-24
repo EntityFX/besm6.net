@@ -251,3 +251,14 @@ body { background: linear-gradient(180deg, #f7f9fc 0, #eef2f6 100%); color: var(
   .lamp-glossary-list { grid-template-columns: minmax(0, 1fr); gap: .05rem; }
   .lamp-glossary-definition { margin-bottom: .25rem; }
 }
+
+.job-panel.mb-2 { margin-bottom: .2rem !important; }
+.launch-plan { line-height: 1.25; overflow-wrap: anywhere; }
+.launch-plan > div:empty { display: none; }
+@media (min-width: 768px) {
+  .output-panel { display: flex; flex-direction: column; }
+  .output-panel .output-card { flex: 1 1 auto; min-height: 0; height: auto; }
+}
+.job-queue-list li { display: flex; align-items: center; justify-content: space-between; gap: .35rem; }
+.job-queue-list .queue-state { color: #59636c; }
+.job-queue-list .btn { padding: 0 .25rem; font-size: .68rem; line-height: 1.1; }

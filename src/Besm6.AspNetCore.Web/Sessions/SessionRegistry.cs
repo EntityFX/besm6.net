@@ -44,10 +44,14 @@ public sealed class SessionRegistry : IHostedService
     public SessionState Get(string connectionId) => _sessions.TryGetValue(connectionId, out var session)
         ? session : throw new HubException("Session is unavailable.");
 
+    public bool TryGet(string connectionId, out SessionState session) =>
+        _sessions.TryGetValue(connectionId, out session!);
+
     public async Task RemoveAsync(string connectionId)
     {
         if (!_sessions.TryRemove(connectionId, out var session)) return;
-        await session.Worker.DisposeAsync();
+        session.CancelPendingCommands();
+        await ((WorkerProcessHost)session.Worker).DisposeAsync();
         string full = Path.GetFullPath(session.Directory);
         string root = Path.GetFullPath(_root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))

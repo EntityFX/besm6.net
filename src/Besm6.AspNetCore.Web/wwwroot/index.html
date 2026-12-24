@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BESM-6 Console</title>
   <link rel="stylesheet" href="lib/bootstrap/bootstrap.min.css">
-  <link rel="stylesheet" href="site.css?v=web-ux-14">
+  <link rel="stylesheet" href="site.css?v=web-ux-15">
 </head>
 <body>
   <nav class="navbar navbar-dark bg-dark px-3" aria-label="Main navigation"><span class="navbar-brand mb-0 h1">BESM-6 Console</span><a class="small text-light me-3" href="/">About BESM-6</a><div class="language-picker"><label for="languageSelect" class="visually-hidden">Language</label><select id="languageSelect" class="form-select form-select-sm" aria-label="Language"><option value="ru" lang="ru">Русский</option><option value="en" lang="en">English</option></select></div><span class="small text-light" id="connection">Connecting…</span></nav>
@@ -13,7 +13,8 @@
     <div class="row g-2 workspace">
       <section class="col-12 col-md-5 col-lg-4 control-panel" aria-label="Job and machine state" tabindex="0">
         <div class="card mb-2 job-panel"><div class="card-body px-2 py-1">
-          <div class="job-heading mb-1"><h2 class="h6 mb-0" id="jobHeading">Job</h2><label for="machineModel" class="visually-hidden">Profile or mode</label><select id="machineModel" class="form-select form-select-sm" title="Profile or mode"></select></div>
+          <div class="job-heading mb-1"><h2 class="h6 mb-0" id="jobHeading">Job</h2><label for="scenarioSelect" class="visually-hidden">Launch scenario</label><select id="scenarioSelect" class="form-select form-select-sm" title="Launch scenario" aria-label="Launch scenario"><option value="">Loading…</option></select></div>
+          <div id="advancedConfigPanel" class="mb-1" hidden><label for="machineModel" class="visually-hidden">Profile or mode</label><select id="machineModel" class="form-select form-select-sm" title="Profile or mode"></select></div>
           <div class="job-source">
             <h3 class="visually-hidden">Task source</h3>
             <label id="dropzone" class="dropzone d-block text-center mb-1" for="file">Drop .dub / .json or browse</label>
@@ -23,7 +24,10 @@
               <div class="d-flex align-items-center flex-wrap gap-1">
                 <button id="queueAdd" type="button" class="btn btn-sm btn-outline-secondary" disabled>Add tasks to queue</button>
                 <input id="queueFile" type="file" accept=".dub" multiple class="visually-hidden" aria-label="Tasks to queue" tabindex="-1" disabled>
+                <button id="queuePause" type="button" class="btn btn-sm btn-outline-secondary" disabled>Pause queue</button>
+                <button id="queueResume" type="button" class="btn btn-sm btn-outline-secondary" disabled>Resume queue</button>
                 <span id="jobQueueMessage" class="small text-muted">No queued tasks</span>
+                <span id="queueStatus" class="small text-muted"></span>
               </div>
               <ol id="jobQueueList" class="job-queue-list small mb-0 ps-3" hidden></ol>
             </div>
@@ -49,8 +53,9 @@
               <div class="form-check"><input id="jit" class="form-check-input" type="checkbox" aria-describedby="jitHelp"><label class="form-check-label" for="jit">JIT</label></div>
               <div class="form-check"><input id="autoRefresh" class="form-check-input" type="checkbox" aria-describedby="refreshHelp"><label class="form-check-label" for="autoRefresh">Auto-refresh</label></div>
               <div class="form-check"><input id="statistics" class="form-check-input" type="checkbox"><label class="form-check-label" for="statistics">Statistics</label></div>
-              <div class="form-check"><input id="keepOsReady" class="form-check-input" type="checkbox"><label class="form-check-label" for="keepOsReady">Keep OS ready</label></div>
+              <div class="form-check"><input id="keepOsReady" class="form-check-input" type="checkbox" aria-describedby="keepOsHelp"><label class="form-check-label" for="keepOsReady">Keep OS ready</label></div>
             </div>
+            <p id="keepOsHelp" class="visually-hidden">Keep the same guest OS instance loaded after the queue drains. Without it the session ends and late jobs are refused.</p>
             <p id="jitHelp" class="visually-hidden">Use JIT for Full runs across supported memory and supervisor profiles. Off by default; unsupported instructions or timing-sensitive paths fall back to the interpreter.</p>
             <p id="refreshHelp" class="visually-hidden">Refresh at most once per second while running. Leave unchecked for faster execution. Device output continues updating.</p>
             <div class="auto-step-controls mb-1"><label class="form-check"><input id="autoStep" class="form-check-input" type="checkbox" aria-describedby="autoStepHelp" disabled> <span>Auto-step</span></label><label for="stepDelay">Step delay, s</label><input id="stepDelay" type="number" class="form-control form-control-sm" min="0.01" max="60" step="0.01" value="1" disabled></div>
@@ -76,6 +81,7 @@
         </section>
       </section>
       <section class="col-12 col-md-7 col-lg-8 output-panel" aria-label="Program output">
+        <div id="launchPlanPanel" class="card mb-2 px-2 py-1 launch-plan small" aria-live="polite"><div id="launchPlanSummary"></div><div id="launchPlanIssues" class="text-danger"></div><div id="launchReasons" class="text-muted"></div></div>
         <div class="card output-card"><div class="card-header">
           <ul class="nav nav-tabs card-header-tabs output-tabs" role="tablist" aria-label="Devices">
             <li class="nav-item" role="presentation"><button id="manualTab" class="nav-link active" data-bs-toggle="tab" data-bs-target="#manualPane" type="button" role="tab" aria-controls="manualPane" aria-selected="true">User guide</button></li>
@@ -101,8 +107,8 @@
               <ol><li>Дождитесь надписи «Подключено» в верхней панели.</li><li>Откройте <button type="button" class="btn btn-sm btn-outline-primary" data-show-tab="examplesTab">Примеры</button>, найдите <code>fortran.dub</code> и нажмите «Загрузить в машину».</li><li>Нажмите «Пуск»: по умолчанию выбран «Полный запуск». Результат программы смотрите во вкладке «Печать».</li></ol>
               <h4>Своя программа</h4>
               <p>Перетащите файл <code>.dub</code> в область задания или выберите его с диска. Лимит файла — 10 MB. Во вкладке «Редактор» можно изменить копию примера или ввести программу (до 1 MB), затем загрузить её в машину. Правка текста не меняет уже загруженную программу.</p>
-              <h4>Режимы машины и скорость</h4>
-              <p>В одном списке «Профиль / режим» выберите нужный вариант: Hosted / functional, Dubna, Dubna + буферы, Supervisor — functional/hardware, Native / hardware, либо профиль нативной ОС «Дубна» (холодная загрузка до планировщика или карточное задание) или DISPAK. Затем выберите <code>.dub</code> в «Примерах» (или загрузите свой файл) и нажмите «Запустить пример» / «Пуск». JSON-файлы вручную загружать не нужно: конфигурация ОС для выбранного профиля берётся из встроенных примеров, а выбранный <code>.dub</code> в нативной холодной ОС автоматически подключается как карточное задание, а в DISPAK — как задание на перфоленте (после готовности CM1). Supervisor — functional выполняет <code>.dub</code> на супервизорном процессоре с услугами «Дубны» на хосте (это гибрид, не загрузка гостевой ОС). Supervisor — hardware и Native / hardware принимают <code>.dub</code> и машинные <code>.json</code>. Максимальная скорость запускает без замедления, оригинальная использует статистическую модель времени, виртуальная — таймер хоста. Значение 0 отключает соответствующий лимит команд или времени.</p>
+              <h4>Сценарии, план и очередь</h4>
+              <p>В первом списке выберите сценарий: «Программа Дубны — без загрузки ОС» (по умолчанию), «ОС Дубна», «ОС Диспак», «Самостоятельная машина» или «Расширенные конфигурации» со старыми профилями (Hosted, Dubna, Dubna + буферы, Supervisor functional/hardware, Native, профили ОС). Под списком показан итоговый план запуска и причины недоступности опций (например, отладка для настоящей ОС или JIT в отладке). Для ОС Дубны и Диспака задания добавляются в единую очередь кнопкой «Добавить задачи в очередь»: можно выбрать сразу несколько <code>.dub</code> до запуска ОС, во время загрузки, во время выполнения и после опустошения очереди. Очередь принадлежит сеансу, а не выбранному профилю; смена сценария или профиля не загружает пример и не сбрасывает сеанс. Кнопки «Приостановить очередь» и «Продолжить очередь» управляют подачей следующих заданий, не останавливая текущее. Ожидающие задания можно удалить до передачи в ОС. Флажок «Оставлять ОС загруженной» явно сохраняет тот же экземпляр ОС после очереди; без него сеанс завершается, а поздняя подача отклоняется с объяснением. Значение 0 отключает соответствующий лимит команд или времени.</p>
               <h4>Отладка</h4>
               <p>В режиме «Отладка» запуск останавливается на паузе. «Шаг» выполняет одну команду, «Продолжить» возобновляет выполнение, «Пауза» приостанавливает его. Регистры и память показаны слева. OCT, DEC и HEX переключают систему счисления; адрес вводится в выбранной системе. Автообновление показывает состояние во время работы, но может замедлять исполнение.</p>
               <h4>Результаты и устройства</h4>
@@ -119,8 +125,8 @@
               <ol><li>Wait for Connected in the top bar.</li><li>Open <button type="button" class="btn btn-sm btn-outline-primary" data-show-tab="examplesTab">Examples</button>, select <code>fortran.dub</code> and click Load into machine.</li><li>Click Run: Full run is selected by default. Open Printer to see the program output.</li></ol>
               <h4>Your own program</h4>
               <p>Drop a <code>.dub</code> file onto the job area or browse for it (up to 10 MB). In Editor you can edit a copy of an example or enter a program (up to 1 MB), then load it into the machine. Editing does not change the program already loaded.</p>
-              <h4>Machine models and speed</h4>
-              <p>Choose one entry in the single Profile / mode list: Hosted / functional, Dubna, Dubna + buffers, Supervisor — functional/hardware, Native / hardware, or a Native OS Dubna profile (cold boot to planner or card job) or DISPAK. Then select a <code>.dub</code> example (or upload your own file) and click Run example / Run. No manual JSON upload is needed: the OS configuration is loaded internally from the bundled profile; the selected <code>.dub</code> is attached as the card deck job in Native OS Dubna cold boot and as the paper-tape job in DISPAK (after the CM1 ready prompt). Supervisor — functional executes <code>.dub</code> on the supervisor CPU with host-serviced Dubna services (a hybrid, not a guest OS boot). Supervisor — hardware and Native / hardware accept <code>.dub</code> and machine <code>.json</code> files. Maximum runs without pacing, Original uses a statistical timing model, and Virtual uses the host clock. A limit of 0 disables the corresponding instruction or time limit.</p>
+              <h4>Scenarios, plan and queue</h4>
+              <p>The first list selects a scenario: Programs of Dubna — no OS boot (default), OS Dubna, OS Dispak, Standalone machine, or Advanced configurations with the legacy profiles (Hosted, Dubna, Dubna + buffers, Supervisor functional/hardware, Native, OS profiles). The resolved launch plan and reasons for unavailable options (for example Debug for a real guest OS or JIT in Debug) are shown before Run. For OS Dubna and OS Dispak, add tasks with Add tasks to queue: several <code>.dub</code> files can be queued before boot, while booting, while busy, and after the queue drains. The queue belongs to the session, not to the selected profile; changing a scenario or profile neither loads an example nor resets the session. Pause queue and Resume queue control dispatch without stopping the current job; pending jobs can be removed before they are submitted. Keep OS ready explicitly keeps the same OS instance alive after the queue; without it the session ends and late submissions are refused with an explanation. A limit of 0 disables the corresponding instruction or time limit.</p>
               <h4>Debugging</h4>
               <p>Debug mode starts paused. Step executes one instruction, Resume continues, and Pause suspends execution. Registers and memory are on the left. OCT, DEC and HEX change the number base; enter addresses in the selected base. Auto-refresh updates state during execution and can reduce performance.</p>
               <h4>Output and devices</h4>
@@ -251,7 +257,7 @@ stop
   </main>
   <script src="lib/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="lib/signalr/signalr.min.js"></script>
-  <script src="i18n.js?v=web-ux-14"></script>
+  <script src="i18n.js?v=web-ux-15"></script>
   <script src="plotter.js"></script>
   <script src="card-view.js"></script>
   <script src="card-generator.js"></script>
@@ -259,8 +265,8 @@ stop
   <script src="instructions.js"></script>
   <script src="examples.js"></script>
   <script src="media.js"></script>
-  <script src="lamp-panel-config.js?v=web-ux-14"></script>
-  <script src="lamp-panel.js?v=web-ux-14"></script>
-  <script src="app.js?v=web-ux-14"></script>
+  <script src="lamp-panel-config.js?v=web-ux-15"></script>
+  <script src="lamp-panel.js?v=web-ux-15"></script>
+  <script src="app.js?v=web-ux-15"></script>
 </body>
 </html>

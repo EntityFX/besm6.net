@@ -1,6 +1,8 @@
 using Besm6.Architecture.Isa;
 using Besm6.Session.Hosting;
+using Besm6.Session.Jobs;
 using Besm6.Session.Protocol;
+using Besm6.Session.Sessions;
 using Besm6.Assembler.Disassembly;
 using Besm6.Jit;
 using Besm6.Jit.Integration;
@@ -47,9 +49,16 @@ public sealed partial class WorkerSession : IDisposable
     {
         _directory = Path.GetFullPath(directory);
         _send = send;
+        _coordinator = new SessionCoordinator(Guid.NewGuid().ToString("N"),
+            new StagedFileJobContentSource(_directory),
+            new SessionCoordinatorOptions { ContentValidator = ValidateJobContent });
+        _nativeJobSubmitter = new NativeOsJobSubmitter(this);
         _dispatch = DispatchAsync();
         _output = new WorkerOutputBuffer(SendOutputChunksAsync);
     }
+
+    /// <summary>Stable identifier of the current session coordinator.</summary>
+    public string SessionId => _coordinator.SessionId;
 
     private Task SendAsync(string type, object? data) => _events.Writer.WriteAsync(new WorkerEvent(type, data)).AsTask();
 
@@ -81,7 +90,14 @@ public sealed partial class WorkerSession : IDisposable
             case "readMedia":
             case "mediaToMemory": await DeviceCommandAsync(() => HandleMediaAsync(command)); break;
             case "start": await StartAsync(command); break;
+            case "enqueueJobs": await EnqueueJobsAsync(command); break;
             case "submitJob": await SubmitNativeOsJobAsync(command); break;
+            case "pauseQueue": await PauseQueueAsync(); break;
+            case "resumeQueue": await ResumeQueueAsync(); break;
+            case "removePending": await RemovePendingAsync(command); break;
+            case "sessionSnapshot":
+                await SendAsync("sessionSnapshot", _coordinator.GetSnapshot());
+                break;
             case "reset": await ResetAsync(); break;
             case "pause":
                 if (_terminal || _machine is null) return;
@@ -132,10 +148,16 @@ public sealed partial class WorkerSession : IDisposable
                 break;
             case "stop":
                 _terminal = true;
-                if (_nativeOsBoot is not null) _jobsClosed = true;
+                if (_nativeOsBoot is not null) _coordinator.BeginClose("Session stopped.");
                 if (_runCancellation is not null) _ = _runCancellation.CancelAsync();
                 _resume.Set();
                 if (_runTask is not null) await _runTask.WaitAsync(TimeSpan.FromSeconds(5));
+                if (_nativeOsBoot is not null)
+                {
+                    _coordinator.CompleteClose();
+                    await SendQueueStateAsync();
+                    await SendAsync("sessionSnapshot", _coordinator.GetSnapshot());
+                }
                 await SendSnapshotAsync();
                 if (_loader?.CollectStatistics == true) await SendAsync("statistics", _loader.Statistics);
                 await SendStateAsync("Halted");
@@ -180,8 +202,9 @@ public sealed partial class WorkerSession : IDisposable
         _standalone = false; _machineCommand = null; _standaloneStatistics = null;
         _nativeOsBoot = null;
         _keepOsReady = false;
-        _jobsClosed = false;
         _keepOsReadyIdle = false;
+        _nativeBootDone = false;
+        SessionSnapshot queueSnapshot = _coordinator.Reset();
         await SendAsync("nativeOsJobs", Array.Empty<NativeJobData>());
         _standaloneConfiguration = null;
         _standaloneMounts = [];
@@ -194,6 +217,8 @@ public sealed partial class WorkerSession : IDisposable
         _plotterPositions.Clear();
         EnsureMediaLoader();
         await SendAsync("reset", null);
+        await SendAsync("queueState", queueSnapshot);
+        await SendAsync("sessionSnapshot", _coordinator.GetSnapshot());
         await SendSnapshotAsync();
         await SendStateAsync("Idle");
     }
@@ -233,8 +258,9 @@ public sealed partial class WorkerSession : IDisposable
         _hostedDubDevices = true;
         _nativeOsBoot = null;
         _keepOsReady = command.KeepOsReady;
-        _jobsClosed = false;
         _keepOsReadyIdle = false;
+        _nativeBootDone = false;
+        SessionSnapshot queueSnapshot = _coordinator.Reset();
         _standaloneConfiguration = null;
         _standaloneMounts = [];
         _decodeMemory = command.DecodeMemory;
@@ -246,6 +272,7 @@ public sealed partial class WorkerSession : IDisposable
         _plotterPositions.Clear();
         _resume.Set();
         await SendStateAsync("Loading");
+        await SendAsync("queueState", queueSnapshot);
         try
         {
             if (command.MachineModel.StartsWith("supervisor-", StringComparison.Ordinal) ||
@@ -373,23 +400,30 @@ public sealed partial class WorkerSession : IDisposable
         {
             try
             {
+                if (_nativeOsBoot is not null)
+                {
+                    await RunNativeOsQueueAsync();
+                    return;
+                }
                 var result = _hardwareDub ? RunHardwareLoaded()
-                    : _nativeOsBoot is not null ? RunNativeOsBoot()
                     : _standalone ? RunStandalone()
                     : _debug ? _loader!.RunLoaded() : _loader!.RunScript(_jobPath!);
                 _instructions = result.Instructions;
-                if (_nativeOsBoot is not null && _keepOsReady && result.Success && !_terminal)
-                {
-                    _keepOsReadyIdle = true;
-                    await KeepNativeOsAsync();
-                    return;
-                }
                 await CompleteAsync(result);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 _terminal = true;
+                if (_nativeOsBoot is not null)
+                {
+                    string error = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+                    _coordinator.FailActiveJobs(error);
+                    _coordinator.BeginClose(error);
+                    _coordinator.CompleteClose();
+                    await SendQueueStateAsync();
+                    await SendAsync("sessionSnapshot", _coordinator.GetSnapshot());
+                }
                 await SendErrorAsync(ex);
             }
             finally { _pauseReached?.TrySetResult(); }
@@ -435,7 +469,6 @@ public sealed partial class WorkerSession : IDisposable
         if (_standalone && _machineCommand!.Statistics) await SendAsync("statistics", _standaloneStatistics);
         else if (_loader?.CollectStatistics == true)
             await SendAsync("statistics", _standaloneStatistics ?? _loader.Statistics);
-        if (_nativeOsBoot is not null && !_keepOsReady) _jobsClosed = true;
         await SendAsync("completed", new CompletionData(result.Success, result.Stopped,
             result.LimitExceeded, result.K, _instructions, result.ErrorMessage
                 ?? (result.LimitExceeded ? "Instruction or wall clock limit reached." : null)));

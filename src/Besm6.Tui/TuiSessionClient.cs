@@ -1,5 +1,9 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using Besm6.Runtime.Configuration;
 using Besm6.Session.Hosting;
+using Besm6.Session.Jobs;
+using Besm6.Session.Launch;
 using Besm6.Session.Protocol;
 using Besm6.Session.Worker;
 
@@ -20,9 +24,14 @@ public sealed class TuiSessionClient : IAsyncDisposable
     private readonly TuiSessionStore _store;
     private readonly SemaphoreSlim _commandGate = new(1, 1);
     private readonly object _profileGate = new();
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<QueueReceiptData>> _pendingReceipts =
+        new(StringComparer.Ordinal);
     private string? _startedProfileId;
     private string? _liveOsProfileId;
+    private LaunchScenario? _startedScenario;
+    private LaunchOsFamily _startedOsFamily;
     private bool _keepOsRequested;
+    private long _stagedMachineVersion;
     private bool _disposed;
 
     public TuiSessionClient(Config config, TuiSessionStore store, MachineProfileCatalog profiles, ExampleCatalog? examples = null)
@@ -40,6 +49,12 @@ public sealed class TuiSessionClient : IAsyncDisposable
     public ExampleCatalog Examples => _examples;
 
     public string SessionDirectory => _directory;
+
+    /// <summary>Stable identifier of the worker session coordinator.</summary>
+    public string SessionId => _session.SessionId;
+
+    /// <summary>Increments whenever a staged machine configuration file is written.</summary>
+    public long StagedMachineVersion => Interlocked.Read(ref _stagedMachineVersion);
 
     public string? StartedProfileId { get { lock (_profileGate) return _startedProfileId; } }
 
@@ -59,6 +74,11 @@ public sealed class TuiSessionClient : IAsyncDisposable
 
     private Task OnEventAsync(WorkerEvent ev)
     {
+        if (ev.Type == "queueReceipt" && ev.Data is QueueReceiptData receipt &&
+            _pendingReceipts.TryRemove(receipt.CommandId, out TaskCompletionSource<QueueReceiptData>? waiter))
+        {
+            waiter.TrySetResult(receipt);
+        }
         if (ev.Type == "completed" && ev.Data is CompletionData completion)
         {
             lock (_profileGate)
@@ -120,10 +140,11 @@ public sealed class TuiSessionClient : IAsyncDisposable
         string profileId, string? examplePath)
     {
         MachineProfile profile = _profiles.Get(profileId);
+        LaunchScenario scenario = TuiLaunchPlanning.ResolveScenario(_profiles, profile.Id);
         string? dispakMedia = ConfiguredDispakMediaDirectory();
         if (json && examplePath is not null)
             content = await WebExampleAssets.StageAsync(content, examplePath, _examples.Root, _directory, dispakMedia);
-        if (!json && profile.MachineModel is "os-boot" or "native-boot")
+        if (!json && scenario is LaunchScenario.OsDubna or LaunchScenario.OsDispak)
         {
             string machinePath = Path.Combine(_directory, "machine.json");
             byte[] machineContent;
@@ -131,8 +152,11 @@ public sealed class TuiSessionClient : IAsyncDisposable
                 machineContent = await File.ReadAllBytesAsync(machinePath);
             else
             {
-                if (!_examples.TryGetPath("machines/native-dubna-card.json", out string fallback))
-                    throw new FileNotFoundException("Native OS Dubna machine profile is not available.");
+                string fallbackExample = scenario == LaunchScenario.OsDubna
+                    ? "machines/native-dubna-card.json"
+                    : "machines/native-dispak.json";
+                if (!_examples.TryGetPath(fallbackExample, out string fallback))
+                    throw new FileNotFoundException("Native OS machine profile is not available: " + fallbackExample);
                 machineContent = await WebExampleAssets.StageAsync(
                     await File.ReadAllBytesAsync(fallback), fallback, _examples.Root, _directory, dispakMedia);
             }
@@ -156,53 +180,115 @@ public sealed class TuiSessionClient : IAsyncDisposable
         }
         string jobPath = Path.Combine(_directory, "job.dub");
         await File.WriteAllBytesAsync(jobPath, job.Content);
-        if (json) await File.WriteAllBytesAsync(Path.Combine(_directory, "machine.json"), job.Content);
+        if (json)
+        {
+            await File.WriteAllBytesAsync(Path.Combine(_directory, "machine.json"), job.Content);
+            Interlocked.Increment(ref _stagedMachineVersion);
+        }
         _store.SetJob(name, job.Options);
         return job.Options;
     }
 
-    public async Task QueueExampleAsync(string id, string profileId)
+    public Task QueueExampleAsync(string id, string profileId) => QueueExamplesAsync([id], profileId);
+
+    public async Task QueueExamplesAsync(IReadOnlyList<string> ids, string profileId,
+        CancellationToken cancellationToken = default)
     {
-        if (!_examples.TryGetPath(id, out string path)) throw new FileNotFoundException("Example not found: " + id);
-        if (!Path.GetExtension(path).Equals(".dub", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Очередь принимает только .dub-файлы.");
-        await QueueJobAsync(path, profileId);
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0) throw new ArgumentException("Выберите хотя бы один .dub-пример.", nameof(ids));
+        var paths = new List<string>(ids.Count);
+        foreach (string id in ids)
+        {
+            if (string.IsNullOrWhiteSpace(id) || !_examples.TryGetPath(id, out string path))
+                throw new FileNotFoundException("Example not found: " + id);
+            if (!Path.GetExtension(path).Equals(".dub", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Очередь принимает только .dub-файлы.");
+            paths.Add(path);
+        }
+        await QueueJobsAsync(paths, profileId, cancellationToken);
     }
 
-    public async Task QueueJobAsync(string path, string profileId)
+    public Task QueueJobAsync(string path, string profileId, CancellationToken cancellationToken = default) =>
+        QueueJobsAsync([path], profileId, cancellationToken);
+
+    /// <summary>
+    /// Stages one or more ordered .dub tasks into the machine JSON used by the next cold OS boot.
+    /// Runs without starting a machine and keeps an active live OS session untouched.
+    /// </summary>
+    public async Task QueueJobsAsync(IReadOnlyList<string> paths, string profileId,
+        CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Specify a .dub file path.");
-        string full = Path.GetFullPath(path);
-        if (!File.Exists(full)) throw new FileNotFoundException("File not found: " + full);
-        if (!Path.GetExtension(full).Equals(".dub", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Queue accepts only .dub task files.");
-        byte[] content = await File.ReadAllBytesAsync(full);
-        if (content.Length is 0 or > 10_000_000) throw new ArgumentException("File must be between 1 byte and 10 MB.");
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.Count == 0) throw new ArgumentException("Specify at least one .dub file path.", nameof(paths));
+        var staged = new List<(string Name, byte[] Content)>(paths.Count);
+        foreach (string path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Specify a .dub file path.");
+            string full = Path.GetFullPath(path);
+            if (!File.Exists(full)) throw new FileNotFoundException("File not found: " + full);
+            if (!Path.GetExtension(full).Equals(".dub", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Queue accepts only .dub task files.");
+            byte[] content = await File.ReadAllBytesAsync(full, cancellationToken);
+            if (content.Length is 0 or > 10_000_000)
+                throw new ArgumentException("File must be between 1 byte and 10 MB.");
+            staged.Add((Path.GetFileName(full), content));
+        }
         MachineProfile selected = _profiles.Get(profileId);
         string machinePath = Path.Combine(_directory, "machine.json");
         byte[] machineContent;
         if (File.Exists(machinePath))
-            machineContent = await File.ReadAllBytesAsync(machinePath);
+            machineContent = await File.ReadAllBytesAsync(machinePath, cancellationToken);
         else
         {
-            string profileExample = selected.Id switch
-            {
-                "dispak" => "machines/native-dispak.json",
-                "os-dubna-card" => "machines/native-dubna-card.json",
-                _ => "machines/native-dubna-media.json",
-            };
+            LaunchScenario scenario = TuiLaunchPlanning.ResolveScenario(_profiles, selected.Id);
+            string? profileExample = selected.DefaultExample is { Length: > 0 } example &&
+                                     example.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                ? example
+                : null;
+            if (profileExample is null)
+                profileExample = scenario == LaunchScenario.OsDispak
+                    ? "machines/native-dispak.json"
+                    : "machines/native-dubna-media.json";
             if (!_examples.TryGetPath(profileExample, out string profilePath))
-                throw new FileNotFoundException("Native OS profile is not available.");
-            machineContent = await WebExampleAssets.StageAsync(await File.ReadAllBytesAsync(profilePath),
+                throw new FileNotFoundException("Native OS profile is not available: " + profileExample);
+            machineContent = await WebExampleAssets.StageAsync(await File.ReadAllBytesAsync(profilePath, cancellationToken),
                 profilePath, _examples.Root, _directory, ConfiguredDispakMediaDirectory());
         }
-        string fileName = Path.GetFileName(full);
-        byte[] merged = WebExampleAssets.IsDispakConfiguration(machineContent)
-            ? await WebExampleAssets.AppendDispakJobAsync(machineContent, content, fileName, _directory)
-            : await WebExampleAssets.AppendCardJobAsync(machineContent, content, fileName, _directory);
-        await File.WriteAllBytesAsync(machinePath, merged);
-        await File.WriteAllBytesAsync(Path.Combine(_directory, "job.dub"), merged);
-        _store.AddQueue(fileName);
+        foreach ((string fileName, byte[] content) in staged)
+        {
+            machineContent = WebExampleAssets.IsDispakConfiguration(machineContent)
+                ? await WebExampleAssets.AppendDispakJobAsync(machineContent, content, fileName, _directory)
+                : await WebExampleAssets.AppendCardJobAsync(machineContent, content, fileName, _directory);
+        }
+        await File.WriteAllBytesAsync(machinePath, machineContent, cancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(_directory, "job.dub"), machineContent, cancellationToken);
+        Interlocked.Increment(ref _stagedMachineVersion);
+        foreach ((string fileName, _) in staged) _store.AddQueue(fileName);
+    }
+
+    /// <summary>Adds .dub files to the session queue; before an OS start they are staged for the next boot.</summary>
+    public async Task<QueueReceiptData?> AddJobsToSessionAsync(IReadOnlyList<string> paths, string profileId,
+        CancellationToken cancellationToken = default)
+    {
+        if (IsStartedOsSession()) return await EnqueueLiveJobsAsync(paths, cancellationToken);
+        await QueueJobsAsync(paths, profileId, cancellationToken);
+        return null;
+    }
+
+    /// <summary>Adds .dub examples to the session queue; before an OS start they are staged for the next boot.</summary>
+    public async Task<QueueReceiptData?> AddExamplesToSessionAsync(IReadOnlyList<string> ids, string profileId,
+        CancellationToken cancellationToken = default)
+    {
+        if (IsStartedOsSession()) return await EnqueueLiveExamplesAsync(ids, cancellationToken);
+        await QueueExamplesAsync(ids, profileId, cancellationToken);
+        return null;
+    }
+
+    private bool IsStartedOsSession()
+    {
+        lock (_profileGate)
+            return _startedProfileId is not null &&
+                   _startedScenario is LaunchScenario.OsDubna or LaunchScenario.OsDispak;
     }
 
     public async Task SubmitLiveJobAsync(string exampleId)
@@ -224,10 +310,9 @@ public sealed class TuiSessionClient : IAsyncDisposable
         if (length is 0 or > 10_000_000) throw new ArgumentException("Файл должен быть от 1 байта до 10 MB.");
         byte[] content = await File.ReadAllBytesAsync(full);
         string text = System.Text.Encoding.UTF8.GetString(content).TrimStart('\uFEFF');
-        string? startedProfileId;
-        lock (_profileGate) startedProfileId = _startedProfileId;
-        bool isDispak = startedProfileId is not null &&
-            string.Equals(_profiles.Get(startedProfileId).OsFamily, "Dispak", StringComparison.OrdinalIgnoreCase);
+        LaunchOsFamily osFamily;
+        lock (_profileGate) osFamily = _startedOsFamily;
+        bool isDispak = osFamily == LaunchOsFamily.Dispak;
         if (isDispak)
         {
             try { Besm6.Runtime.Loading.DispakJobTape.Encode(text); }
@@ -246,6 +331,99 @@ public sealed class TuiSessionClient : IAsyncDisposable
         _store.SetJob(name, null);
     }
 
+    /// <summary>Sends a single .dub task through the coordinator's idempotent enqueueJobs command.</summary>
+    public Task<QueueReceiptData> EnqueueLiveJobAsync(string path, CancellationToken cancellationToken = default) =>
+        EnqueueLiveJobsAsync([path], cancellationToken);
+
+    /// <summary>
+    /// Atomically enqueues one or more .dub files into the active native OS session queue through
+    /// <c>enqueueJobs</c> and waits for the matching <c>queueReceipt</c>. Works while booting,
+    /// while a job is running and after the queue drained when the OS is kept ready.
+    /// </summary>
+    public async Task<QueueReceiptData> EnqueueLiveJobsAsync(IReadOnlyList<string> paths,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.Count == 0) throw new ArgumentException("Укажите хотя бы один .dub-файл.", nameof(paths));
+        var staged = new List<(string StagedName, string DisplayName)>(paths.Count);
+        foreach (string path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Укажите путь к .dub-файлу.");
+            string full = Path.GetFullPath(path);
+            if (!File.Exists(full)) throw new FileNotFoundException("Файл не найден: " + full);
+            if (!Path.GetExtension(full).Equals(".dub", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("В работающую ОС можно отправлять только .dub-файлы.");
+            long length = new FileInfo(full).Length;
+            if (length is 0 or > 10_000_000) throw new ArgumentException("Файл должен быть от 1 байта до 10 MB.");
+            byte[] content = await File.ReadAllBytesAsync(full, cancellationToken);
+            string stagedName = "live-" + Guid.NewGuid().ToString("N") + ".dub";
+            await File.WriteAllBytesAsync(Path.Combine(_directory, stagedName), content, cancellationToken);
+            staged.Add((stagedName, Path.GetFileName(full)));
+        }
+        string commandId = "tui-" + Guid.NewGuid().ToString("N");
+        JobRequestItem[] items = staged.Select((item, index) => new JobRequestItem(
+            "tui-" + commandId + "-" + index.ToString(CultureInfo.InvariantCulture),
+            item.DisplayName,
+            item.StagedName)).ToArray();
+        var completion = new TaskCompletionSource<QueueReceiptData>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingReceipts[commandId] = completion;
+        try
+        {
+            await SendCoreAsync(new WorkerCommand("enqueueJobs",
+                SessionId: SessionId,
+                CommandId: commandId,
+                Jobs: items));
+            QueueReceiptData receipt = await completion.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            if (receipt.Status is not (EnqueueJobsStatus.Accepted or EnqueueJobsStatus.Replayed))
+            {
+                string details = receipt.Issues.Length > 0
+                    ? string.Join("; ", receipt.Issues.Select(issue => issue.Code + ": " + issue.Message))
+                    : "команда отклонена " + receipt.Status;
+                throw new InvalidOperationException("Очередь сеанса отклонила задания: " + details);
+            }
+            return receipt;
+        }
+        finally
+        {
+            _pendingReceipts.TryRemove(commandId, out _);
+        }
+    }
+
+    public Task<QueueReceiptData> EnqueueLiveExampleAsync(string id, CancellationToken cancellationToken = default) =>
+        EnqueueLiveExamplesAsync([id], cancellationToken);
+
+    public async Task<QueueReceiptData> EnqueueLiveExamplesAsync(IReadOnlyList<string> ids,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0) throw new ArgumentException("Выберите хотя бы один .dub-пример.", nameof(ids));
+        var paths = new List<string>(ids.Count);
+        foreach (string id in ids)
+        {
+            if (string.IsNullOrWhiteSpace(id) || !_examples.TryGetPath(id, out string path) ||
+                !Path.GetExtension(path).Equals(".dub", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Выберите .dub-пример для работающей ОС: " + id);
+            paths.Add(path);
+        }
+        return await EnqueueLiveJobsAsync(paths, cancellationToken);
+    }
+
+    public Task PauseQueueAsync() => SendCoreAsync(new WorkerCommand("pauseQueue"));
+    public Task ResumeQueueAsync() => SendCoreAsync(new WorkerCommand("resumeQueue"));
+
+    public Task RemovePendingJobAsync(string jobId)
+    {
+        if (string.IsNullOrWhiteSpace(jobId))
+            throw new ArgumentException("Укажите ID ожидающего задания (например, job-1).", nameof(jobId));
+        return SendCoreAsync(new WorkerCommand("removePending", JobId: jobId.Trim()));
+    }
+
+    public Task RequestSessionSnapshotAsync() => SendCoreAsync(new WorkerCommand("sessionSnapshot"));
+
+    /// <summary>Reads explicit machine-file parameters from the staged session machine.json, if present.</summary>
+    public MachineFileParameters? DescribeStagedMachineFile(out string? error) =>
+        TuiMachineFileDescriptor.TryLoad(Path.Combine(_directory, "machine.json"), out error);
+
     public async Task<MediaEntry> UploadMediaAsync(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Specify an image file path.");
@@ -261,15 +439,25 @@ public sealed class TuiSessionClient : IAsyncDisposable
         return entry;
     }
 
+    /// <summary>
+    /// Starts a machine. <paramref name="keepOsReady"/> explicitly controls OS retention when
+    /// provided; omitting it keeps the legacy profile default (profile.LiveOs/KeepOsReady).
+    /// </summary>
     public async Task StartAsync(string profileId, string mode, string speed, long instructionLimit,
         long wallClockLimitMs, bool guestClock, bool statistics, bool jit, bool decodeMemory,
-        bool keepOsReady = false)
+        bool? keepOsReady = null)
     {
         MachineProfile profile = _profiles.Get(profileId);
-        bool effectiveKeepOs = profile.OsProfile && (keepOsReady || profile.LiveOs || profile.KeepOsReady == true);
+        LaunchScenario scenario = TuiLaunchPlanning.ResolveScenario(_profiles, profile.Id);
+        bool isOs = scenario is LaunchScenario.OsDubna or LaunchScenario.OsDispak;
+        bool effectiveKeepOs = isOs && (keepOsReady ?? (profile.LiveOs || profile.KeepOsReady == true));
         lock (_profileGate)
         {
-            _startedProfileId = profile.OsProfile ? profile.Id : null;
+            _startedProfileId = isOs ? profile.Id : null;
+            _startedScenario = isOs ? scenario : null;
+            _startedOsFamily = scenario == LaunchScenario.OsDispak
+                ? LaunchOsFamily.Dispak
+                : isOs ? LaunchOsFamily.Dubna : LaunchOsFamily.None;
             _liveOsProfileId = null;
             _keepOsRequested = effectiveKeepOs;
         }
@@ -303,6 +491,8 @@ public sealed class TuiSessionClient : IAsyncDisposable
         {
             _startedProfileId = null;
             _liveOsProfileId = null;
+            _startedScenario = null;
+            _startedOsFamily = LaunchOsFamily.None;
             _keepOsRequested = false;
         }
         await SendCoreAsync(new WorkerCommand("reset"));

@@ -19,9 +19,20 @@ public partial class MainPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        if (_started) return;
+        if (_started)
+        {
+            _viewModel.RefreshLiveSession();
+            return;
+        }
         _started = true;
         await _viewModel.InitializeAsync();
+        _viewModel.RefreshLiveSession();
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        _viewModel.OnAppBackgrounded();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
