@@ -237,7 +237,7 @@ UI-каркас на `LaunchPresetService` до завершения C.
 
 ## Быстрая очередь (quick wins)
 
-Статус на 2026-12-24: **QW1–QW4 выполнены** (workspace/квоты для прямых upload/media-путей Web/TUI, host-tightening квот в Worker, legacy `Command("start")` через доверенный план, known issues в документации). **QW5 выполнен**: полный `Besm6.Web.UiChecks` — **87 PASS / 0 FAIL**; починены `media-mount-and-disassembly`, `dhrystone-*`, `live-updates-*`, `drop-upload-and-tabs`, `auto-refresh-toggle` (ручной `ForceSnapshot` с отдельным 1-секундным лимитом, тест в `WorkerTests`). Полный `dotnet test` одним процессом не запускался из-за нестабильности testhost среды.
+Статус на 2026-12-24: **QW1–QW4 выполнены** (workspace/квоты для прямых upload/media-путей Web/TUI, host-tightening квот в Worker, legacy `Command("start")` через доверенный план, known issues в документации). **QW5 выполнен**: полный `Besm6.Web.UiChecks` — **88 PASS / 0 FAIL**; починены `media-mount-and-disassembly`, `dhrystone-*`, `live-updates-*`, `drop-upload-and-tabs`, `auto-refresh-toggle` (ручной `ForceSnapshot` с отдельным 1-секундным лимитом, тест в `WorkerTests`). Добавлена проверка `dhrystone-parallel-sessions` (два Dhrystone одновременно в независимых веб-сессиях). Полный `dotnet test` одним процессом не запускался из-за нестабильности testhost среды.
 
 Не требуют внешних блокеров (Android workload, исходник гостя DISPAK, тяжёлые прогоны):
 

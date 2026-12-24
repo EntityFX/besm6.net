@@ -1508,6 +1508,32 @@ await Check("dhrystone-modes-jit", async (page, _) =>
     await File.WriteAllTextAsync(Path.Combine(output, "dhrystone-modes-jit.json"),
         JsonSerializer.Serialize(samples, new JsonSerializerOptions { WriteIndented = true }));
 });
+await Check("dhrystone-parallel-sessions", async (first, _) =>
+{
+    first.SetDefaultTimeout(180000);
+    await using var secondContext = await browser.NewContextAsync(new() { Locale = "en-US", ViewportSize = new() { Width = 1440, Height = 900 } });
+    var second = await Open(secondContext);
+    second.SetDefaultTimeout(180000);
+    async Task Run(IPage page)
+    {
+        await page.ClickAsync("#examplesTab");
+        await page.WaitForFunctionAsync("document.querySelector('#exampleSelect option[value=\"web-jobs/dhrystone-max.json\"]')");
+        await page.SelectOptionAsync("#exampleSelect", "web-jobs/dhrystone-max.json");
+        await page.ClickAsync("#exampleLoad");
+        await page.WaitForFunctionAsync("document.getElementById('fileName').textContent==='web-jobs/dhrystone-max.json' && !document.getElementById('run').disabled");
+        await page.ClickAsync("#run");
+        await page.WaitForFunctionAsync("document.getElementById('status').textContent==='Completed'");
+        string text = await page.Locator("#printOutput").TextContentAsync() ?? "";
+        int start = text.LastIndexOf("RUNNING     5000 PASSES", StringComparison.Ordinal);
+        string tail = start >= 0 ? text[start..] : text[^Math.Min(text.Length, 400)..];
+        if (!tail.Contains("ALL 18 CONTROL VALUES MATCH") || !tail.Contains("ALL 4 STRING VALUES MATCH: YES") || !tail.Contains("GUEST DMIPS:"))
+            throw new Exception("Parallel Dhrystone controls failed: " + tail);
+    }
+    string firstId = await first.EvaluateAsync<string>("window.__sessionId");
+    string secondId = await second.EvaluateAsync<string>("window.__sessionId");
+    if (firstId == secondId) throw new Exception("Parallel sessions share a session id");
+    await Task.WhenAll(Run(first), Run(second));
+});
 await Check("json-preset-upload", async (page, _) =>
 {
     await SelectProfile(page, "supervisor-hardware");
